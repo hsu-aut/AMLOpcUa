@@ -224,7 +224,7 @@ in the status bar; it does not reach the editor. Closed, the plugin ends its
 session, stops serving and frees the port. It follows the editor's theme,
 light or dark, also when it changes while the plugin is open.
 
-The document must be CAEX 3.0 (AutomationML 2.10). Do not copy
+The document must be CAEX 3.0 (AutomationML Edition 2.1). Do not copy
 `Aml.Editor.Plugin.Contract.dll` into an installed plugin folder; the editor
 ignores the plugin without an error message if it finds a second copy.
 

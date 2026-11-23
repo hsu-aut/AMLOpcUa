@@ -1070,7 +1070,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         Placeholder.Visibility = usable ? Visibility.Collapsed : Visibility.Visible;
         Caex3Button.Visibility = doc != null && !usable ? Visibility.Visible : Visibility.Collapsed;
         Placeholder.Text = doc != null
-            ? L.T("This document uses CAEX {0}. The OPC UA libraries of OPC 10000-83 Annex A need CAEX 3.0 (AutomationML 2.10).", doc.CAEXFile.SchemaVersion)
+            ? L.T("This document uses CAEX {0}. The OPC UA libraries of OPC 10000-83 Annex A need CAEX 3.0 (AutomationML Edition 2.1).", doc.CAEXFile.SchemaVersion)
             : _edition is { Edition: AmlEdition.Other } other
                 ? L.T("{0} is currently not supported. Open a document of AutomationML Edition 2.1 to import OPC UA NodeSets.", OtherName(other))
                 : L.T("Open a CAEX 3.0 document to import OPC UA NodeSets.");

@@ -19,7 +19,7 @@ that the document references; the plugin works on the CAEX part only.
 - An **.amlx** file is a container (Open Packaging Conventions, a zip) that
   holds a root .aml document and further parts such as geometry. The plugin
   and `uaaml` read and write the root document and keep the other parts.
-- Two CAEX versions are in use, **2.15** and **3.0** (AutomationML 2.10). The
+- Two CAEX versions are in use, **2.15** and **3.0** (AutomationML Edition 2.1). The
   OPC UA libraries need CAEX 3.0; the plugin writes a CAEX 3.0 copy of a 2.15
   document ([CAEX 2.15 documents](manual.md#caex-215-documents)). The export
   reads both.

@@ -1109,7 +1109,7 @@ internal static class De
         ["The URI that owns a set of nodes, such as http://opcfoundation.org/UA/DI/ for Device Integration. Every model has one, and every NodeId names it."] = "Die URI, der eine Menge von Knoten gehört, etwa http://opcfoundation.org/UA/DI/ für Device Integration. Jedes Modell hat eine, und jede NodeId nennt sie.",
         ["The Views the server defines: parts of its address space for a purpose."] = "Die Views, die der Server definiert: Teile seines Adressraums für einen bestimmten Zweck.",
         ["This document as a server"] = "Dieses Dokument als Server",
-        ["This document uses CAEX {0}. The OPC UA libraries of OPC 10000-83 Annex A need CAEX 3.0 (AutomationML 2.10)."] = "Dieses Dokument verwendet CAEX {0}. Die OPC-UA-Bibliotheken nach OPC 10000-83 Annex A brauchen CAEX 3.0 (AutomationML 2.10).",
+        ["This document uses CAEX {0}. The OPC UA libraries of OPC 10000-83 Annex A need CAEX 3.0 (AutomationML Edition 2.1)."] = "Dieses Dokument verwendet CAEX {0}. Die OPC-UA-Bibliotheken nach OPC 10000-83 Annex A brauchen CAEX 3.0 (AutomationML Edition 2.1).",
         ["This namespace belongs to the OPC Foundation. Publish only models you own."] = "Dieser Namespace gehört der OPC Foundation. Veröffentliche nur Modelle, die dir gehören.",
         ["Title"] = "Titel",
         ["the whole server"] = "der ganze Server",
