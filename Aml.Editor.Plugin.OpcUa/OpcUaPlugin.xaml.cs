@@ -29,6 +29,13 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
     private const int MaxLogLines = 1000;
 
     private CAEXDocument? _document;
+
+    /// <summary>
+    /// The document, or null once the editor has unloaded it. The editor unloads a file
+    /// before it tells the plugin, and the engine drops the content then (CAEXFile is
+    /// null); a selection reported in between crashed the editor (Rainer Drath, 2026-11-23).
+    /// </summary>
+    private static CAEXDocument? StillLoaded(CAEXDocument? document) => document?.CAEXFile != null ? document : null;
     private bool _busy;
     private bool _importing;
     private readonly PluginSettings _settings;
@@ -1004,7 +1011,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
     /// <summary>Which commands the document and the busy state allow; the one place that decides it.</summary>
     private void UpdateCommands()
     {
-        var doc = _document;
+        var doc = StillLoaded(_document);
         var usable = doc != null && doc.CAEXFile.SchemaVersion == LibraryMerger.RequiredSchemaVersion;
         ImportButton.IsEnabled = usable && !_busy;
         CloudButton.IsEnabled = usable && !_busy;
@@ -1062,7 +1069,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
 
     private void UpdateState()
     {
-        var doc = _document;
+        var doc = StillLoaded(_document);
         var usable = doc != null && doc.CAEXFile.SchemaVersion == LibraryMerger.RequiredSchemaVersion;
 
         UpdateCommands();

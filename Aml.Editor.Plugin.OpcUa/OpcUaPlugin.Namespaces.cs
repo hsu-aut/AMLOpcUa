@@ -431,7 +431,7 @@ public partial class OpcUaPlugin
             ? files.Where(f => f.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && File.Exists(f)).ToArray()
             : Array.Empty<string>();
 
-    private bool CanImport => _document != null && !_busy && _document.CAEXFile.SchemaVersion == LibraryMerger.RequiredSchemaVersion;
+    private bool CanImport => StillLoaded(_document) is { } doc && !_busy && doc.CAEXFile.SchemaVersion == LibraryMerger.RequiredSchemaVersion;
 
     private void Plugin_PreviewDragOver(object sender, DragEventArgs e)
     {

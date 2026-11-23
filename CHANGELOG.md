@@ -13,6 +13,13 @@ minor versions.
   that edition, without the SuperiorStandardVersion in parentheses; the other
   texts name Edition 2.1 too (Rainer Drath).
 
+### Fixed
+
+- **The editor crashed when a file was opened** while the plugin was shown:
+  the editor unloads the document before it tells the plugin, and a selection
+  reported in between made **Create alarm…** read the unloaded document. The
+  plugin now takes an unloaded document for none (Rainer Drath).
+
 ## [0.5.3] - 2026-11-21
 
 ### Added

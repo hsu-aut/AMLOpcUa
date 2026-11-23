@@ -154,7 +154,7 @@ namespace Aml.Editor.Plugin.OpcUa
                 }),
         };
 
-        private static bool IsUsable(CAEXDocument? doc) => doc != null && doc.CAEXFile.SchemaVersion == LibraryMerger.RequiredSchemaVersion;
+        private static bool IsUsable(CAEXDocument? doc) => StillLoaded(doc)?.CAEXFile.SchemaVersion == LibraryMerger.RequiredSchemaVersion;
 
         private const string Mps500Uri = "http://hsu-hh.de/UA/MPS500/";
 
