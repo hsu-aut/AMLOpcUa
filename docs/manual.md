@@ -88,7 +88,7 @@ between versions.
 
 - Windows and the AutomationML Editor 6.4 or later. The package declares
   6.4.0.0 as the lowest editor version it runs in.
-- Documents of AutomationML Edition 2: CAEX 3.0 (AutomationML 2.10). The OPC
+- Documents of AutomationML Edition 2.1: CAEX 3.0. The OPC
   UA libraries of OPC 10000-83 Annex A use CAEX 3.0 features; a CAEX 2.15
   document can be copied into CAEX 3.0 by the plugin (see
   [CAEX 2.15 documents](#caex-215-documents)). A document of another edition,
@@ -1624,11 +1624,10 @@ available on the command line (`uaaml export`).
 
 ## AutomationML editions
 
-The plugin works with documents of AutomationML Edition 2: CAEX 3.0 with the
-SuperiorStandardVersion "AutomationML 2.x" (the editor writes AutomationML
-2.10, a new document of Aml.Engine AutomationML 2.1). A line above the tabs
-names the edition of the open document, for instance "AutomationML Edition 2
-(AutomationML 2.10)".
+The plugin works with documents of AutomationML Edition 2.1: CAEX 3.0 with
+the SuperiorStandardVersion "AutomationML 2.x" (written "AutomationML 2.1",
+and by some tools "AutomationML 2.10"), or none. A line above the tabs names
+the edition of the open document: "AutomationML Edition 2.1".
 
 - **Edition 1** (CAEX 2.15): the line names it, and the plugin offers a CAEX
   3.0 copy (see [CAEX 2.15 documents](#caex-215-documents)).
@@ -1637,8 +1636,8 @@ names the edition of the open document, for instance "AutomationML Edition 2
   CAEX version of no edition is named by it, "CAEX 3.1 (currently not
   supported)"), and the plugin leaves the document alone. None of its
   commands reads or changes it; connecting to a server, browsing, watching,
-  writing values and calling methods still work. Open a document of Edition 2
-  to work with it. Live values and the document server of the document opened
+  writing values and calling methods still work. Open a document of Edition
+  2.1 to work with it. Live values and the document server of the document opened
   before stop.
 
 The command line refuses a document of another edition with exit code 1 and

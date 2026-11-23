@@ -38,11 +38,11 @@ public sealed record AmlEditionInfo(AmlEdition Edition, string CaexVersion, IRea
     /// <summary>The SuperiorStandardVersion that names the edition: the first of another major version, else the first.</summary>
     public string? Standard => StandardVersions.FirstOrDefault(s => AmlEditions.MajorOf(s) is { } m && m != 2) ?? StandardVersions.FirstOrDefault();
 
-    /// <summary>For a log or an error, in English: "AutomationML Edition 2 (AutomationML 2.10)".</summary>
+    /// <summary>For a log or an error, in English: "AutomationML Edition 2.1", "AutomationML Edition 1 (CAEX 2.15)".</summary>
     public string Describe() => Edition switch
     {
         AmlEdition.Edition1 => $"AutomationML Edition 1 (CAEX {CaexVersion})",
-        AmlEdition.Edition2 => "AutomationML Edition 2" + (Standard != null ? $" ({Standard})" : $" (CAEX {CaexVersion})"),
+        AmlEdition.Edition2 => "AutomationML Edition 2.1",
         _ => Standard != null ? $"{Standard} (CAEX {CaexVersion})" : $"CAEX {CaexVersion}",
     };
 }
@@ -84,8 +84,8 @@ public static class AmlEditions
         if (edition.Supported) return;
         throw new ImportException(edition.Edition == AmlEdition.Edition1
             ? $"The document uses CAEX {edition.CaexVersion} (AutomationML Edition 1). The OPC UA libraries (OPC 10000-83 Annex A) need CAEX 3.0 " +
-              "(AutomationML Edition 2, AutomationML 2.10). Convert the document first, e.g. with the AutomationML Editor."
-            : $"The document is written for {edition.Describe()}. AMLOpcUa works with AutomationML Edition 2 " +
-              "(CAEX 3.0, AutomationML 2.10) only; it neither reads nor changes documents of another edition.");
+              "(AutomationML Edition 2.1). Convert the document first, e.g. with the AutomationML Editor."
+            : $"The document is written for {edition.Describe()}. AMLOpcUa works with AutomationML Edition 2.1 " +
+              "(CAEX 3.0) only; it neither reads nor changes documents of another edition.");
     }
 }

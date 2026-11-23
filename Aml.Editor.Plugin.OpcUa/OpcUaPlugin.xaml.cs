@@ -385,7 +385,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         if (edition.Edition == AmlEdition.Other)
         {
             if (_document != null || !ReferenceEquals(_foreign, document))
-                PluginLog.Warn($"The open document is written for {edition.Describe()}; AMLOpcUa works with AutomationML Edition 2 only and leaves it alone.");
+                PluginLog.Warn($"The open document is written for {edition.Describe()}; AMLOpcUa works with AutomationML Edition 2.1 only and leaves it alone.");
             Watch(null);
             _document = null;
             _foreign = document;
@@ -1049,7 +1049,8 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         var warn = e.Edition == AmlEdition.Other;
         EditionText.Text = e.Edition switch
         {
-            AmlEdition.Edition2 => L.T("AutomationML Edition 2 ({0})", EditionName(e)),
+            // Drath, 2026-11-23: the edition by its name, whatever spelling the document carries (2.1, 2.10).
+            AmlEdition.Edition2 => L.T("AutomationML Edition 2.1"),
             AmlEdition.Edition1 => L.T("AutomationML Edition 1 (CAEX {0})", e.CaexVersion),
             _ => L.T("{0} (currently not supported)", OtherName(e)),
         };
@@ -1071,7 +1072,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         Placeholder.Text = doc != null
             ? L.T("This document uses CAEX {0}. The OPC UA libraries of OPC 10000-83 Annex A need CAEX 3.0 (AutomationML 2.10).", doc.CAEXFile.SchemaVersion)
             : _edition is { Edition: AmlEdition.Other } other
-                ? L.T("{0} is currently not supported. Open a document of AutomationML Edition 2 to import OPC UA NodeSets.", OtherName(other))
+                ? L.T("{0} is currently not supported. Open a document of AutomationML Edition 2.1 to import OPC UA NodeSets.", OtherName(other))
                 : L.T("Open a CAEX 3.0 document to import OPC UA NodeSets.");
 
         RefreshDiagramSources();

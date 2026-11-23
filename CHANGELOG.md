@@ -7,6 +7,12 @@ minor versions.
 
 ## [Unreleased]
 
+### Changed
+
+- **The edition line** names "AutomationML Edition 2.1" for every document of
+  that edition, without the SuperiorStandardVersion in parentheses; the other
+  texts name Edition 2.1 too (Rainer Drath).
+
 ## [0.5.3] - 2026-11-21
 
 ### Added

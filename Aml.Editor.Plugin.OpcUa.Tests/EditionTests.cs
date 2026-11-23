@@ -42,7 +42,8 @@ public class EditionTests
             return Task.CompletedTask;
         });
 
-        Assert.Equal("AutomationML Edition 2 (AutomationML 2.10)", seen!.Edition);
+        // Drath, 2026-11-23: "AutomationML Edition 2.1", whatever spelling the document carries.
+        Assert.Equal("AutomationML Edition 2.1", seen!.Edition);
         Assert.True(seen.Band);
         Assert.True(seen.Import);
         Assert.True(seen.Instance);
@@ -71,7 +72,7 @@ public class EditionTests
         Assert.False(seen.Serve);
         // A server needs no document: connecting, browsing and watching go on.
         Assert.True(seen.Connect);
-        Assert.Equal("AutomationML Edition 3.0 is currently not supported. Open a document of AutomationML Edition 2 to import OPC UA NodeSets.", seen.Placeholder);
+        Assert.Equal("AutomationML Edition 3.0 is currently not supported. Open a document of AutomationML Edition 2.1 to import OPC UA NodeSets.", seen.Placeholder);
     }
 
     [Fact]
@@ -107,7 +108,7 @@ public class EditionTests
             return Task.CompletedTask;
         });
 
-        Assert.Equal("AutomationML Edition 2 (AutomationML 2.1)", seen!.Edition);
+        Assert.Equal("AutomationML Edition 2.1", seen!.Edition);
         Assert.True(seen.Import);
     }
 
