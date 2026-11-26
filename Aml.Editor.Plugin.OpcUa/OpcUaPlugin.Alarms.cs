@@ -27,13 +27,17 @@ public partial class OpcUaPlugin
     /// <summary>Asks whether to import the base library; tests answer without a window.</summary>
     internal Func<bool>? AskImportBaseLibrary { get; set; }
 
+    /// <summary>The element Create alarm… would watch now; for tests.</summary>
+    internal InternalElementType? AlarmTargetElement => AlarmTarget().Value;
+
     /// <summary>The value selected in the editor that an alarm can watch, or null with why not.</summary>
     private (InternalElementType? Value, string Why) AlarmTarget()
     {
         var doc = StillLoaded(_document);
         if (doc != null && doc.CAEXFile.SchemaVersion != OpcUaAml.Import.LibraryMerger.RequiredSchemaVersion)
             return (null, L.T("Alarms need a CAEX 3.0 document; this one uses CAEX {0}.", doc.CAEXFile.SchemaVersion));
-        if (doc == null || _editorSelection is not InternalElementType value || !ReferenceEquals(value.CAEXDocument, doc)
+        // An attribute selected in the editor stands for its element, as for Bind to element….
+        if (doc == null || ElementSelectedInEditor(doc) is not { } value
             || !AmlAddressSpace.IsServedVariable(value) || value.Attribute["Value"] is not { } attribute)
             return (null, L.T("Select a value in the editor first: an element with a Value."));
         if (attribute.AttributeDataType is not { } type || !AlarmValueTypes.Contains(type))
