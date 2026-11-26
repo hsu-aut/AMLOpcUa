@@ -470,6 +470,8 @@ public sealed class NodeSetServerHost : IAsyncDisposable
                 foreach (var state in _variables)
                 {
                     var phase = i++ * 0.7;
+                    // A value clients may write is a parameter: it stays as written, as on a PLC.
+                    if ((state.AccessLevel & AccessLevels.CurrentWrite) != 0) continue;
                     _middle.TryGetValue(state, out var middle);
                     var watched = _alarms?.Watches(state) == true;
                     var next = ValueSimulation.Next(state.DataType, middle, seconds, phase, state.BrowseName?.Name, watched ? WatchedPace : null);

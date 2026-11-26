@@ -361,7 +361,7 @@ SPDX-License-Identifier: MIT
       <Reference ReferenceType="HasComponent">ns=1;i=1035</Reference>
     </References>
   </UAObjectType>
-  <UAVariable NodeId="ns=1;i=1035" BrowseName="1:Speed" ParentNodeId="ns=1;i=1034" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1035" BrowseName="1:Speed" ParentNodeId="ns=1;i=1034" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>
@@ -718,7 +718,7 @@ SPDX-License-Identifier: MIT
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">8.0</Double></Value>
   </UAVariable>
-  <UAVariable NodeId="ns=1;i=1074" BrowseName="1:Speed" ParentNodeId="ns=1;i=1071" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1074" BrowseName="1:Speed" ParentNodeId="ns=1;i=1071" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>
@@ -1100,7 +1100,7 @@ SPDX-License-Identifier: MIT
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">19.0</Double></Value>
   </UAVariable>
-  <UAVariable NodeId="ns=1;i=1116" BrowseName="1:Speed" ParentNodeId="ns=1;i=1113" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1116" BrowseName="1:Speed" ParentNodeId="ns=1;i=1113" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>
@@ -1448,7 +1448,7 @@ SPDX-License-Identifier: MIT
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">29.0</Double></Value>
   </UAVariable>
-  <UAVariable NodeId="ns=1;i=1154" BrowseName="1:Speed" ParentNodeId="ns=1;i=1151" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1154" BrowseName="1:Speed" ParentNodeId="ns=1;i=1151" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>
