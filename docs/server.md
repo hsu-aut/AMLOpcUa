@@ -189,6 +189,17 @@ file (`ServerNodeSetTests`).
   source, with the security its description asks for; one it describes as
   unsecured only with `--insecure`, as an endpoint given on the command line. Nothing is subscribed; the document records one
   point in time.
+- **Write model values to the plant** (`ModelValues`): the same bindings in
+  the other direction. `CompareAsync` reads each variable's value, DataType,
+  ValueRank, AccessLevel and path, and gives a row per bound value: `Differs`,
+  `Same` (both texts through `ValueEntry` as the variable's type, so `1200`
+  and `1200.0` match), `ReadOnly`, `NoModelValue`, `NotAValue` (with the
+  `ValueEntryException`), `Unreadable` (with the server's status) or
+  `Conflict` (elements bound to one variable with different values).
+  `WriteAsync` writes the rows' model texts with `WriteValueAsync`, a variable
+  that rows share with the same text once. A NodeSet server of this build
+  stops moving a simulated variable once a client wrote it: it is a parameter
+  then and stays as written, until the server starts again.
 - **Keep document values live** (`LiveValues`): the same bindings, subscribed. Every
   change the server reports is written into the document (on the editor's UI
   thread, one monitored item per node however many elements are bound to it)

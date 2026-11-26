@@ -20,6 +20,14 @@ minor versions.
   selects it in the editor.
 - **Unbind by right click** on a bound node: one element, or all of them. The
   element loses its NodeId and keeps its Value.
+- **Write model values to the plant…** (Server tab, More ▾): the values the
+  model holds for bound variables beside the plant's, in a table; those that
+  differ and that the plant takes are ticked, the others say why not (read
+  only, no value in the model, no value of the variable's type, another
+  element bound to it holds another value). Writing notes each row's result.
+  Below the element selected in the editor, or every bound value.
+- **The practice plant's speeds can be written**: the variables `Speed` of
+  its drives; a written speed stays, where the measured values move on.
 
 ### Changed
 

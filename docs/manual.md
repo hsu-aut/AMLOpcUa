@@ -179,7 +179,8 @@ Commands used now and then sit behind **More ▾** at the end of a row: on
 the **Namespaces** tab **Cloud Library…**, **Companion specs…**, the UAFX
 Descriptor commands and **Link VDI 3682…**; on the **Server** tab **Count
 nodes**, **Check server**, **Bind model…**, **Read values into document**,
-**Save values…**, **Write value…** and **Call method…**. In a narrow pane a
+**Write model values to the plant…**, **Save values…**, **Write value…** and
+**Call method…**. In a narrow pane a
 row wraps into a second line; no command is hidden.
 
 A CAEX 3.0 document without OPC UA shows first steps instead of the namespace
@@ -1120,11 +1121,44 @@ server refused with (`BadNotImplemented` for a method the server declares but
 does not run, `BadInvalidArgument` naming the argument). The dialog stays open
 for another call; **Close** ends it.
 
-The practice plant has no variables to write and no methods of its own. To try
-both, its published NodeSets offer the methods of a file: below the Server
+The practice plant lets the speeds of its drives be written (the variables
+`Speed`, revolutions per minute). They move as the other values do until
+you write one; a written speed stays, as a parameter of a PLC does, until the
+practice plant starts again. It has no methods of its
+own. To try calling one, its published NodeSets offer the methods of a file: below the Server
 object (tick **Show Server object**), `Namespaces`, a namespace, then
 `NamespaceFile` with **Open** (mode `1`), **Read** (the handle Open gave, and a
 length) and **Close**.
+
+### Write the model's values to the plant
+
+The model often holds the values a plant is to run with: speeds, limits,
+recipe parameters, planned in engineering. **Write model values to the
+plant…** (behind **More ▾** on the **Server** tab) puts them on the PLC in
+one go, after showing them beside the plant's.
+
+The values are those **Read values into document** reads, in the other
+direction: below the element selected in the editor, or every bound value of
+the document when none is selected. Bindings to another server are left out.
+The table shows for each the element, the variable, the value in the model
+and in the plant, and a note:
+
+| Note | Ticked | Why |
+|---|---|---|
+| (none) | yes | the plant holds another value and takes the model's |
+| same | no, can be ticked | the plant holds the model's value already; `1200` and `1200.0` are the same for a Double |
+| read only | cannot be | the server lets the variable only be read, as a measured value |
+| no value in the model | cannot be | the element's `Value` is empty |
+| the reason, such as "'many' is not a whole number." | cannot be | the model's text is no value of the variable's type; the forms are those of **Write value…** |
+| another element bound to it holds another value | cannot be | several elements bound to one variable hold different values: which one the plant is to get is yours to settle in the model |
+| the variable cannot be read | cannot be | the server has no such variable, with its status code |
+
+The line below counts what will be written. **Write** writes the ticked
+rows; a PLC may act on them at once. The window then stays open, compares
+again and notes for each row written `written` or why the server refused it
+(`refused: the server does not let it be written`, or its status code). The
+status line says how many were written and refused. Nothing in the document
+changes.
 
 ### Check the server against its types
 
