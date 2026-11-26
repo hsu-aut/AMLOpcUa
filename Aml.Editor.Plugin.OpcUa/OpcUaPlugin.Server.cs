@@ -667,7 +667,10 @@ public partial class OpcUaPlugin : ISupportsSelection
 
     private UaBrowseItem? SelectedNode => (AddressTree.SelectedItem as TreeViewItem)?.Tag as UaBrowseItem;
 
-    private async void AddressTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    private void AddressTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e) => ShowNodeDetails();
+
+    /// <summary>Fills the details of the node selected in the tree, again after it was bound or unbound.</summary>
+    private async void ShowNodeDetails()
     {
         UpdateServerState();
         var version = ++_detailsVersion;

@@ -222,7 +222,7 @@ public class BindClarityTests
     // ── unbinding ────────────────────────────────────────────────────────────
 
     private static List<string> MenuTexts(ItemCollection items) =>
-        items.OfType<MenuItem>().Select(m => m.Header as string ?? "").ToList();
+        items.OfType<MenuItem>().Select(m => m.Header as string ?? (m.Header as TextBlock)?.Text ?? "").ToList();
 
     [Fact]
     public void Unbinding_removes_the_NodeId_and_keeps_the_value()
@@ -420,5 +420,131 @@ public class BindClarityTests
         Assert.EndsWith("…", shown);
         Assert.Equal("1183", OpcUaPlugin.Shorten("1183"));
         Assert.Equal("", OpcUaPlugin.Shorten(null));
+    }
+
+    // ── found in review ──────────────────────────────────────────────────────
+
+    // A MenuItem takes "_" in a text header for an access key: "Motor_1" would show as "Motor1".
+    [Fact]
+    public void An_underscore_in_a_name_shows_in_the_menu()
+    {
+        string? type = null, text = null;
+        var document = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var speed = document.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Motor_1").InternalElement.Append("Speed");
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(speed))?.Invoke();
+            plugin.FillBindMenu(variable.ContextMenu!, AddressOf(variable));
+            var header = variable.ContextMenu!.Items.OfType<MenuItem>().Last().Header;
+            type = header?.GetType().Name;
+            text = (header as TextBlock)?.Text;
+        });
+
+        Assert.Equal(nameof(TextBlock), type);
+        Assert.Equal("Unbind from 'Plant/Motor_1/Speed'", text);
+    }
+
+    [Fact]
+    public void The_chains_go_when_another_document_is_opened_or_it_is_closed()
+    {
+        (string Text, string ToolTip)? afterOpen = ("x", ""), afterClose = ("x", "");
+        var document = TwoModels(out var parts, out _);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            plugin.DocumentLoaded(CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0));
+            afterOpen = Chain(variable);
+            plugin.DocumentLoaded(document);
+            plugin.DocumentUnLoaded();
+            afterClose = Chain(variable);
+        });
+
+        Assert.Null(afterOpen);
+        Assert.Null(afterClose);
+    }
+
+    // Live values write a Value about once a second; that must not count the bindings anew.
+    [Fact]
+    public void A_value_written_keeps_the_bindings_counted()
+    {
+        int first = 0, afterValue = 0, afterUnbind = 0;
+        var document = TwoModels(out var parts, out _);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            plugin.BoundTo(AddressOf(variable));
+            first = plugin.BoundIndexBuilds;
+            parts.Attribute["Value"]!.Value = "5";
+            parts.Attribute["Value"]!.Value = "6";
+            plugin.BoundTo(AddressOf(variable));
+            afterValue = plugin.BoundIndexBuilds;
+            parts.Attribute["NodeId"]!.Remove();
+            plugin.BoundTo(AddressOf(variable));
+            afterUnbind = plugin.BoundIndexBuilds;
+        });
+
+        Assert.True(first == afterValue && afterUnbind == first + 1, $"{first} {afterValue} {afterUnbind}");
+    }
+
+    [Fact]
+    public void The_details_follow_binding_and_unbinding()
+    {
+        List<string> afterBind = [], afterUnbind = [];
+        var document = TwoModels(out var parts, out _);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            afterBind = BoundRows(plugin);
+            plugin.Unbind(AddressOf(variable), parts);
+            afterUnbind = BoundRows(plugin);
+        });
+
+        Assert.Equal(["Plant/Station/PartsProduced"], afterBind);
+        Assert.Empty(afterUnbind);
+    }
+
+    private static List<string> BoundRows(OpcUaPlugin plugin) =>
+        plugin.NodeDetails.Children.OfType<FrameworkElement>()
+            .Where(c => Grid.GetColumn(c) == 1 && LabelOf(plugin, Grid.GetRow(c)) == "Bound to")
+            .SelectMany(c => c is Panel p ? p.Children.OfType<TextBlock>() : c is TextBlock t ? [t] : [])
+            .Select(t => t.Text).Distinct().ToList();
+
+    [Fact]
+    public void Unbinding_while_values_are_live_lets_go_of_the_element()
+    {
+        Exception? thrown = null;
+        string? changing = null, held = null, later = null;
+        var document = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var cycle = document.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Station").InternalElement.Append("Cycle");
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var mps = plugin.AddressTree.Items.OfType<TreeViewItem>().First(i => i.Tag is UaBrowseItem { DisplayName: "MPS500" });
+            var cycleTime = await Child(await Child(await Child(mps, "ST30_Processing"), "ParameterSet"), "CycleTime");
+            plugin.DropOn(cycleTime, Dragged(cycle))?.Invoke();
+            Click(plugin.LiveButton);
+            await Until(() => plugin.StatusText.Text.StartsWith("Live", StringComparison.Ordinal), 30);
+            var first = cycle.Attribute["Value"]?.Value;
+            await Until(() => cycle.Attribute["Value"]?.Value != first, 15);
+            changing = cycle.Attribute["Value"]?.Value;
+            thrown = Record.Exception(() => plugin.Unbind(AddressOf(cycleTime), cycle));
+            await Task.Delay(3500);
+            held = cycle.Attribute["Value"]?.Value;
+            await Task.Delay(2500);
+            later = cycle.Attribute["Value"]?.Value;
+            Click(plugin.LiveButton);
+        });
+
+        Assert.Null(thrown);
+        Assert.NotNull(changing);
+        Assert.Equal(held, later);
     }
 }

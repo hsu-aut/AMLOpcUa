@@ -139,7 +139,31 @@ public partial class OpcUaPlugin
     {
         _takenIndex = null;
         _typeIndex = null;
-        _boundIndex = null;
+        // Live values write a Value about once a second; counting the bindings anew for each
+        // would walk the whole document on every click in the tree.
+        // Without a sender: another document is watched (Watch).
+        if (sender is not System.Xml.Linq.XObject changed || TouchesBindings(changed)) _boundIndex = null;
+    }
+
+    /// <summary>
+    /// Whether a change of the document's XML can change what is bound: anything but a
+    /// change inside an attribute other than NodeId (a value written, a unit, a data type).
+    /// </summary>
+    internal static bool TouchesBindings(System.Xml.Linq.XObject changed)
+    {
+        // Renaming an attribute may make one a NodeId or take that away.
+        if (changed is System.Xml.Linq.XAttribute { Name.LocalName: "Name" }) return true;
+        // Text replaced comes as the old text removed, without its parent by then, and the new
+        // text added under it: the second says where.
+        if (changed is System.Xml.Linq.XText { Parent: null }) return false;
+        var inAttribute = false;
+        for (var e = changed as System.Xml.Linq.XElement ?? changed.Parent; e != null; e = e.Parent)
+        {
+            if (e.Name.LocalName != "Attribute") continue;
+            if ((string?)e.Attribute("Name") == "NodeId") return true;
+            inAttribute = true;
+        }
+        return !inAttribute;
     }
 
     private Dictionary<UaNodeAddress, InternalElementType> TakenIndex()
@@ -169,6 +193,9 @@ public partial class OpcUaPlugin
     internal const string ChainGlyph = "";
     private string? _boundIndexFor;
 
+    /// <summary>How often the bindings were counted over the document; for tests.</summary>
+    internal int BoundIndexBuilds { get; private set; }
+
     /// <summary>The elements bound to the node at <paramref name="address"/>, in document order; empty when none.</summary>
     internal IReadOnlyList<InternalElementType> BoundTo(UaNodeAddress address) =>
         BoundIndex().TryGetValue(Key(address), out var elements) ? elements : [];
@@ -178,15 +205,19 @@ public partial class OpcUaPlugin
         var client = _client;
         var key = client?.ServerUri + "|" + client?.EndpointUrl;
         if (_boundIndex != null && _boundIndexFor == key) return _boundIndex;
+        BoundIndexBuilds++;
         var index = new Dictionary<UaNodeAddress, List<InternalElementType>>();
         if (StillLoaded(_document) is { } document && client != null)
         {
             foreach (var ih in document.CAEXFile.InstanceHierarchy)
             {
+                // The mirror of the server is left out as a whole, not element by element.
                 var mirror = AddressSpaceMirror.MirroredServer(ih, client)?.Node;
-                foreach (var e in ih.Descendants<InternalElementType>())
+                var elements = ih.InternalElement.Where(top => top.Node != mirror)
+                    .SelectMany(top => top.Descendants<InternalElementType>().Prepend(top))
+                    .DistinctBy(e => e.Node);
+                foreach (var e in elements)
                 {
-                    if (mirror != null && (e.Node == mirror || e.Node.Ancestors().Contains(mirror))) continue;
                     UaNodeAddress? address;
                     try { address = AnnexANodeId.Of(e); }
                     catch (AddressingException) { continue; }
@@ -212,9 +243,11 @@ public partial class OpcUaPlugin
         foreach (var old in menu.Items.OfType<FrameworkElement>().Where(i => BindMenuTag.Equals(i.Tag)).ToList()) menu.Items.Remove(old);
         var bound = BoundTo(address).ToList();
         if (bound.Count == 0) return;
+        // A TextBlock, not the text: a MenuItem takes "_" in a text for an access key, and
+        // AutomationML names have them (ST30_Processing).
         MenuItem Entry(string text, InternalElementType? only)
         {
-            var m = new MenuItem { Header = text, Tag = BindMenuTag };
+            var m = new MenuItem { Header = new TextBlock { Text = text }, Tag = BindMenuTag };
             m.Click += (_, __) => Unbind(address, only);
             return m;
         }
@@ -236,6 +269,8 @@ public partial class OpcUaPlugin
     {
         _boundIndex = null;
         foreach (var show in _showChecks) show();
+        // The details of the node selected name what is bound to it.
+        if (SelectedNode != null) ShowNodeDetails();
     }
 
     /// <summary>UA type NodeId to class path of the document's types, kept until the document changes.</summary>

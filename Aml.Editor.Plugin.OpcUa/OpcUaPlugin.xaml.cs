@@ -248,6 +248,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         _document = null;
         _foreign = null;
         _edition = null;
+        RefreshInDocument();
         _ = StopLiveAsync();
         // A closed document is not served on.
         _ = StopServingAsync(L.T("the document was closed"));
@@ -417,7 +418,9 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             _containerPart = null;
         }
         _document = document;
-        PluginLog.Debug($"Document attached: {document.CAEXFile?.FileName} (CAEX {document.CAEXFile?.SchemaVersion}).");
+        // The marks in the address space are this document's now.
+        RefreshInDocument();
+        PluginLog.Debug($"Document attached:{document.CAEXFile?.FileName} (CAEX {document.CAEXFile?.SchemaVersion}).");
         UpdateState();
         // Serve, Take and the value commands depend on the document too.
         UpdateServerState();
