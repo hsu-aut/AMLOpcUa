@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Aml.Editor.Plugin.OpcUa;
 using Aml.Editor.Plugin.OpcUa.Diagnostics;
+using Aml.Editor.Plugin.OpcUa.Localization;
 using static PluginTests.LessonHarness;
 
 namespace PluginTests;
@@ -252,6 +253,101 @@ public class FeatureSwitchTests
         }
 
         Assert.False(receiving);
+    }
+
+    // ── the window ───────────────────────────────────────────────────────
+
+    [Fact]
+    public void Simple_in_the_window_ticks_two_and_applies_them_at_once()
+    {
+        PluginFeature[] ticked = [];
+        IReadOnlySet<PluginFeature>? applied = null;
+        FeaturePreset preset = FeaturePreset.All;
+        OnUiThread(() =>
+        {
+            var window = new FeaturesWindow(PluginFeatures.All.ToHashSet(), s => applied = s);
+            window.Choose(FeaturePreset.Simple);
+            ticked = window.Boxes.Where(b => b.Value.IsChecked == true).Select(b => b.Key).Order().ToArray();
+            preset = window.Preset;
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal([PluginFeature.LiveValues, PluginFeature.Watch], ticked);
+        Assert.True(applied!.SetEquals(PluginFeatures.Simple));
+        Assert.Equal(FeaturePreset.Simple, preset);
+    }
+
+    [Fact]
+    public void Ticking_one_more_makes_it_custom()
+    {
+        IReadOnlySet<PluginFeature>? applied = null;
+        bool custom = false;
+        OnUiThread(() =>
+        {
+            var window = new FeaturesWindow(PluginFeatures.Simple, s => applied = s);
+            window.Boxes[PluginFeature.BindModel].IsChecked = true;
+            custom = window.CustomButton.IsChecked == true && window.Preset == FeaturePreset.Custom;
+            return Task.CompletedTask;
+        });
+
+        Assert.True(custom);
+        Assert.Contains(PluginFeature.BindModel, applied!);
+        Assert.Equal(3, applied!.Count);
+    }
+
+    [Fact]
+    public void All_ticks_every_box()
+    {
+        bool every = false;
+        OnUiThread(() =>
+        {
+            var window = new FeaturesWindow(PluginFeatures.Simple, _ => { });
+            window.Choose(FeaturePreset.All);
+            every = window.Boxes.Values.All(b => b.IsChecked == true) && window.AllButton.IsChecked == true;
+            return Task.CompletedTask;
+        });
+
+        Assert.True(every);
+    }
+
+    [Fact]
+    public void The_link_in_the_status_bar_opens_the_window_and_the_plugin_follows()
+    {
+        bool opened = false, diagram = true;
+        WithPlugin(async plugin =>
+        {
+            plugin.ShowFeatures = w =>
+            {
+                opened = true;
+                w.Choose(FeaturePreset.Simple);
+                return Task.CompletedTask;
+            };
+            await plugin.ShowFeaturesAsync();
+            diagram = plugin.Shown(PluginFeature.Diagram);
+        });
+
+        Assert.True(opened);
+        Assert.False(diagram);
+    }
+
+    [Fact]
+    public void The_window_speaks_German_in_German()
+    {
+        string title = "", simple = "", custom = "";
+        var german = L.German;
+        try
+        {
+            OnUiThread(() =>
+            {
+                L.German = true;
+                var window = new FeaturesWindow(PluginFeatures.All.ToHashSet(), _ => { });
+                (title, simple, custom) = (window.Title, (string)window.SimpleButton.Content, (string)window.CustomButton.Content);
+                return Task.CompletedTask;
+            });
+        }
+        finally { L.German = german; }
+
+        Assert.Equal(("Funktionen auswählen", "Einfach", "Eigene"), (title, simple, custom));
     }
 
     [Fact]

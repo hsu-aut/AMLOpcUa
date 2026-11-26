@@ -62,6 +62,17 @@ public partial class OpcUaPlugin
         ApplyFeatures();
     }
 
+    /// <summary>Shows the Features window; tests answer it without a window.</summary>
+    internal Func<FeaturesWindow, Task>? ShowFeatures { get; set; }
+
+    private async void FeaturesLink_Click(object sender, RoutedEventArgs e) => await ShowFeaturesAsync();
+
+    internal async Task ShowFeaturesAsync()
+    {
+        var window = new FeaturesWindow(_shown, SetFeatures) { Owner = Window.GetWindow(this) };
+        await (ShowFeatures ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
+    }
+
     /// <summary>Opens a tab of a feature, or says how to show it.</summary>
     internal bool GoTo(TabItem tab, PluginFeature feature)
     {

@@ -150,6 +150,16 @@
                     </StackPanel>
                 </Button>
             </StatusBarItem>
+            <!-- Which features the plugin shows; in the status bar, as the tab strip wraps in a narrow pane. -->
+            <StatusBarItem DockPanel.Dock="Right">
+                <Button x:Name="FeaturesLink" Click="FeaturesLink_Click" Padding="6,0" ToolTip="{l:T 'Choose which commands the plugin shows: Simple, All, or each group of your own'}"
+                        Background="Transparent" BorderThickness="0" Cursor="Hand">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconText}" Text="&#xE713;" FontSize="12" Foreground="{DynamicResource Exchange}"/>
+                        <TextBlock Text="{l:T 'Features'}" TextDecorations="Underline" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </StatusBarItem>
             <!-- The manual lives on GitHub; who installs from the PlugIn Manager would not find it otherwise. -->
             <StatusBarItem DockPanel.Dock="Right">
                 <Button x:Name="ManualLink" Click="ManualLink_Click" Padding="6,0" ToolTip="{l:T 'The user manual on GitHub: every part of the plugin, step by step'}"

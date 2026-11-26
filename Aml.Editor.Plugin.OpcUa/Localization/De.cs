@@ -1325,5 +1325,14 @@ internal static class De
         ["Showing"] = "Darstellen",
         ["Services"] = "Dienste",
         ["Turn on '{0}' under Features first."] = "Schalte zuerst '{0}' unter Funktionen ein.",
+        ["Simple"] = "Einfach",
+        ["Custom"] = "Eigene",
+        ["Preset"] = "Zusammenstellung",
+        ["Always there: connecting, the address space, the practice plant and Bind to element."] = "Immer da: Verbinden, Adressraum, Übungsanlage und An Element binden.",
+        ["Hidden is not stopped: values kept live and a document served go on."] = "Ausgeblendet heißt nicht gestoppt: Live-Werte und ein bereitgestellter Server laufen weiter.",
+        ["Choose features"] = "Funktionen auswählen",
+        ["Which commands the plugin shows. A tick takes effect at once."] = "Welche Befehle das Plugin zeigt. Ein Haken wirkt sofort.",
+        ["Choose which commands the plugin shows: Simple, All, or each group of your own"] = "Wählen, welche Befehle das Plugin zeigt: Einfach, Alle oder jede Gruppe nach Bedarf",
+        ["Features"] = "Funktionen",
     };
 }
