@@ -688,6 +688,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (valueRow != null) _shownValue = (node.Address, valueRow);
         var element = MirroredElement(node.Address);
         if (element != null) DetailRow(L.T("In document"), ElementPath(element), select: element);
+        foreach (var boundElement in BoundTo(node.Address)) DetailRow(L.T("Bound to"), ElementPath(boundElement), select: boundElement);
 
         if (typeRow != null && node.TypeDefinition != null)
         {
@@ -794,7 +795,7 @@ public partial class OpcUaPlugin : ISupportsSelection
     private InternalElementType? MirroredElement(UaNodeAddress address) =>
         TakenIndex().TryGetValue(address with { ServerUri = null }, out var e) ? e : null;
 
-    private static string ElementPath(InternalElementType e)
+    internal static string ElementPath(InternalElementType e)
     {
         var parts = new List<string>();
         for (CAEXBasicObject? o = e; o is CAEXObject c; o = c.CAEXParent as CAEXBasicObject)
@@ -949,6 +950,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             return;
 
         Bind(element, bound, node.NodeClass);
+        RefreshBound();
         var message = $"Bound {node.Address} to '{element.Name}'.";
         PluginLog.Info(message + (before != null && before != bound ? $" It was bound to {before}." : ""));
         SetStatus(L.T("Bound {0} to '{1}'.", node.Address, element.Name) + L.T(" Press Ctrl+S to save."));

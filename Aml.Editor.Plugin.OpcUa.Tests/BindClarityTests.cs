@@ -44,4 +44,178 @@ public class BindClarityTests
         Assert.True(enabled);
         Assert.Equal("Temperature", target);
     }
+
+    // ── with the practice plant (harness as in DragBindTests) ───────────────
+
+    private sealed class FakeNodeViewModel
+    {
+        public XElement? CAEXNode { get; init; }
+    }
+
+    private static IDataObject Dragged(InternalElementType element) =>
+        new DataObject(EditorDrag.NodeFormat, new FakeNodeViewModel { CAEXNode = element.Node });
+
+    /// <summary>Plant/Station/PartsProduced and Process/Drill/Count, both for PartsProduced of the plant.</summary>
+    private static CAEXDocument TwoModels(out InternalElementType parts, out InternalElementType count)
+    {
+        var document = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        parts = document.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Station").InternalElement.Append("PartsProduced");
+        count = document.CAEXFile.InstanceHierarchy.Append("Process").InternalElement.Append("Drill").InternalElement.Append("Count");
+        return document;
+    }
+
+    private static async Task<(OpcUaPlugin Plugin, UaClient Client)> Connected(Window window, CAEXDocument document, string pki)
+    {
+        var plugin = new OpcUaPlugin();
+        window.Content = plugin;
+        window.Show();
+        plugin.DocumentLoaded(document);
+        await plugin.StartPracticePlantAsync(FreePort(), Path.Combine(pki, "server"));
+        var url = plugin.PracticePlant!.EndpointUrl;
+        var client = await UaClient.ConnectAsync(new UaConnectOptions { EndpointUrl = url, UseSecurity = false, PkiRoot = Path.Combine(pki, "client") });
+        await plugin.AttachClientAsync(client, url);
+        await plugin.LoadRootAsync();
+        return (plugin, client);
+    }
+
+    private static async Task<TreeViewItem> PartsProduced(OpcUaPlugin plugin)
+    {
+        var mps = plugin.AddressTree.Items.OfType<TreeViewItem>().First(i => i.Tag is UaBrowseItem { DisplayName: "MPS500" });
+        return await Child(await Child(await Child(mps, "ST30_Processing"), "ParameterSet"), "PartsProduced");
+    }
+
+    private static void Run(Func<Window, string, Task> body)
+    {
+        ProvideConverter();
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-bindclarity-pki-").FullName;
+        try
+        {
+            OnUiThread(async () =>
+            {
+                var window = new Window { Width = 900, Height = 800, ShowInTaskbar = false, Left = -4000 };
+                try { await body(window, pki); }
+                finally
+                {
+                    if (window.Content is OpcUaPlugin plugin) await plugin.StopPracticePlantAsync();
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(pki, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static UaNodeAddress AddressOf(TreeViewItem item) => ((UaBrowseItem)item.Tag).Address;
+
+    /// <summary>The chain in a node's header: its text and tooltip, or null while hidden.</summary>
+    private static (string Text, string ToolTip)? Chain(TreeViewItem item)
+    {
+        var blocks = ((StackPanel)item.Header).Children.OfType<TextBlock>().ToList();
+        var at = blocks.FindIndex(t => t.Text == OpcUaPlugin.ChainGlyph);
+        if (at < 0 || blocks[at].Visibility != Visibility.Visible) return null;
+        // The count stands beside the chain, in the text font.
+        var count = at + 1 < blocks.Count && blocks[at + 1].Visibility == Visibility.Visible ? blocks[at + 1].Text : "";
+        return (blocks[at].Text + count, blocks[at].ToolTip as string ?? "");
+    }
+
+    // ── the chain ────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Two_elements_bound_to_one_variable_show_a_chain_with_two()
+    {
+        int bound = 0;
+        (string Text, string ToolTip)? before = ("x", ""), chain = null;
+        var document = TwoModels(out var parts, out var count);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            before = Chain(variable);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            plugin.DropOn(variable, Dragged(count))?.Invoke();
+            bound = plugin.BoundTo(AddressOf(variable)).Count;
+            chain = Chain(variable);
+        });
+
+        Assert.Null(before);
+        Assert.Equal(2, bound);
+        Assert.NotNull(chain);
+        Assert.Contains("2", chain!.Value.Text);
+        Assert.Contains("Plant/Station/PartsProduced", chain.Value.ToolTip);
+        Assert.Contains("Process/Drill/Count", chain.Value.ToolTip);
+    }
+
+    [Fact]
+    public void An_element_bound_on_another_server_is_not_bound_here()
+    {
+        int bound = -1;
+        (string Text, string ToolTip)? chain = ("x", "");
+        var document = TwoModels(out var parts, out _);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            OpcUaPlugin.Bind(parts, AddressOf(variable) with { ServerUri = "urn:another:server" }, "Variable");
+            plugin.RefreshBound();
+            bound = plugin.BoundTo(AddressOf(variable)).Count;
+            chain = Chain(variable);
+        });
+
+        Assert.Equal(0, bound);
+        Assert.Null(chain);
+    }
+
+    [Fact]
+    public void A_malformed_NodeId_is_skipped()
+    {
+        int bound = -1;
+        Exception? thrown = null;
+        var document = TwoModels(out var parts, out var count);
+        var broken = count.Attribute.Append("NodeId");
+        broken.Value = "not a node";
+        broken.Attribute.Append("NamespaceURI").Value = "";
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            thrown = Record.Exception(() => plugin.RefreshBound());
+            bound = plugin.BoundTo(AddressOf(variable)).Count;
+        });
+
+        Assert.Null(thrown);
+        Assert.Equal(1, bound);
+    }
+
+    [Fact]
+    public void The_details_name_each_bound_element()
+    {
+        List<string> rows = [];
+        var document = TwoModels(out var parts, out var count);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            plugin.DropOn(variable, Dragged(count))?.Invoke();
+            variable.IsSelected = false;
+            variable.IsSelected = true;
+            var texts = plugin.NodeDetails.Children.OfType<TextBlock>().ToList();
+            for (var i = 0; i + 1 < texts.Count; i++)
+                if (texts[i].Text == "Bound to") rows.Add(texts[i + 1].Text);
+            // A row with a link holds its text in a cell of its own.
+            rows.AddRange(plugin.NodeDetails.Children.OfType<FrameworkElement>()
+                .Where(c => Grid.GetColumn(c) == 1 && LabelOf(plugin, Grid.GetRow(c)) == "Bound to")
+                .SelectMany(c => c is Panel p ? p.Children.OfType<TextBlock>() : c is TextBlock t ? [t] : [])
+                .Select(t => t.Text));
+        });
+
+        Assert.Contains("Plant/Station/PartsProduced", rows);
+        Assert.Contains("Process/Drill/Count", rows);
+    }
+
+    private static string? LabelOf(OpcUaPlugin plugin, int row) =>
+        plugin.NodeDetails.Children.OfType<TextBlock>().FirstOrDefault(t => Grid.GetRow(t) == row && Grid.GetColumn(t) == 0)?.Text;
 }

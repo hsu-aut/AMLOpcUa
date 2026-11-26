@@ -139,6 +139,7 @@ public partial class OpcUaPlugin
     {
         _takenIndex = null;
         _typeIndex = null;
+        _boundIndex = null;
     }
 
     private Dictionary<UaNodeAddress, InternalElementType> TakenIndex()
@@ -157,6 +158,54 @@ public partial class OpcUaPlugin
         }
         _takenIndexFor = key;
         return _takenIndex = index;
+    }
+
+    // Elements of the user's own models bound to a node of the connected server, by node: an
+    // Annex A NodeId of this server (or of none), outside the hierarchy that mirrors the server
+    // (those are marked as taken). Bindings by browse path, alias, the legacy OPC UA variable
+    // attributes and BPR data variables are not here: their node is known only once the server
+    // resolves them. Kept like the taken index, until the document changes.
+    private Dictionary<UaNodeAddress, List<InternalElementType>>? _boundIndex;
+    internal const string ChainGlyph = "";
+    private string? _boundIndexFor;
+
+    /// <summary>The elements bound to the node at <paramref name="address"/>, in document order; empty when none.</summary>
+    internal IReadOnlyList<InternalElementType> BoundTo(UaNodeAddress address) =>
+        BoundIndex().TryGetValue(Key(address), out var elements) ? elements : [];
+
+    private Dictionary<UaNodeAddress, List<InternalElementType>> BoundIndex()
+    {
+        var client = _client;
+        var key = client?.ServerUri + "|" + client?.EndpointUrl;
+        if (_boundIndex != null && _boundIndexFor == key) return _boundIndex;
+        var index = new Dictionary<UaNodeAddress, List<InternalElementType>>();
+        if (StillLoaded(_document) is { } document && client != null)
+        {
+            foreach (var ih in document.CAEXFile.InstanceHierarchy)
+            {
+                var mirror = AddressSpaceMirror.MirroredServer(ih, client)?.Node;
+                foreach (var e in ih.Descendants<InternalElementType>())
+                {
+                    if (mirror != null && (e.Node == mirror || e.Node.Ancestors().Contains(mirror))) continue;
+                    UaNodeAddress? address;
+                    try { address = AnnexANodeId.Of(e); }
+                    catch (AddressingException) { continue; }
+                    if (address == null) continue;
+                    if (address.ServerUri != null && client.ServerUri != null && !OwnApplicationUris.Same(address.ServerUri, client.ServerUri)) continue;
+                    if (!index.TryGetValue(Key(address), out var list)) index[Key(address)] = list = [];
+                    list.Add(e);
+                }
+            }
+        }
+        _boundIndexFor = key;
+        return _boundIndex = index;
+    }
+
+    /// <summary>Counts the bindings anew and shows them in the tree; after binding or unbinding here.</summary>
+    internal void RefreshBound()
+    {
+        _boundIndex = null;
+        foreach (var show in _showChecks) show();
     }
 
     /// <summary>UA type NodeId to class path of the document's types, kept until the document changes.</summary>
@@ -267,10 +316,22 @@ public partial class OpcUaPlugin
             Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x9E, 0x4F)), VerticalAlignment = VerticalAlignment.Center,
             ToolTip = L.T("Already in the document"),
         };
+        var chain = new TextBlock
+        {
+            FontFamily = new FontFamily("Segoe MDL2 Assets"), Text = ChainGlyph, FontSize = 10, Margin = new Thickness(6, 1, 0, 0),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x20, 0x70, 0xC0)), VerticalAlignment = VerticalAlignment.Center,
+        };
+        // How many are bound, beside the chain in the text font: the symbol font has no digits.
+        var chainCount = new TextBlock
+        {
+            FontSize = 10, Margin = new Thickness(1, 0, 0, 0), Foreground = chain.Foreground, VerticalAlignment = VerticalAlignment.Center,
+        };
         var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 1) };
         header.Children.Add(check);
         header.Children.Add(ClassShape(node.NodeClass));
         header.Children.Add(new TextBlock { Text = node.DisplayName, VerticalAlignment = VerticalAlignment.Center });
+        header.Children.Add(chain);
+        header.Children.Add(chainCount);
         header.Children.Add(inDocument);
         header.Children.Add(scope);
         var item = new TreeViewItem { Header = header, Tag = node, ToolTip = $"{node.NodeClass}  {node.Address}" };
@@ -282,6 +343,11 @@ public partial class OpcUaPlugin
         void Show()
         {
             inDocument.Visibility = _inDocument.Contains(Key(node.Address)) ? Visibility.Visible : Visibility.Collapsed;
+            var bound = BoundTo(node.Address);
+            chain.Visibility = bound.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            chainCount.Text = bound.Count > 1 ? bound.Count.ToString() : "";
+            chainCount.Visibility = bound.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            chain.ToolTip = chainCount.ToolTip =bound.Count == 0 ? null : L.T("Bound to") + Environment.NewLine + string.Join(Environment.NewLine, bound.Select(ElementPath));
             var selected = ItemFor(node.Address);
             showing = true;
             try { check.IsChecked = selected != null; }

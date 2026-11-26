@@ -469,6 +469,7 @@ internal static class De
         ["Bind {0} to"] = "{0} binden an",
         ["Binding"] = "Bindung",
         ["Adding the Mandatory children"] = "Ergänzen der Mandatory-Kindelemente",
+        ["Bound to"] = "Gebunden an",
         ["Bound {0} to '{1}'."] = "{0} an '{1}' gebunden.",
         ["Bring OPC UA into this document"] = "OPC UA in dieses Dokument holen",
         ["BrowseName"] = "BrowseName",
