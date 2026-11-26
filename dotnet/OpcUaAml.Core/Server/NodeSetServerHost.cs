@@ -230,6 +230,8 @@ public sealed class NodeSetServerHost : IAsyncDisposable
     {
         private readonly List<BaseDataVariableState> _variables = new();
         private readonly Dictionary<BaseDataVariableState, object?> _middle = new();
+        /// <summary>The variables a client wrote: parameters now, which stay as written.</summary>
+        private readonly HashSet<BaseDataVariableState> _written = new();
         private Timer? _simulation;
         private readonly DateTime _started = DateTime.UtcNow;
         private ServedAlarms? _alarms;
@@ -366,7 +368,13 @@ public sealed class NodeSetServerHost : IAsyncDisposable
         /// <summary>The variables whose values the simulation moves.</summary>
         private void Collect(NodeState node)
         {
-            if (node is BaseDataVariableState variable && variable.Value != null) _variables.Add(variable);
+            if (node is BaseDataVariableState variable && variable.Value != null)
+            {
+                _variables.Add(variable);
+                // Called under the manager's lock, as the simulation runs.
+                if ((variable.AccessLevel & AccessLevels.CurrentWrite) != 0)
+                    variable.OnSimpleWriteValue = (ISystemContext _, NodeState _, ref object _) => { _written.Add(variable); return ServiceResult.Good; };
+            }
             var children = new List<BaseInstanceState>();
             node.GetChildren(SystemContext, children);
             foreach (var child in children) Collect(child);
@@ -470,8 +478,8 @@ public sealed class NodeSetServerHost : IAsyncDisposable
                 foreach (var state in _variables)
                 {
                     var phase = i++ * 0.7;
-                    // A value clients may write is a parameter: it stays as written, as on a PLC.
-                    if ((state.AccessLevel & AccessLevels.CurrentWrite) != 0) continue;
+                    // A value a client wrote is a parameter: it stays as written, as on a PLC.
+                    if (_written.Contains(state)) continue;
                     _middle.TryGetValue(state, out var middle);
                     var watched = _alarms?.Watches(state) == true;
                     var next = ValueSimulation.Next(state.DataType, middle, seconds, phase, state.BrowseName?.Name, watched ? WatchedPace : null);

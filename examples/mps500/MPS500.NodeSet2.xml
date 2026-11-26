@@ -1567,7 +1567,7 @@ SPDX-License-Identifier: MIT
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">33.0</Double></Value>
   </UAVariable>
-  <UAVariable NodeId="ns=1;i=1167" BrowseName="1:Speed" ParentNodeId="ns=1;i=1164" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1167" BrowseName="1:Speed" ParentNodeId="ns=1;i=1164" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>
@@ -1604,7 +1604,7 @@ SPDX-License-Identifier: MIT
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">35.0</Double></Value>
   </UAVariable>
-  <UAVariable NodeId="ns=1;i=1171" BrowseName="1:Speed" ParentNodeId="ns=1;i=1168" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1171" BrowseName="1:Speed" ParentNodeId="ns=1;i=1168" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>
@@ -2021,7 +2021,7 @@ SPDX-License-Identifier: MIT
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">47.0</Double></Value>
   </UAVariable>
-  <UAVariable NodeId="ns=1;i=1217" BrowseName="1:Speed" ParentNodeId="ns=1;i=1214" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1217" BrowseName="1:Speed" ParentNodeId="ns=1;i=1214" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>
@@ -2419,7 +2419,7 @@ SPDX-License-Identifier: MIT
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">58.0</Double></Value>
   </UAVariable>
-  <UAVariable NodeId="ns=1;i=1261" BrowseName="1:Speed" ParentNodeId="ns=1;i=1258" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1261" BrowseName="1:Speed" ParentNodeId="ns=1;i=1258" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>
@@ -2456,7 +2456,7 @@ SPDX-License-Identifier: MIT
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">60.0</Double></Value>
   </UAVariable>
-  <UAVariable NodeId="ns=1;i=1265" BrowseName="1:Speed" ParentNodeId="ns=1;i=1262" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1265" BrowseName="1:Speed" ParentNodeId="ns=1;i=1262" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>
@@ -2775,7 +2775,7 @@ SPDX-License-Identifier: MIT
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">69.0</Double></Value>
   </UAVariable>
-  <UAVariable NodeId="ns=1;i=1300" BrowseName="1:Speed" ParentNodeId="ns=1;i=1297" DataType="i=11" ValueRank="-1">
+  <UAVariable NodeId="ns=1;i=1300" BrowseName="1:Speed" ParentNodeId="ns=1;i=1297" DataType="i=11" ValueRank="-1" AccessLevel="3" UserAccessLevel="3">
     <DisplayName>Speed</DisplayName>
     <Description>Revolutions per minute.</Description>
     <References>

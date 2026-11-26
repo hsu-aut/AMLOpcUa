@@ -42,6 +42,25 @@ public class PracticePlantWriteTests
         }
     }
 
+    // The alarm "Drill spindle overloaded" watches the spindle's speed: a speed nobody wrote moves on.
+    [Fact]
+    public async Task A_speed_nobody_wrote_moves_on()
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-plantwrite-").FullName;
+        var (host, client) = await StartAsync(pki);
+        await using (host)
+        await using (client)
+        {
+            var seen = new HashSet<object?>();
+            for (var i = 0; i < 4 && seen.Count < 2; i++)
+            {
+                seen.Add((await client.ReadAsync(SwivelSpeed)).Value);
+                await Task.Delay(700);
+            }
+            Assert.True(seen.Count > 1);
+        }
+    }
+
     [Fact]
     public async Task Measured_values_still_move_and_may_only_be_read()
     {
