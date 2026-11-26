@@ -200,6 +200,14 @@ file (`ServerNodeSetTests`).
   that rows share with the same text once. A NodeSet server of this build
   stops moving a simulated variable once a client wrote it: it is a parameter
   then and stays as written, until the server starts again.
+- **History** (`UaClient.KeepsHistoryAsync`, `ReadHistoryAsync`): HistoryRead
+  in AccessLevel and UserAccessLevel says whether a history can be read;
+  raw values (ReadRawModifiedDetails) are read between two times, the newest
+  first when the start is the later, page by page by continuation point, at
+  most 10 000; a continuation point left at the limit is released. A server
+  that refuses gives its status (`BadHistoryOperationUnsupported`). The
+  NodeSet server of this build keeps a history of its simulated values
+  (`HistoryEvery`, `HistoryKeep`) and of every value written.
 - **Keep document values live** (`LiveValues`): the same bindings, subscribed. Every
   change the server reports is written into the document (on the editor's UI
   thread, one monitored item per node however many elements are bound to it)

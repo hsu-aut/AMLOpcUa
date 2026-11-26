@@ -92,7 +92,8 @@ DeviceType ab.
    und der Knoten trägt im Adressraum eine Kette. Ein Rechtsklick auf ihn
    löst die Bindung wieder.
 4. **Werte ins Dokument lesen** liest einmal, **Dokumentwerte live halten**
-   folgt jeder Änderung. Strg+S speichert. In die andere Richtung schreibt
+   folgt jeder Änderung. Strg+S speichert. **Verlauf…** im Rechtsklickmenü
+   einer Variable zeigt, welche Werte der Server von ihr aufbewahrt hat. In die andere Richtung schreibt
    **Modellwerte auf die Anlage schreiben…** die Werte des Modells auf die
    Anlage, nach einer Tabelle, die beide nebeneinander zeigt.
 

@@ -1119,6 +1119,33 @@ A NodeId given as a browse path or an alias is resolved by the connected
 server when values are read or kept live. How the conventions of addressing a
 node from AML differ: [servers](server.md#addressing-a-node-from-aml).
 
+### The history of a value
+
+Many servers keep what a variable was (OPC 10000-11, Historical Access).
+Where they keep it is their business: some PLCs keep a short history
+themselves, in a plant it usually lies in a historian or a database whose
+server offers it. **History…** in the right click menu of a variable, and
+the button **History…** in the node details, read it from the connected
+server. The details grey the button out when the server keeps no history
+for the variable (HistoryRead is not in its AccessLevel); the menu asks the
+server when clicked and says so in the status line.
+
+The window reads the last 10 minutes at first; **last hour**, **today** and
+**from … to …** (local times as `2026-11-26 10:30`) read another time. A
+curve shows numbers, and booleans as steps; texts and other values are
+listed only. The table holds time (local), value and status, the newest
+first. At most 10 000 values are read; the line below says when there are
+more. **Save as CSV…** writes them with the time in ISO 8601 UTC, as
+**Save values…** does.
+
+A history held by another server than the PLC's, a historian with NodeIds
+of its own, is not read yet.
+
+The practice plant keeps a history while it simulates: every value every
+five seconds for the last two hours, and every value a client writes.
+History… belongs to the feature Watch (see [Choose the
+features](#choose-the-features)).
+
 ### Write a value, call a method
 
 Both act on the running server at once: a PLC may move the plant. Use them
