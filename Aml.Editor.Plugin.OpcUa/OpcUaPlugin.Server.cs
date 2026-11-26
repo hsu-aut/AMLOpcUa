@@ -957,6 +957,24 @@ public partial class OpcUaPlugin : ISupportsSelection
         Selected?.Invoke(this, new SelectionEventArgs(element));
     });
 
+    /// <summary>
+    /// Unbinds <paramref name="only"/>, or every element bound to the node when null: their
+    /// NodeId attribute goes, the Value stays as the model's. Binding again is a drag away,
+    /// so there is no asking first. Values kept live drop them within two seconds.
+    /// </summary>
+    internal void Unbind(UaNodeAddress address, InternalElementType? only) => Guard(L.T("Unbinding"), () =>
+    {
+        var elements = only != null ? [only] : BoundTo(address).ToList();
+        if (elements.Count == 0) return;
+        foreach (var e in elements) e.Attribute["NodeId"]?.Remove();
+        RefreshBound();
+        PluginLog.Info($"Unbound {string.Join(", ", elements.Select(ElementPath))} from {address}.");
+        var message = elements.Count == 1
+            ? L.T("Unbound '{0}' from {1}.", elements[0].Name, address)
+            : L.T("Unbound {0} element(s) from {1}.", elements.Count, address);
+        SetStatus(message + L.T(" The value stays in the model.") + L.T(" Press Ctrl+S to save."));
+    });
+
     /// <summary>Write value…: the selected variable's type and value now, a new value typed and checked, then written.</summary>
     private async void WriteButton_Click(object sender, RoutedEventArgs e)
     {

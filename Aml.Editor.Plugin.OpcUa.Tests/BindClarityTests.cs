@@ -218,4 +218,94 @@ public class BindClarityTests
 
     private static string? LabelOf(OpcUaPlugin plugin, int row) =>
         plugin.NodeDetails.Children.OfType<TextBlock>().FirstOrDefault(t => Grid.GetRow(t) == row && Grid.GetColumn(t) == 0)?.Text;
+
+    // ── unbinding ────────────────────────────────────────────────────────────
+
+    private static List<string> MenuTexts(ItemCollection items) =>
+        items.OfType<MenuItem>().Select(m => m.Header as string ?? "").ToList();
+
+    [Fact]
+    public void Unbinding_removes_the_NodeId_and_keeps_the_value()
+    {
+        bool hasNodeId = true;
+        string? value = null, status = null;
+        (string Text, string ToolTip)? chain = ("x", "");
+        var document = TwoModels(out var parts, out _);
+        parts.Attribute.Append("Value").Value = "1200";
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            plugin.Unbind(AddressOf(variable), parts);
+            hasNodeId = parts.Attribute["NodeId"] != null;
+            value = parts.Attribute["Value"]?.Value;
+            chain = Chain(variable);
+            status = plugin.StatusText.Text;
+        });
+
+        Assert.False(hasNodeId);
+        Assert.Equal("1200", value);
+        Assert.Null(chain);
+        Assert.Contains("Unbound 'PartsProduced'", status);
+        Assert.Contains("The value stays in the model.", status);
+    }
+
+    [Fact]
+    public void Unbind_all_unbinds_every_element_of_the_node()
+    {
+        bool partsBound = true, countBound = true;
+        string? status = null;
+        var document = TwoModels(out var parts, out var count);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            plugin.DropOn(variable, Dragged(count))?.Invoke();
+            plugin.Unbind(AddressOf(variable), null);
+            partsBound = parts.Attribute["NodeId"] != null;
+            countBound = count.Attribute["NodeId"] != null;
+            status = plugin.StatusText.Text;
+        });
+
+        Assert.False(partsBound);
+        Assert.False(countBound);
+        Assert.Contains("Unbound 2 element(s)", status);
+    }
+
+    [Fact]
+    public void The_menu_offers_unbinding_only_on_bound_nodes()
+    {
+        List<string> none = [], one = [], two = [], sub = [];
+        var document = TwoModels(out var parts, out var count);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            var menu = variable.ContextMenu!;
+            plugin.FillBindMenu(menu, AddressOf(variable));
+            none = MenuTexts(menu.Items);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            plugin.FillBindMenu(menu, AddressOf(variable));
+            one = MenuTexts(menu.Items);
+            plugin.DropOn(variable, Dragged(count))?.Invoke();
+            plugin.FillBindMenu(menu, AddressOf(variable));
+            two = MenuTexts(menu.Items);
+            var unbind = menu.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "Unbind");
+            if (unbind != null)
+            {
+                sub = MenuTexts(unbind.Items);
+                if (unbind.Items.OfType<Separator>().Any()) sub.Add("---");
+            }
+        });
+
+        Assert.DoesNotContain(none, t => t.StartsWith("Unbind", StringComparison.Ordinal));
+        Assert.Single(one, t => t.StartsWith("Unbind", StringComparison.Ordinal));
+        Assert.Contains("Unbind from 'Plant/Station/PartsProduced'", one);
+        // Filled again on each opening: the entries are not added twice.
+        Assert.Single(two, t => t.StartsWith("Unbind", StringComparison.Ordinal));
+        Assert.Contains("Unbind", two);
+        Assert.Equal(["Plant/Station/PartsProduced", "Process/Drill/Count", "Unbind all", "---"], sub);
+    }
 }

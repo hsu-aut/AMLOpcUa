@@ -201,6 +201,36 @@ public partial class OpcUaPlugin
         return _boundIndex = index;
     }
 
+    private const string BindMenuTag = "bind";
+
+    /// <summary>
+    /// The entries for unbinding at the end of a node's menu, for what is bound to it now:
+    /// none, one entry for a single element, or a submenu with each element and "Unbind all".
+    /// </summary>
+    internal void FillBindMenu(ContextMenu menu, UaNodeAddress address)
+    {
+        foreach (var old in menu.Items.OfType<FrameworkElement>().Where(i => BindMenuTag.Equals(i.Tag)).ToList()) menu.Items.Remove(old);
+        var bound = BoundTo(address).ToList();
+        if (bound.Count == 0) return;
+        MenuItem Entry(string text, InternalElementType? only)
+        {
+            var m = new MenuItem { Header = text, Tag = BindMenuTag };
+            m.Click += (_, __) => Unbind(address, only);
+            return m;
+        }
+        menu.Items.Add(new Separator { Tag = BindMenuTag });
+        if (bound.Count == 1)
+        {
+            menu.Items.Add(Entry(L.T("Unbind from '{0}'", ElementPath(bound[0])), bound[0]));
+            return;
+        }
+        var unbind = new MenuItem { Header = L.T("Unbind"), Tag = BindMenuTag };
+        foreach (var e in bound) unbind.Items.Add(Entry(ElementPath(e), e));
+        unbind.Items.Add(new Separator());
+        unbind.Items.Add(Entry(L.T("Unbind all"), null));
+        menu.Items.Add(unbind);
+    }
+
     /// <summary>Counts the bindings anew and shows them in the tree; after binding or unbinding here.</summary>
     internal void RefreshBound()
     {
@@ -389,6 +419,8 @@ public partial class OpcUaPlugin
                 RefreshSelection();
             });
             Add(L.T("Instances of a type below it…"), () => _ = PickInstancesAsync(node.Address));
+            // What is bound changes while the tree stays: the entries are made on opening.
+            menu.Opened += (_, __) => FillBindMenu(menu, node.Address);
             item.ContextMenu = menu;
             item.Items.Add(Pending);
         }
