@@ -60,9 +60,10 @@ public static class ModelValues
                 var path = await client.PathAsync(address, ct);
                 variables[address] = (info, string.Join("/", path.Skip(1).Select(p => p.DisplayName)), null);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or Opc.Ua.ServiceResultException)
+            // No such node, a namespace the server lacks, a lost connection: this row, not the comparison.
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                variables[address] = (null, null, ex.Message);
+                variables[address] = (null, null, StatusOf(ex));
             }
         }
 
@@ -78,7 +79,7 @@ public static class ModelValues
             {
                 // The server's status, which a message in the user's language can show; the exception's text is English.
                 rows.Add(new ModelValueRow(target.Owner, target.What, target.Address, path, model, null, ModelValueState.Unreadable, null,
-                    reads[i].Good ? status : reads[i].Status));
+                    status));
                 continue;
             }
             var plant = reads[i].Good ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, reads[i].Value) : null;
@@ -86,6 +87,15 @@ public static class ModelValues
                 new(target.Owner, target.What, target.Address, path, model, plant, state, problem, reads[i].Good ? null : reads[i].Status);
             if (model == null) { rows.Add(Row(ModelValueState.NoModelValue)); continue; }
             if (!info.Writable) { rows.Add(Row(ModelValueState.ReadOnly)); continue; }
+            // As Read values into document wrote it: arrays unquoted, bytes as Base64, which typing would read otherwise.
+            if (reads[i].Good && model == reads[i].ValueText)
+            {
+                var same = Row(ModelValueState.Same);
+                // Compared with the other elements of the variable in the plant's typed form.
+                typed[same] = plant ?? model;
+                rows.Add(same);
+                continue;
+            }
             string normal;
             try { normal = Typed(info, model); }
             catch (ValueEntryException ex) { rows.Add(Row(ModelValueState.NotAValue, ex)); continue; }
@@ -115,14 +125,28 @@ public static class ModelValues
             var text = row.ModelText ?? "";
             if (!written.TryGetValue((row.Address, text), out var result))
             {
+                // A row that fails keeps the answers of those written before it: they are on the plant.
                 try { result = await client.WriteValueAsync(row.Address, text, ct); }
-                catch (ValueEntryException ex) { result = new UaWriteResult(false, ex.Message); }
+                catch (ValueEntryException) { result = new UaWriteResult(false, "BadTypeMismatch"); }
+                catch (Exception ex) when (!ct.IsCancellationRequested) { result = new UaWriteResult(false, StatusOf(ex)); }
                 written[(row.Address, text)] = result;
             }
             results.Add((row, result));
         }
         return results;
     }
+
+    /// <summary>
+    /// The status code a failure names, for a message in the user's language: the
+    /// server's, the one in the client's text ("… is not a variable: BadNodeIdUnknown."),
+    /// or BadNodeIdUnknown for an address the server cannot have (an unknown namespace).
+    /// </summary>
+    private static string StatusOf(Exception ex) => ex switch
+    {
+        Opc.Ua.ServiceResultException s => Opc.Ua.StatusCode.LookupSymbolicId(s.StatusCode) ?? s.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        FormatException => "BadNodeIdUnknown",
+        _ => System.Text.RegularExpressions.Regex.Match(ex.Message, @"\b(Bad|Uncertain)\w+") is { Success: true } m ? m.Value : ex.GetType().Name,
+    };
 
     /// <summary>The model's text as it is typed for the variable, so that 1200 and 1200.0 are the same.</summary>
     private static string Typed(UaVariableInfo info, string text) =>

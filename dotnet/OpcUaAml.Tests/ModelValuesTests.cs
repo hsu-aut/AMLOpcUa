@@ -85,6 +85,51 @@ public class ModelValuesTests : IAsyncLifetime
         Assert.True(row.Writable);
     }
 
+    // Review 2026-11-26: Read values into document stores arrays unquoted (and bytes as Base64),
+    // so "Line 1 Line 2" parsed as four elements and was ticked to be written over the plant's two.
+    [Theory]
+    [InlineData(1009u, "\"Line 1\" \"Line 2\"")]
+    [InlineData(1008u, "1 2 3")]
+    public async Task A_value_read_into_the_document_is_the_same_as_the_plants(uint id, string plant)
+    {
+        Assert.True((await _client.WriteValueAsync(Node(id), plant)).Good);
+        var doc = Document(out var machine);
+        Bound(machine, "Value", Node(id), null);
+        await ValueSnapshot.ApplyAsync(doc, _client);
+
+        Assert.Equal(ModelValueState.Same, (await Only(doc)).State);
+    }
+
+    // Review 2026-11-26: a namespace the server lacks threw FormatException out of the whole comparison.
+    [Fact]
+    public async Task A_binding_to_a_namespace_the_server_lacks_is_told_and_the_others_still_compared()
+    {
+        var doc = Document(out var machine);
+        Bound(machine, "Elsewhere", new UaNodeAddress("http://example.org/Missing/", UaIdType.Numeric, "1"), "1");
+        Bound(machine, "Speed", Speed, "7.5");
+
+        var rows = await ModelValues.CompareAsync(doc, _client, null);
+
+        Assert.Equal(ModelValueState.Unreadable, rows.Single(r => r.What == "Elsewhere").State);
+        Assert.Equal(ModelValueState.Differs, rows.Single(r => r.What == "Speed").State);
+    }
+
+    // Review 2026-11-26: a row that threw while writing lost the answers of the rows written before it.
+    [Fact]
+    public async Task A_row_that_cannot_be_written_does_not_hide_the_others()
+    {
+        var doc = Document(out var machine);
+        Bound(machine, "Speed", Speed, "7.5");
+        var speed = Assert.Single(await ModelValues.CompareAsync(doc, _client, null));
+        var missing = speed with { What = "Missing", Address = Node(999999) };
+
+        var results = await ModelValues.WriteAsync(_client, [speed, missing]);
+
+        Assert.True(results[0].Result.Good);
+        Assert.False(results[1].Result.Good);
+        Assert.Equal(7.5, (await _client.ReadAsync(Speed)).Value);
+    }
+
     [Fact]
     public async Task A_value_the_plant_lets_only_be_read_is_not_to_be_written()
     {

@@ -1146,12 +1146,13 @@ and in the plant, and a note:
 | Note | Ticked | Why |
 |---|---|---|
 | (none) | yes | the plant holds another value and takes the model's |
-| same | no, can be ticked | the plant holds the model's value already; `1200` and `1200.0` are the same for a Double |
+| same | no, can be ticked | the plant holds the model's value already; `1200` and `1200.0` are the same for a Double, and a value **Read values into document** wrote is the same as long as the plant holds it |
 | read only | cannot be | the server lets the variable only be read, as a measured value |
 | no value in the model | cannot be | the element's `Value` is empty |
 | the reason, such as "'many' is not a whole number." | cannot be | the model's text is no value of the variable's type; the forms are those of **Write value…** |
 | another element bound to it holds another value | cannot be | several elements bound to one variable hold different values: which one the plant is to get is yours to settle in the model |
-| the variable cannot be read | cannot be | the server has no such variable, with its status code |
+| the variable cannot be read | cannot be | the server has no such variable, or the binding names a namespace it lacks, with the status code |
+| the plant's value cannot be read | no, can be ticked | the server knows the variable but answered the read with its status code |
 
 The line below counts what will be written. **Write** writes the ticked
 rows; a PLC may act on them at once. The window then stays open, compares

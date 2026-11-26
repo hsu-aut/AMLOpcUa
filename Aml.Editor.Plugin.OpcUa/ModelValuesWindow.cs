@@ -25,7 +25,8 @@ public sealed class ModelValueItem : INotifyPropertyChanged
     public ModelValueItem(ModelValueRow row, string? note = null)
     {
         Row = row;
-        _write = row.State == ModelValueState.Differs;
+        // A plant value that could not be read is no difference seen: it can be ticked, it is not ticked.
+        _write = row.State == ModelValueState.Differs && row.PlantText != null;
         Note = note ?? ModelValueTexts.Note(row);
     }
 
@@ -65,6 +66,7 @@ public static class ModelValueTexts
         ModelValueState.NotAValue => row.Problem != null ? ValueTexts.Describe(row.Problem) : L.T("no value of the variable's type"),
         ModelValueState.Unreadable => L.T("the variable cannot be read: {0}", row.Status ?? ""),
         ModelValueState.Conflict => L.T("another element bound to it holds another value"),
+        _ when row.Status != null => L.T("the plant's value cannot be read: {0}", row.Status),
         _ => "",
     };
 
@@ -149,7 +151,8 @@ public sealed class ModelValuesWindow : Window
         }
         Written = written.Results.Count(r => r.Result.Good);
         Refused = written.Results.Count - Written;
-        var results = written.Results.ToDictionary(r => Key(r.Row), r => r.Result);
+        // One element may hold two bindings to one variable (a NodeId and a BPR DataVariable): both rows, one key.
+        var results = written.Results.GroupBy(r => Key(r.Row)).ToDictionary(g => g.Key, g => g.First().Result);
         _done = L.T("Wrote {0} value(s) into the plant, {1} refused.", Written, Refused);
         Show(written.Rows.Select(r => results.TryGetValue(Key(r), out var result)
             ? new ModelValueItem(r, ModelValueTexts.Result(result)) { Write = false }

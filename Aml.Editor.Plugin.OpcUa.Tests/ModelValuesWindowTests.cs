@@ -88,6 +88,41 @@ public class ModelValuesWindowTests
         Assert.False(enabledNone);
     }
 
+    // Review 2026-11-26: a plant value that could not be read gave a ticked row with an empty column and no word why.
+    [Fact]
+    public void A_value_the_plant_could_not_read_is_not_ticked_and_says_why()
+    {
+        (bool Write, bool CanWrite, string Note) item = default;
+        OnUiThread(() =>
+        {
+            var window = Window(Row("Speed", 1, ModelValueState.Differs, plant: null, status: "BadNotReadable"));
+            item = (window.Items[0].Write, window.Items[0].CanWrite, window.Items[0].Note);
+            return Task.CompletedTask;
+        });
+
+        Assert.False(item.Write);
+        Assert.True(item.CanWrite);
+        Assert.Contains("BadNotReadable", item.Note);
+    }
+
+    // Review 2026-11-26: one element bound twice to a variable (NodeId and a BPR DataVariable) gave two equal keys.
+    [Fact]
+    public void Two_rows_of_one_element_for_one_variable_show_their_results()
+    {
+        string[] notes = [];
+        OnUiThread(async () =>
+        {
+            var a = Row("Speed", 1, ModelValueState.Differs);
+            var b = a with { What = "Speed" };
+            var window = new ModelValuesWindow([a, b], "opc.tcp://localhost:4840", "all bound values", _ =>
+                Task.FromResult(new ModelValuesWritten([a, b], [(a, new UaWriteResult(true, "Good")), (b, new UaWriteResult(true, "Good"))])));
+            await window.WriteAsync();
+            notes = window.Items.Select(i => i.Note).ToArray();
+        });
+
+        Assert.Equal(["written", "written"], notes);
+    }
+
     [Fact]
     public void A_row_the_plant_lets_only_be_read_cannot_be_ticked()
     {

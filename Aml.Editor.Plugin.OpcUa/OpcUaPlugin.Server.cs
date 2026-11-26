@@ -1349,7 +1349,15 @@ public partial class OpcUaPlugin : ISupportsSelection
         {
             var results = await ModelValues.WriteAsync(client, chosen);
             foreach (var (row, result) in results) PluginLog.Info($"Write {row.ModelText} of {row.What} to {row.Address}: {result.Status}.");
-            return new ModelValuesWritten(await ModelValues.CompareAsync(document, client, under), results);
+            // Written is written: comparing again failing (the server gone, say) keeps the rows as they were.
+            IReadOnlyList<ModelValueRow> again;
+            try { again = await ModelValues.CompareAsync(document, client, under); }
+            catch (Exception ex)
+            {
+                PluginLog.Warn($"Comparing again after writing failed: {ex.Message}");
+                again = rows;
+            }
+            return new ModelValuesWritten(again, results);
         }) { Owner = Window.GetWindow(this) };
         await (ShowModelValues ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
         if (window.Written + window.Refused > 0)

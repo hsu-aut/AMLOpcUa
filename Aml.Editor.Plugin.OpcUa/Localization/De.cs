@@ -1305,5 +1305,6 @@ internal static class De
         ["No value below '{0}' is bound to this server."] = "Unter '{0}' ist kein Wert an diesen Server gebunden.",
         ["Comparing the values failed: {0}"] = "Der Vergleich der Werte ist fehlgeschlagen: {0}",
         ["Comparing the values cancelled."] = "Vergleich der Werte abgebrochen.",
+        ["the plant's value cannot be read: {0}"] = "der Wert der Anlage ist nicht lesbar: {0}",
     };
 }
