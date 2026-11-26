@@ -1,0 +1,101 @@
+// The history of a variable (OPC 10000-11 HistoryRead, raw values): whether
+// the server keeps one, and its values between two times, read page by page.
+// Where the server keeps them, on the PLC or in a database beside it, is its
+// own business; a history in another server (a historian with NodeIds of its
+// own) is not read here.
+
+using System.Globalization;
+using System.Text;
+using Opc.Ua;
+using OpcUaAml.Addressing;
+
+namespace OpcUaAml.Server;
+
+/// <summary>A value of a history, at the time its source gave it (UTC).</summary>
+public sealed record UaHistoryValue(DateTime Time, object? Value, bool Good, string Status)
+{
+    /// <summary>The value as AML stores it.</summary>
+    public string? ValueText => ValueFormatting.ToAml(Value);
+}
+
+/// <summary>
+/// What a history read gave: the values, whether the limit cut it off, and the
+/// server's status (Good, or why it gave none, such as BadHistoryOperationUnsupported).
+/// </summary>
+public sealed record UaHistory(IReadOnlyList<UaHistoryValue> Values, bool Truncated, string Status)
+{
+    public bool Good => Status == "Good";
+
+    /// <summary>The values as CSV for <paramref name="culture"/>'s spreadsheet: time in ISO 8601 UTC, value, status.</summary>
+    public string ToCsv(CultureInfo? culture = null)
+    {
+        culture ??= CultureInfo.CurrentCulture;
+        var separator = Csv.Separator(culture);
+        var text = new StringBuilder();
+        Csv.Line(text, separator, ("Time", false), ("Value", false), ("Status", false));
+        foreach (var v in Values)
+        {
+            var number = Csv.Number(v.Value, culture);
+            Csv.Line(text, separator, (v.Time.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture), false),
+                (number ?? v.ValueText ?? "", number != null), (v.Status, false));
+        }
+        return text.ToString();
+    }
+}
+
+public sealed partial class UaClient
+{
+    /// <summary>Whether the server lets this client read the variable's history (HistoryRead in AccessLevel and UserAccessLevel).</summary>
+    public async Task<bool> KeepsHistoryAsync(UaNodeAddress variable, CancellationToken ct = default)
+    {
+        var id = ToNodeId(variable);
+        var read = new ReadValueIdCollection
+        {
+            new ReadValueId { NodeId = id, AttributeId = Attributes.AccessLevel },
+            new ReadValueId { NodeId = id, AttributeId = Attributes.UserAccessLevel },
+        };
+        var r = (await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
+        if (r[0].Value is not byte access) return false;
+        var user = r[1].Value is byte u ? u : access;
+        return (access & AccessLevels.HistoryRead) != 0 && (user & AccessLevels.HistoryRead) != 0;
+    }
+
+    /// <summary>
+    /// The raw values of the variable's history between <paramref name="fromUtc"/> and
+    /// <paramref name="toUtc"/>; the newest first when <paramref name="fromUtc"/> is the
+    /// later. At most <paramref name="max"/>, read <paramref name="pageSize"/> at a time;
+    /// a continuation point left when stopping at the limit is given back to the server.
+    /// </summary>
+    public async Task<UaHistory> ReadHistoryAsync(UaNodeAddress variable, DateTime fromUtc, DateTime toUtc, int max = 10_000, int pageSize = 1000,
+        CancellationToken ct = default)
+    {
+        var details = new ExtensionObject(new ReadRawModifiedDetails
+        {
+            StartTime = fromUtc, EndTime = toUtc, NumValuesPerNode = (uint)Math.Max(1, pageSize), IsReadModified = false, ReturnBounds = false,
+        });
+        var id = ToNodeId(variable);
+        var values = new List<UaHistoryValue>();
+        byte[]? point = null;
+        HistoryReadValueIdCollection Nodes() => new() { new HistoryReadValueId { NodeId = id, ContinuationPoint = point } };
+        while (true)
+        {
+            var response = await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, false, Nodes(), ct).ConfigureAwait(false);
+            var result = response.Results[0];
+            if (StatusCode.IsBad(result.StatusCode)) return new UaHistory(values, false, Symbol(result.StatusCode));
+            if (ExtensionObject.ToEncodeable(result.HistoryData) is HistoryData data)
+                foreach (var dv in data.DataValues)
+                    values.Add(new UaHistoryValue(dv.SourceTimestamp != DateTime.MinValue ? dv.SourceTimestamp : dv.ServerTimestamp,
+                        Portable(dv.Value, _session.NamespaceUris), StatusCode.IsGood(dv.StatusCode), Symbol(dv.StatusCode)));
+            point = result.ContinuationPoint is { Length: > 0 } next ? next : null;
+            if (values.Count >= max || point == null) break;
+        }
+        var truncated = values.Count > max || (values.Count >= max && point != null);
+        if (point != null)
+        {
+            // Stopped at the limit: the server may free what it holds for the rest.
+            try { await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, true, Nodes(), ct).ConfigureAwait(false); }
+            catch (ServiceResultException) { }
+        }
+        return new UaHistory(values.Count > max ? values.GetRange(0, max) : values, truncated, "Good");
+    }
+}

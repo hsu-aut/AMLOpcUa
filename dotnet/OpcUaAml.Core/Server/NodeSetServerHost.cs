@@ -61,6 +61,16 @@ public sealed class NodeSetServerOptions
 
     /// <summary>How fast the values an alarm watches move with <see cref="Simulate"/>.</summary>
     public SimulationPace WatchedPace { get; init; } = SimulationPace.Watched;
+
+    /// <summary>
+    /// With <see cref="Simulate"/>, each served value is kept this often as its
+    /// history (OPC 10000-11), and every value a client writes; a client reads it
+    /// with HistoryRead.
+    /// </summary>
+    public TimeSpan HistoryEvery { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long the history goes back; older values are dropped.</summary>
+    public TimeSpan HistoryKeep { get; init; } = TimeSpan.FromHours(2);
 }
 
 public sealed class NodeSetServerHost : IAsyncDisposable
@@ -107,7 +117,7 @@ public sealed class NodeSetServerHost : IAsyncDisposable
             "AMLOpcUa NodeSet server", "NodeSetServer", "CN=AMLOpcUa NodeSet server, O=AMLOpcUa",
             options.Port, options.Network, options.PkiRoot, ct).ConfigureAwait(false);
 
-        var server = new PlantServer(files, options.PublishNodeSets, options.Simulate, options.Alarms, options.WatchedPace);
+        var server = new PlantServer(files, options.PublishNodeSets, options.Simulate, options.Alarms, options.WatchedPace, options.HistoryEvery, options.HistoryKeep);
         try
         {
             await ServerStartup.StartAsync(app, server, options.Port).ConfigureAwait(false);
@@ -205,13 +215,17 @@ public sealed class NodeSetServerHost : IAsyncDisposable
         _server.Dispose();
     }
 
-    private sealed class PlantServer(IReadOnlyList<ServedSet> sets, bool publish, bool simulate, IReadOnlyList<AlarmDefinition> alarms, SimulationPace watchedPace) : StandardServer
+    private sealed class PlantServer(IReadOnlyList<ServedSet> sets, bool publish, bool simulate, IReadOnlyList<AlarmDefinition> alarms, SimulationPace watchedPace,
+        TimeSpan historyEvery, TimeSpan historyKeep) : StandardServer
     {
         public PlantNodeManager? NodeManager { get; private set; }
 
         protected override MasterNodeManager CreateMasterNodeManager(IServerInternal server, ApplicationConfiguration configuration)
         {
-            NodeManager = new PlantNodeManager(server, configuration, sets, publish, simulate) { AlarmDefinitions = alarms, WatchedPace = watchedPace };
+            NodeManager = new PlantNodeManager(server, configuration, sets, publish, simulate)
+            {
+                AlarmDefinitions = alarms, WatchedPace = watchedPace, HistoryEvery = historyEvery, HistoryKeep = historyKeep,
+            };
             return new(server, configuration, null, NodeManager);
         }
     }
@@ -243,6 +257,14 @@ public sealed class NodeSetServerHost : IAsyncDisposable
         public IReadOnlyList<AlarmDefinition> AlarmDefinitions { get; init; } = [];
 
         public SimulationPace WatchedPace { get; init; } = SimulationPace.Watched;
+
+        public TimeSpan HistoryEvery { get; init; } = TimeSpan.FromSeconds(5);
+
+        public TimeSpan HistoryKeep { get; init; } = TimeSpan.FromHours(2);
+
+        /// <summary>What each value was, oldest first, while the simulation runs; under Lock.</summary>
+        private readonly Dictionary<BaseDataVariableState, List<DataValue>> _history = new();
+        private readonly Dictionary<BaseDataVariableState, DateTime> _kept = new();
 
         public int Alarms => _alarms?.Count ?? 0;
 
@@ -373,7 +395,13 @@ public sealed class NodeSetServerHost : IAsyncDisposable
                 _variables.Add(variable);
                 // Called under the manager's lock, as the simulation runs.
                 if ((variable.AccessLevel & AccessLevels.CurrentWrite) != 0)
-                    variable.OnSimpleWriteValue = (ISystemContext _, NodeState _, ref object _) => { _written.Add(variable); return ServiceResult.Good; };
+                    variable.OnSimpleWriteValue = (ISystemContext _, NodeState _, ref object value) =>
+                    {
+                        _written.Add(variable);
+                        // Written is history too, at once, not at the next sample.
+                        Keep(variable, value, DateTime.UtcNow);
+                        return ServiceResult.Good;
+                    };
             }
             var children = new List<BaseInstanceState>();
             node.GetChildren(SystemContext, children);
@@ -457,9 +485,21 @@ public sealed class NodeSetServerHost : IAsyncDisposable
         {
             lock (Lock)
             {
-                foreach (var state in _variables) _middle[state] = state.Value;
+                var now = DateTime.UtcNow;
+                foreach (var state in _variables)
+                {
+                    _middle[state] = state.Value;
+                    // A history to read: HistoryRead in the access levels, and the value kept from now on.
+                    state.AccessLevel |= AccessLevels.HistoryRead;
+                    state.UserAccessLevel |= AccessLevels.HistoryRead;
+                    state.Historizing = true;
+                    _history[state] = new List<DataValue>();
+                    Keep(state, state.Value, now);
+                }
             }
-            _simulation = new Timer(_ => Simulate(), null, every, every);
+            // As often as the history asks, when that is more often than the values move.
+            var tick = HistoryEvery < every ? HistoryEvery : every;
+            _simulation = new Timer(_ => Simulate(), null, tick, tick);
         }
 
         public void StopSimulation()
@@ -490,6 +530,58 @@ public sealed class NodeSetServerHost : IAsyncDisposable
                     state.ClearChangeMasks(SystemContext, false);
                     if (watched) _alarms!.Evaluate(state);
                 }
+                var now = DateTime.UtcNow;
+                foreach (var state in _variables)
+                    if (_kept.TryGetValue(state, out var last) && now - last >= HistoryEvery) Keep(state, state.Value, now);
+            }
+        }
+
+        /// <summary>Adds a value to the history of a variable and drops what is older than HistoryKeep; under Lock.</summary>
+        private void Keep(BaseDataVariableState state, object? value, DateTime time)
+        {
+            if (!_history.TryGetValue(state, out var list)) return;
+            list.Add(new DataValue(new Variant(value), StatusCodes.Good, time, time));
+            _kept[state] = time;
+            var old = list.FindIndex(v => v.SourceTimestamp >= time - HistoryKeep);
+            if (old > 0) list.RemoveRange(0, old);
+        }
+
+        /// <summary>
+        /// HistoryRead of raw values (OPC 10000-11 6.4.3): those between StartTime and
+        /// EndTime, the newest first when StartTime is the later; NumValuesPerNode at a
+        /// time, the continuation point the number given so far. Modified values there are none.
+        /// </summary>
+        protected override void HistoryReadRawModified(ServerSystemContext context, ReadRawModifiedDetails details, TimestampsToReturn timestampsToReturn,
+            IList<HistoryReadValueId> nodesToRead, IList<HistoryReadResult> results, IList<ServiceResult> errors,
+            List<NodeHandle> nodesToProcess, IDictionary<NodeId, NodeState> cache)
+        {
+            foreach (var handle in nodesToProcess)
+            {
+                var i = handle.Index;
+                List<DataValue> values;
+                lock (Lock)
+                {
+                    if (details.IsReadModified || handle.Node is not BaseDataVariableState variable || !_history.TryGetValue(variable, out var list))
+                    {
+                        errors[i] = StatusCodes.BadHistoryOperationUnsupported;
+                        continue;
+                    }
+                    var (start, end) = (details.StartTime, details.EndTime);
+                    var backward = start != DateTime.MinValue && end != DateTime.MinValue && start > end;
+                    var (from, to) = backward ? (end, start) : (start, end);
+                    var found = list.Where(v => (from == DateTime.MinValue || v.SourceTimestamp >= from) && (to == DateTime.MinValue || v.SourceTimestamp <= to));
+                    values = (backward ? found.Reverse() : found).ToList();
+                }
+                var skip = nodesToRead[i].ContinuationPoint is { Length: 4 } point ? BitConverter.ToInt32(point) : 0;
+                var page = details.NumValuesPerNode == 0 ? values.Skip(skip).ToList() : values.Skip(skip).Take((int)details.NumValuesPerNode).ToList();
+                var more = skip + page.Count < values.Count;
+                results[i] = new HistoryReadResult
+                {
+                    StatusCode = StatusCodes.Good,
+                    HistoryData = new ExtensionObject(new HistoryData { DataValues = new DataValueCollection(page) }),
+                    ContinuationPoint = more ? BitConverter.GetBytes(skip + page.Count) : null,
+                };
+                errors[i] = ServiceResult.Good;
             }
         }
     }
