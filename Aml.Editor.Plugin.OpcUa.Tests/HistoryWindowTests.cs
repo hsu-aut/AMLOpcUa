@@ -1,0 +1,259 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using Polyline = System.Windows.Shapes.Polyline;
+using Aml.Editor.Plugin.OpcUa;
+using Aml.Editor.Plugin.OpcUa.Diagnostics;
+using Aml.Editor.Plugin.OpcUa.Localization;
+using OpcUaAml.Server;
+using static PluginTests.LessonHarness;
+
+namespace PluginTests;
+
+/// <summary>
+/// History… (2026-11-26): the values a server kept of a variable, over a time
+/// chosen, as a curve and a table, the newest first; a server without a history
+/// says so.
+/// </summary>
+public class HistoryWindowTests
+{
+    private static readonly DateTime Now = new(2026, 11, 26, 14, 30, 0, DateTimeKind.Local);
+
+    private static UaHistory Values(params object?[] values) => new(
+        values.Select((v, i) => new UaHistoryValue(Now.ToUniversalTime().AddSeconds(-10 * (values.Length - i)), v, true, "Good")).ToList(), false, "Good");
+
+    private static HistoryWindow Window(Func<DateTime, DateTime, Task<UaHistory>> read) =>
+        new("ST30/DV_Drill_spindle/Speed", "opc.tcp://localhost:4840", read, () => Now);
+
+    [Fact]
+    public void Ten_minutes_reads_the_last_ten_minutes_and_shows_the_newest_first()
+    {
+        (DateTime From, DateTime To) asked = default;
+        string[] times = [], values = [];
+        string summary = "";
+        int points = 0;
+        OnUiThread(async () =>
+        {
+            var window = Window((from, to) => { asked = (from, to); return Task.FromResult(Values(1000.0, 1100.0, 1200.0)); });
+            await window.ChooseAsync(HistoryRange.TenMinutes);
+            times = window.Rows.Select(r => r.Time).ToArray();
+            values = window.Rows.Select(r => r.Value).ToArray();
+            summary = window.Summary.Text;
+            points = window.Chart.Children.OfType<Polyline>().Sum(p => p.Points.Count);
+        });
+
+        Assert.Equal(Now.AddMinutes(-10).ToUniversalTime(), asked.From);
+        Assert.Equal(Now.ToUniversalTime(), asked.To);
+        Assert.Equal(["1200", "1100", "1000"], values);
+        Assert.Equal("14:29:50", times[0]);
+        Assert.Equal("3 value(s).", summary);
+        Assert.True(points >= 3);
+    }
+
+    [Fact]
+    public void Today_starts_at_midnight()
+    {
+        DateTime from = default;
+        OnUiThread(async () =>
+        {
+            var window = Window((f, _) => { from = f; return Task.FromResult(Values()); });
+            await window.ChooseAsync(HistoryRange.Today);
+        });
+
+        Assert.Equal(Now.Date.ToUniversalTime(), from);
+    }
+
+    [Fact]
+    public void Between_takes_the_times_typed_and_refuses_what_is_no_time()
+    {
+        (DateTime From, DateTime To) asked = default;
+        var reads = 0;
+        string refused = "";
+        OnUiThread(async () =>
+        {
+            var window = Window((f, t) => { reads++; asked = (f, t); return Task.FromResult(Values(1.0)); });
+            window.FromBox.Text = "yesterday";
+            await window.ChooseAsync(HistoryRange.Between);
+            refused = window.Summary.Text;
+            window.FromBox.Text = "2026-11-26 10:00";
+            window.ToBox.Text = "2026-11-26 11:00";
+            await window.ChooseAsync(HistoryRange.Between);
+        });
+
+        Assert.Contains("2026-11-26 10:30", refused);
+        Assert.Equal(1, reads);
+        Assert.Equal(new DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Local).ToUniversalTime(), asked.From);
+        Assert.Equal(new DateTime(2026, 11, 26, 11, 0, 0, DateTimeKind.Local).ToUniversalTime(), asked.To);
+    }
+
+    [Fact]
+    public void A_history_cut_off_at_the_limit_says_so()
+    {
+        string summary = "";
+        OnUiThread(async () =>
+        {
+            var window = Window((_, _) => Task.FromResult(Values(1.0, 2.0) with { Truncated = true }));
+            await window.ChooseAsync(HistoryRange.Hour);
+            summary = window.Summary.Text;
+        });
+
+        Assert.Equal("The first 2 values; choose a shorter time for the rest.", summary);
+    }
+
+    [Fact]
+    public void A_server_without_a_history_says_so_in_everyday_words()
+    {
+        string summary = "";
+        bool save = true;
+        OnUiThread(async () =>
+        {
+            var window = Window((_, _) => Task.FromResult(new UaHistory([], false, "BadHistoryOperationUnsupported")));
+            await window.ChooseAsync(HistoryRange.Hour);
+            summary = window.Summary.Text;
+            save = window.SaveButton.IsEnabled;
+        });
+
+        Assert.Equal("The server keeps no history for this variable.", summary);
+        Assert.False(save);
+    }
+
+    [Fact]
+    public void Texts_are_listed_but_not_drawn()
+    {
+        Visibility chart = Visibility.Visible;
+        int rows = 0;
+        OnUiThread(async () =>
+        {
+            var window = Window((_, _) => Task.FromResult(Values("Idle", "Running")));
+            await window.ChooseAsync(HistoryRange.Hour);
+            chart = window.Chart.Visibility;
+            rows = window.Rows.Count;
+        });
+
+        Assert.Equal(Visibility.Collapsed, chart);
+        Assert.Equal(2, rows);
+    }
+
+    [Fact]
+    public void A_read_that_fails_is_told()
+    {
+        string summary = "";
+        OnUiThread(async () =>
+        {
+            var window = Window((_, _) => throw new InvalidOperationException("the server is gone"));
+            await window.ChooseAsync(HistoryRange.Hour);
+            summary = window.Summary.Text;
+        });
+
+        Assert.Equal("Reading the history failed: the server is gone", summary);
+    }
+
+    [Fact]
+    public void The_summary_is_German_in_German()
+    {
+        string summary = "", title = "";
+        var german = L.German;
+        try
+        {
+            OnUiThread(async () =>
+            {
+                L.German = true;
+                var window = Window((_, _) => Task.FromResult(Values(1.0, 2.0)));
+                await window.ChooseAsync(HistoryRange.Hour);
+                (summary, title) = (window.Summary.Text, window.Title);
+            });
+        }
+        finally { L.German = german; }
+
+        Assert.Equal("2 Wert(e).", summary);
+        Assert.Equal("Verlauf von ST30/DV_Drill_spindle/Speed", title);
+    }
+
+    // ── in the plugin, against the practice plant ───────────────────────
+
+    private static void WithPlant(Func<OpcUaPlugin, Task> body)
+    {
+        ProvideConverter();
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-history-pki-").FullName;
+        try
+        {
+            OnUiThread(async () =>
+            {
+                var plugin = new OpcUaPlugin();
+                var window = new Window { Content = plugin, Width = 900, Height = 700, ShowInTaskbar = false, Left = -4000 };
+                window.Show();
+                try
+                {
+                    await plugin.StartPracticePlantAsync(FreePort(), Path.Combine(pki, "server"));
+                    var url = plugin.PracticePlant!.EndpointUrl;
+                    var client = await UaClient.ConnectAsync(new UaConnectOptions { EndpointUrl = url, UseSecurity = false, PkiRoot = Path.Combine(pki, "client") });
+                    await plugin.AttachClientAsync(client, url);
+                    await plugin.LoadRootAsync();
+                    await body(plugin);
+                }
+                finally
+                {
+                    plugin.SetFeatures(PluginFeatures.All.ToHashSet());
+                    await plugin.StopPracticePlantAsync();
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(pki, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static async Task<TreeViewItem> CycleTime(OpcUaPlugin plugin)
+    {
+        var mps = plugin.AddressTree.Items.OfType<TreeViewItem>().First(i => i.Tag is UaBrowseItem { DisplayName: "MPS500" });
+        return await Child(await Child(await Child(mps, "ST30_Processing"), "ParameterSet"), "CycleTime");
+    }
+
+    [Fact]
+    public void The_practice_plant_shows_the_history_of_a_value()
+    {
+        string title = "";
+        int rows = 0;
+        bool details = false;
+        WithPlant(async plugin =>
+        {
+            var node = await CycleTime(plugin);
+            node.IsSelected = true;
+            await Until(() => plugin.HistoryDetailsButton is { IsEnabled: true }, 10);
+            details = plugin.HistoryDetailsButton is { IsEnabled: true };
+            plugin.ShowHistory = async w =>
+            {
+                await w.ChooseAsync(HistoryRange.TenMinutes);
+                title = w.Title;
+                rows = w.Rows.Count;
+            };
+            await plugin.OpenHistoryAsync((UaBrowseItem)node.Tag);
+        });
+
+        Assert.True(details);
+        Assert.Equal("History of MPS500/ST30_Processing/ParameterSet/CycleTime", title);
+        Assert.True(rows >= 1);
+    }
+
+    [Fact]
+    public void History_is_in_the_menu_of_a_variable_while_watching_is_shown()
+    {
+        bool shown = false, hidden = true;
+        WithPlant(async plugin =>
+        {
+            var node = await CycleTime(plugin);
+            var address = ((UaBrowseItem)node.Tag).Address;
+            bool Entry() => node.ContextMenu!.Items.OfType<MenuItem>().Any(m => m.Header as string == "History…" && m.Visibility == Visibility.Visible);
+            plugin.PrepareNodeMenu(node.ContextMenu!, address);
+            shown = Entry();
+            plugin.SetFeatures(new HashSet<PluginFeature> { PluginFeature.LiveValues });
+            plugin.PrepareNodeMenu(node.ContextMenu!, address);
+            hidden = Entry();
+        });
+
+        Assert.True(shown);
+        Assert.False(hidden);
+    }
+}

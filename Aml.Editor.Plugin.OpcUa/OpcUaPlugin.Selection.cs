@@ -247,6 +247,8 @@ public partial class OpcUaPlugin
         FillBindMenu(menu, address);
         var take = Shown(PluginFeature.TakeNodes) ? Visibility.Visible : Visibility.Collapsed;
         foreach (var entry in menu.Items.OfType<FrameworkElement>().Where(e => e.Tag as string == TakeTag)) entry.Visibility = take;
+        var history = Shown(PluginFeature.Watch) ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var entry in menu.Items.OfType<FrameworkElement>().Where(e => e.Tag as string == HistoryTag)) entry.Visibility = history;
         Tidy(menu.Items.Cast<object>());
         // Nothing to offer: no empty menu.
         if (!menu.Items.OfType<MenuItem>().Any(m => m.Visibility == Visibility.Visible)) menu.IsOpen = false;
@@ -484,6 +486,13 @@ public partial class OpcUaPlugin
                 RefreshSelection();
             });
             Add(L.T("Instances of a type below it…"), () => _ = PickInstancesAsync(node.Address));
+            if (node.NodeClass == "Variable")
+            {
+                var history = new MenuItem { Header = L.T("History…"), Tag = HistoryTag };
+                history.Click += async (_, __) => await OpenHistoryAsync(node);
+                menu.Items.Add(new Separator { Tag = HistoryTag });
+                menu.Items.Add(history);
+            }
             // What is bound changes while the tree stays: the entries are made on opening.
             menu.Opened += (_, __) => PrepareNodeMenu(menu, node.Address);
             item.ContextMenu = menu;

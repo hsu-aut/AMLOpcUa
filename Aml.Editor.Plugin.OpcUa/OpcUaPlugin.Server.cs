@@ -731,6 +731,7 @@ public partial class OpcUaPlugin : ISupportsSelection
                 }
             }
             catch (Exception ex) { PluginLog.Info($"No unit read for {node.Address}: {ex.Message}"); }
+            await AddHistoryRowAsync(node, client, version);
         }
     }
 
