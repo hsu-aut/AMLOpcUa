@@ -1,0 +1,128 @@
+// The model's values into the plant: each value of the document bound to this
+// client's server beside the variable's value now, whether it may be written
+// and why not, and writing those chosen. The counterpart of ValueSnapshot,
+// which reads the plant into the model; the bindings are the same.
+
+using Aml.Engine.CAEX;
+using OpcUaAml.Addressing;
+
+namespace OpcUaAml.Server;
+
+/// <summary>Where a value of the model stands against the plant's.</summary>
+public enum ModelValueState
+{
+    /// <summary>The plant holds another value and takes the model's.</summary>
+    Differs,
+    /// <summary>The plant holds the model's value already.</summary>
+    Same,
+    /// <summary>The server lets this client only read the variable.</summary>
+    ReadOnly,
+    /// <summary>The model holds no value for it.</summary>
+    NoModelValue,
+    /// <summary>The model's text is no value of the variable's type.</summary>
+    NotAValue,
+    /// <summary>The server cannot say what the variable is (no such node, no variable).</summary>
+    Unreadable,
+    /// <summary>Several elements bound to the variable hold different values.</summary>
+    Conflict,
+}
+
+/// <summary>A bound value of the model beside the plant's: as typed for the variable, the plant's value as it would be typed.</summary>
+public sealed record ModelValueRow(InternalElementType? Element, string What, UaNodeAddress Address, string? VariablePath,
+    string? ModelText, string? PlantText, ModelValueState State, ValueEntryException? Problem, string? Status)
+{
+    /// <summary>A row that can be written: the plant takes the model's value.</summary>
+    public bool Writable => State is ModelValueState.Differs or ModelValueState.Same;
+}
+
+public static class ModelValues
+{
+    /// <summary>
+    /// Every value bound to this client's server (as Read values into document
+    /// finds them), below <paramref name="under"/> and including it when given,
+    /// with the plant's value and whether the model's may be written.
+    /// </summary>
+    public static async Task<IReadOnlyList<ModelValueRow>> CompareAsync(CAEXDocument doc, UaClient client, InternalElementType? under,
+        CancellationToken ct = default)
+    {
+        var (targets, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, ct);
+        if (under != null)
+            targets = targets.Where(t => t.Owner.Node == under.Node || t.Owner.Node.Ancestors().Contains(under.Node)).ToList();
+        if (targets.Count == 0) return [];
+
+        var reads = await client.ReadManyAsync(targets.Select(t => t.Address).ToList(), ct);
+        var variables = new Dictionary<UaNodeAddress, (UaVariableInfo? Info, string? Path, string? Status)>();
+        foreach (var address in targets.Select(t => t.Address).Distinct())
+        {
+            try
+            {
+                var info = await client.DescribeVariableAsync(address, ct);
+                var path = await client.PathAsync(address, ct);
+                variables[address] = (info, string.Join("/", path.Skip(1).Select(p => p.DisplayName)), null);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Opc.Ua.ServiceResultException)
+            {
+                variables[address] = (null, null, ex.Message);
+            }
+        }
+
+        var rows = new List<ModelValueRow>();
+        var typed = new Dictionary<ModelValueRow, string>();
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            var (info, path, status) = variables[target.Address];
+            var model = target.Attribute()?.Value;
+            if (string.IsNullOrEmpty(model)) model = null;
+            if (info == null)
+            {
+                rows.Add(new ModelValueRow(target.Owner, target.What, target.Address, path, model, null, ModelValueState.Unreadable, null, status));
+                continue;
+            }
+            var plant = reads[i].Good ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, reads[i].Value) : null;
+            ModelValueRow Row(ModelValueState state, ValueEntryException? problem = null) =>
+                new(target.Owner, target.What, target.Address, path, model, plant, state, problem, reads[i].Good ? null : reads[i].Status);
+            if (model == null) { rows.Add(Row(ModelValueState.NoModelValue)); continue; }
+            if (!info.Writable) { rows.Add(Row(ModelValueState.ReadOnly)); continue; }
+            string normal;
+            try { normal = Typed(info, model); }
+            catch (ValueEntryException ex) { rows.Add(Row(ModelValueState.NotAValue, ex)); continue; }
+            var row = Row(normal == plant ? ModelValueState.Same : ModelValueState.Differs);
+            typed[row] = normal;
+            rows.Add(row);
+        }
+
+        // One variable, two values of the model: which one the plant is to get is not for the plugin to decide.
+        var contradicted = typed.GroupBy(t => t.Key.Address).Where(g => g.Select(t => t.Value).Distinct().Count() > 1)
+            .SelectMany(g => g.Select(t => t.Key)).ToHashSet();
+        return rows.Select(r => contradicted.Contains(r) ? r with { State = ModelValueState.Conflict } : r).ToList();
+    }
+
+    /// <summary>
+    /// Writes the model's value of each row into the plant; a variable that two
+    /// rows share with the same value is written once. A row the server refuses,
+    /// or whose text is no value of its type, has a result that is not good.
+    /// </summary>
+    public static async Task<IReadOnlyList<(ModelValueRow Row, UaWriteResult Result)>> WriteAsync(UaClient client, IReadOnlyList<ModelValueRow> rows,
+        CancellationToken ct = default)
+    {
+        var written = new Dictionary<(UaNodeAddress, string), UaWriteResult>();
+        var results = new List<(ModelValueRow, UaWriteResult)>();
+        foreach (var row in rows)
+        {
+            var text = row.ModelText ?? "";
+            if (!written.TryGetValue((row.Address, text), out var result))
+            {
+                try { result = await client.WriteValueAsync(row.Address, text, ct); }
+                catch (ValueEntryException ex) { result = new UaWriteResult(false, ex.Message); }
+                written[(row.Address, text)] = result;
+            }
+            results.Add((row, result));
+        }
+        return results;
+    }
+
+    /// <summary>The model's text as it is typed for the variable, so that 1200 and 1200.0 are the same.</summary>
+    private static string Typed(UaVariableInfo info, string text) =>
+        ValueEntry.ToText(info.BuiltInType, info.ValueRank, ValueEntry.Parse(info.BuiltInType, info.ValueRank, text));
+}

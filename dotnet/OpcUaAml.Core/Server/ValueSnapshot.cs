@@ -47,8 +47,8 @@ public static class ValueSnapshot
         return new SnapshotResult(read, failed, skipped, problems);
     }
 
-    /// <summary>A bound value in the document: how to write it, which node, a name for messages, and its attribute.</summary>
-    internal sealed record Target(Action<UaReadResult> Write, UaNodeAddress Address, string What, Func<AttributeType?> Attribute);
+    /// <summary>A bound value in the document: how to write it, which node, a name for messages, its attribute and the element that holds it.</summary>
+    internal sealed record Target(Action<UaReadResult> Write, UaNodeAddress Address, string What, Func<AttributeType?> Attribute, InternalElementType Owner);
 
     /// <summary>
     /// The units the server states (EngineeringUnits) for bound values whose
@@ -97,7 +97,7 @@ public static class ValueSnapshot
             try
             {
                 var address = await client.ResolveAsync(id, ct);
-                targets.Add(new Target(r => SetValue(ie, r), address, ie.Name, () => ie.Attribute["Value"]));
+                targets.Add(new Target(r => SetValue(ie, r), address, ie.Name, () => ie.Attribute["Value"], ie));
             }
             catch (AddressingException ex)
             {
@@ -129,7 +129,7 @@ public static class ValueSnapshot
             if (address != null && ie.Attribute["Value"] != null)
             {
                 if (OtherServer(address.ServerUri, client)) skipped++;
-                else targets.Add(new Target(r => SetValue(ie, r), address with { ServerUri = null }, ie.Name, () => ie.Attribute["Value"]));
+                else targets.Add(new Target(r => SetValue(ie, r), address with { ServerUri = null }, ie.Name, () => ie.Attribute["Value"], ie));
             }
 
             foreach (var legacy in AllAttributes(ie).Where(LegacyOpcUaVariable.IsBound))
@@ -139,7 +139,7 @@ public static class ValueSnapshot
                     var (server, nodeId) = LegacyOpcUaVariable.Read(legacy);
                     if (!SameUrl(server, client)) { skipped++; continue; }
                     // The index belongs to exactly this server, so its table resolves it.
-                    targets.Add(new Target(r => SetAttribute(legacy, r), UaNodeAddress.Parse(nodeId, client.NamespaceTable), $"{ie.Name}/{legacy.Name}", () => legacy));
+                    targets.Add(new Target(r => SetAttribute(legacy, r), UaNodeAddress.Parse(nodeId, client.NamespaceTable), $"{ie.Name}/{legacy.Name}", () => legacy, ie));
                 }
                 catch (Exception ex) when (ex is AddressingException or FormatException)
                 {
@@ -153,7 +153,7 @@ public static class ValueSnapshot
                 {
                     var (a, source) = BprDataVariable.Read(dv, doc);
                     if (!SameEndpoint(source, client)) { skipped++; continue; }
-                    targets.Add(new Target(r => SetAttribute(dv, r), a, $"{ie.Name}/{dv.Name}", () => dv));
+                    targets.Add(new Target(r => SetAttribute(dv, r), a, $"{ie.Name}/{dv.Name}", () => dv, ie));
                 }
                 catch (Exception ex) when (ex is AddressingException or FormatException)
                 {
