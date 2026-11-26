@@ -80,6 +80,9 @@ DeviceType ab.
 3. Im Adressraum die Variable wählen, **An Element binden…**, dein Element
    wählen. Das Element bekommt die Attribute NodeId und Value. Jeder Wert
    braucht einen eigenen Dialog; viele auf einmal bindet das Plugin nicht.
+   Die Statuszeile zeigt danach den Wert der Anlage neben dem des Modells,
+   und der Knoten trägt im Adressraum eine Kette. Ein Rechtsklick auf ihn
+   löst die Bindung wieder.
 4. **Werte ins Dokument lesen** liest einmal, **Dokumentwerte live halten**
    folgt jeder Änderung. Strg+S speichert.
 
