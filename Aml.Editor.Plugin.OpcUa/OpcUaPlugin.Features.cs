@@ -101,19 +101,29 @@ public partial class OpcUaPlugin
         // Without taking nodes the node's details take the room of the selection.
         Grid.SetRowSpan(NodePane, Shown(PluginFeature.TakeNodes) ? 1 : 3);
 
+        AddressHint.Text = Shown(PluginFeature.TakeNodes)
+            ? L.T("Address space: check the parts to take; right click for how much below them. ✓ marks nodes already in the document. Drag an element from the editor onto a node to bind it. F5 reloads.")
+            : L.T("Address space: ✓ marks nodes already in the document. Drag an element from the editor onto a node to bind it; right click a bound node to unbind it. F5 reloads.");
+        ShowTakeBoxes();
+
         UpdateEventCommands(_client != null);
         UpdateLiveTabs();
-        foreach (var (button, menu) in new[] { (ServerMoreButton, ServerMoreMenu), (NamespacesMoreButton, NamespacesMoreMenu) })
-        {
-            Tidy(menu.Items.Cast<object>());
-            button.Visibility = menu.Items.OfType<MenuItem>().Any(i => i.Visibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
-        }
         Tidy(((Panel)ImportButton.Parent).Children.Cast<object>());
         Tidy(((Panel)BindButton.Parent).Children.Cast<object>());
 
         if (Tabs.SelectedItem is TabItem { Visibility: not Visibility.Visible }) Tabs.SelectedItem = ServerTab;
         if (LiveTabs.SelectedItem is TabItem { Visibility: not Visibility.Visible })
             LiveTabs.SelectedItem = LiveTabs.Items.OfType<TabItem>().FirstOrDefault(t => t.Visibility == Visibility.Visible);
+    }
+
+    /// <summary>The More menus: separators between shown entries, the button only with an entry to show.</summary>
+    private void TidyMenus()
+    {
+        foreach (var (button, menu) in new[] { (ServerMoreButton, ServerMoreMenu), (NamespacesMoreButton, NamespacesMoreMenu) })
+        {
+            Tidy(menu.Items.Cast<object>());
+            button.Visibility = menu.Items.OfType<MenuItem>().Any(i => i.Visibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     /// <summary>A separator shows only between two shown items.</summary>

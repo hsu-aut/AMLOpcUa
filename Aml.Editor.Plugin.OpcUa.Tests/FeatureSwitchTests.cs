@@ -350,6 +350,110 @@ public class FeatureSwitchTests
         Assert.Equal(("Funktionen auswählen", "Einfach", "Eigene"), (title, simple, custom));
     }
 
+    // ── review 2026-11-26 ────────────────────────────────────────────────
+
+    /// <summary>A plugin connected to the practice plant, for <paramref name="body"/>.</summary>
+    private static void WithPlant(Func<OpcUaPlugin, Task> body)
+    {
+        ProvideConverter();
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-features-pki-").FullName;
+        try
+        {
+            WithPlugin(async plugin =>
+            {
+                var window = new Window { Content = plugin, Width = 900, Height = 700, ShowInTaskbar = false, Left = -4000 };
+                window.Show();
+                try
+                {
+                    await plugin.StartPracticePlantAsync(FreePort(), Path.Combine(pki, "server"));
+                    var url = plugin.PracticePlant!.EndpointUrl;
+                    var client = await OpcUaAml.Server.UaClient.ConnectAsync(new OpcUaAml.Server.UaConnectOptions { EndpointUrl = url, UseSecurity = false, PkiRoot = Path.Combine(pki, "client") });
+                    await plugin.AttachClientAsync(client, url);
+                    await plugin.LoadRootAsync();
+                    await body(plugin);
+                }
+                finally
+                {
+                    await plugin.StopPracticePlantAsync();
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(pki, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    // Review: in Simple every node kept its box and its menu to take it, with nothing to take it with.
+    [Fact]
+    public void Without_taking_nodes_the_tree_offers_no_box_and_no_menu_to_take()
+    {
+        Visibility simple = Visibility.Visible, all = Visibility.Collapsed;
+        string[] entries = ["x"];
+        string hint = "";
+        WithPlant(plugin =>
+        {
+            plugin.SetFeatures(PluginFeatures.Simple);
+            var mps = plugin.AddressTree.Items.OfType<TreeViewItem>().First(i => i.Tag is OpcUaAml.Server.UaBrowseItem { DisplayName: "MPS500" });
+            var box = ((StackPanel)mps.Header).Children.OfType<CheckBox>().First();
+            simple = box.Visibility;
+            plugin.PrepareNodeMenu(mps.ContextMenu!, ((OpcUaAml.Server.UaBrowseItem)mps.Tag).Address);
+            entries = mps.ContextMenu!.Items.OfType<MenuItem>().Where(m => m.Visibility == Visibility.Visible).Select(m => (string)m.Header).ToArray();
+            hint = plugin.AddressHint.Text;
+            plugin.SetFeatures(PluginFeatures.All.ToHashSet());
+            all = box.Visibility;
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(Visibility.Collapsed, simple);
+        Assert.Empty(entries);
+        Assert.DoesNotContain("check the parts to take", hint);
+        Assert.Equal(Visibility.Visible, all);
+    }
+
+    // Review: a NodeSet dropped on the plugin was imported with the namespaces hidden.
+    [Fact]
+    public void Without_namespaces_a_dropped_NodeSet_is_not_imported()
+    {
+        bool simple = true, all = false;
+        WithPlugin(plugin =>
+        {
+            plugin.DocumentLoaded(Aml.Engine.CAEX.CAEXDocument.New_CAEXDocument(Aml.Engine.CAEX.CAEXDocument.CAEXSchema.CAEX3_0));
+            plugin.SetFeatures(PluginFeatures.Simple);
+            simple = plugin.CanImport;
+            plugin.SetFeatures(PluginFeatures.All.ToHashSet());
+            all = plugin.CanImport;
+            return Task.CompletedTask;
+        });
+
+        Assert.False(simple);
+        Assert.True(all);
+    }
+
+    // Review: Receive events behind More came back with the setting, its More button did not.
+    [Fact]
+    public void Receive_events_brings_its_More_button_along()
+    {
+        Visibility before = Visibility.Visible, after = Visibility.Collapsed;
+        WithPlugin(plugin =>
+        {
+            try
+            {
+                plugin.ReceiveEventsToggle.IsChecked = true;
+                plugin.SetFeatures(new HashSet<PluginFeature> { PluginFeature.Events });
+                before = plugin.ServerMoreButton.Visibility;
+                plugin.ReceiveEventsToggle.IsChecked = false;
+                after = plugin.ServerMoreButton.Visibility;
+            }
+            finally { plugin.ReceiveEventsToggle.IsChecked = true; }
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(Visibility.Collapsed, before);
+        Assert.Equal(Visibility.Visible, after);
+    }
+
     // ── lessons ──────────────────────────────────────────────────────────
 
     [Fact]

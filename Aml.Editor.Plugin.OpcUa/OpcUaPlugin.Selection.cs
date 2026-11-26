@@ -238,6 +238,34 @@ public partial class OpcUaPlugin
     /// The entries for unbinding at the end of a node's menu, for what is bound to it now:
     /// none, one entry for a single element, or a submenu with each element and "Unbind all".
     /// </summary>
+    /// <summary>What a node's box and its menu's entries for taking it are tagged with.</summary>
+    private const string TakeTag = "take";
+
+    /// <summary>A node's menu as it opens: the bind entries of now, the entries to take it while taking nodes is shown.</summary>
+    internal void PrepareNodeMenu(ContextMenu menu, UaNodeAddress address)
+    {
+        FillBindMenu(menu, address);
+        var take = Shown(PluginFeature.TakeNodes) ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var entry in menu.Items.OfType<FrameworkElement>().Where(e => e.Tag as string == TakeTag)) entry.Visibility = take;
+        Tidy(menu.Items.Cast<object>());
+        // Nothing to offer: no empty menu.
+        if (!menu.Items.OfType<MenuItem>().Any(m => m.Visibility == Visibility.Visible)) menu.IsOpen = false;
+    }
+
+    /// <summary>The boxes of the nodes shown, after taking nodes was shown or hidden.</summary>
+    private void ShowTakeBoxes()
+    {
+        var take = Shown(PluginFeature.TakeNodes) ? Visibility.Visible : Visibility.Collapsed;
+        var open = new Stack<TreeViewItem>(AddressTree.Items.OfType<TreeViewItem>());
+        while (open.Count > 0)
+        {
+            var item = open.Pop();
+            if (item.Header is StackPanel header)
+                foreach (var box in header.Children.OfType<CheckBox>().Where(b => b.Tag as string == TakeTag)) box.Visibility = take;
+            foreach (var child in item.Items.OfType<TreeViewItem>()) open.Push(child);
+        }
+    }
+
     internal void FillBindMenu(ContextMenu menu, UaNodeAddress address)
     {
         foreach (var old in menu.Items.OfType<FrameworkElement>().Where(i => BindMenuTag.Equals(i.Tag)).ToList()) menu.Items.Remove(old);
@@ -372,7 +400,9 @@ public partial class OpcUaPlugin
     internal TreeViewItem NodeItem(UaBrowseItem node, UaNodeAddress? view)
     {
         _names[Key(node.Address)] = node.DisplayName;
-        var check = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), IsEnabled = node.NodeClass != "Method" };
+        var check = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), IsEnabled = node.NodeClass != "Method", Tag = TakeTag };
+        // Without taking nodes there is nothing to check them for.
+        check.Visibility = Shown(PluginFeature.TakeNodes) ? Visibility.Visible : Visibility.Collapsed;
         // Lighter by opacity, not by a grey of its own, so it stays readable on the selection.
         var scope = new TextBlock { Opacity = 0.62, VerticalAlignment = VerticalAlignment.Center, FontStyle = FontStyles.Italic };
         var inDocument = new TextBlock
@@ -438,7 +468,7 @@ public partial class OpcUaPlugin
             var menu = new ContextMenu();
             void Add(string text, Action action)
             {
-                var m = new MenuItem { Header = text };
+                var m = new MenuItem { Header = text, Tag = TakeTag };
                 m.Click += (_, __) => action();
                 menu.Items.Add(m);
             }
@@ -446,7 +476,7 @@ public partial class OpcUaPlugin
             Add(L.T("Take it with its children"), () => SetScope(node.Address, MirrorScope.Children, view));
             Add(L.T("Take it with everything below"), () => SetScope(node.Address, MirrorScope.Subtree, view));
             Add(L.T("Do not take it"), () => SetScope(node.Address, null, view));
-            menu.Items.Add(new Separator());
+            menu.Items.Add(new Separator { Tag = TakeTag });
             Add(L.T("Leave it out of checked parts"), () =>
             {
                 _items.RemoveAll(i => i.Scope != MirrorScope.InstancesOf && Key(i.Node) == Key(node.Address));
@@ -455,7 +485,7 @@ public partial class OpcUaPlugin
             });
             Add(L.T("Instances of a type below it…"), () => _ = PickInstancesAsync(node.Address));
             // What is bound changes while the tree stays: the entries are made on opening.
-            menu.Opened += (_, __) => FillBindMenu(menu, node.Address);
+            menu.Opened += (_, __) => PrepareNodeMenu(menu, node.Address);
             item.ContextMenu = menu;
             item.Items.Add(Pending);
         }

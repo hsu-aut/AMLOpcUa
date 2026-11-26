@@ -132,7 +132,7 @@ public partial class OpcUaPlugin : ISupportsSelection
     {
         // Space checks or unchecks the selected node, as a click on its box does.
         if (e.Key == System.Windows.Input.Key.Space && AddressTree.SelectedItem is TreeViewItem { Header: StackPanel header }
-            && header.Children.OfType<CheckBox>().FirstOrDefault() is { IsEnabled: true } check)
+            && header.Children.OfType<CheckBox>().FirstOrDefault() is { IsEnabled: true, Visibility: Visibility.Visible } check)
         {
             e.Handled = true;
             check.IsChecked = check.IsChecked != true;

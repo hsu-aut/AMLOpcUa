@@ -466,6 +466,8 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         ReceiveEventsItem.IsEnabled = connected && !ReceivingEvents && !_eventsStarting && !_busy;
         AcknowledgeButton.IsEnabled = connected && EventList.SelectedItem is EventRowView view && _events.CanAcknowledge(view.Row);
         SaveEventsButton.IsEnabled = _events.Count > 0;
+        // Receive events comes and goes with its setting; More ▾ with it.
+        TidyMenus();
     }
 
     /// <summary>The lists below the address space show while either has something or events are received.</summary>

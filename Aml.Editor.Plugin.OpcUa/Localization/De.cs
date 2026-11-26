@@ -1338,5 +1338,6 @@ internal static class De
         ["Turn on what the lesson needs?"] = "Einschalten, was die Lektion braucht?",
         ["The lesson needs {0}; it did not start."] = "Die Lektion braucht {0}; sie wurde nicht gestartet.",
         ["Turn on"] = "Einschalten",
+        ["Address space: ✓ marks nodes already in the document. Drag an element from the editor onto a node to bind it; right click a bound node to unbind it. F5 reloads."] = "Adressraum: ✓ markiert Knoten, die schon im Dokument sind. Zieh ein Element aus dem Editor auf einen Knoten, um es zu binden; ein Rechtsklick auf einen gebundenen Knoten löst die Bindung. F5 lädt neu.",
     };
 }

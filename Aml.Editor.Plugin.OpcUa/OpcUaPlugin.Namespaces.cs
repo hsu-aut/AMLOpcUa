@@ -431,7 +431,8 @@ public partial class OpcUaPlugin
             ? files.Where(f => f.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && File.Exists(f)).ToArray()
             : Array.Empty<string>();
 
-    private bool CanImport => StillLoaded(_document) is { } doc && !_busy && doc.CAEXFile.SchemaVersion == LibraryMerger.RequiredSchemaVersion;
+    internal bool CanImport => StillLoaded(_document) is { } doc && !_busy && doc.CAEXFile.SchemaVersion == LibraryMerger.RequiredSchemaVersion
+                                 && Shown(PluginFeature.Namespaces);
 
     private void Plugin_PreviewDragOver(object sender, DragEventArgs e)
     {
@@ -456,6 +457,11 @@ public partial class OpcUaPlugin
         DropOverlay.Visibility = Visibility.Collapsed;
         if (EditorDrag.IsEditorNode(e.Data)) { EditorDrop(e); return; }
         var files = DroppedNodeSets(e);
+        if (files.Length > 0 && !Shown(PluginFeature.Namespaces))
+        {
+            SetStatus(L.T("Turn on '{0}' under Features first.", FeatureTexts.Name(PluginFeature.Namespaces)));
+            return;
+        }
         if (files.Length == 0 || !CanImport || _document is not { } document) return;
         e.Handled = true;
         Tabs.SelectedIndex = 0;
