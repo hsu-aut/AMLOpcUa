@@ -684,6 +684,10 @@
                                               ToolTip="{l:T 'Read the value of every element bound to this server into the document, once.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE895;" Foreground="{DynamicResource Exchange}"/></MenuItem.Icon>
                                     </MenuItem>
+                                    <MenuItem x:Name="WriteModelButton" Header="{l:T 'Write model values to the plant…'}" Click="WriteModelButton_Click"
+                                              ToolTip="{l:T 'Write the values the model holds for bound variables into the plant, after a table that compares them with the plant\'s; a PLC may act on them at once.'}">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE898;" Foreground="{DynamicResource Exchange}"/></MenuItem.Icon>
+                                    </MenuItem>
                                     <MenuItem x:Name="ReceiveEventsItem" Header="{l:T 'Receive events'}" Click="ReceiveEventsItem_Click" Visibility="Collapsed"
                                               ToolTip="{l:T 'Receive the server\'s events and alarms in the list below the address space.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE7E7;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>

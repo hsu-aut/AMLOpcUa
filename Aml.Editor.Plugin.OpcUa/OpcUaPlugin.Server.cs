@@ -1303,6 +1303,59 @@ public partial class OpcUaPlugin : ISupportsSelection
         }
     }
 
+    /// <summary>Shows the dialog of Write model values to the plant…; tests answer it without a window.</summary>
+    internal Func<ModelValuesWindow, Task>? ShowModelValues { get; set; }
+
+    private async void WriteModelButton_Click(object sender, RoutedEventArgs e) => await WriteModelValuesAsync();
+
+    /// <summary>
+    /// Write model values to the plant…: the values bound below the element selected in
+    /// the editor (all without one) beside the plant's, and the ticked ones written.
+    /// </summary>
+    internal async Task WriteModelValuesAsync()
+    {
+        var document = _document;
+        var client = _client;
+        if (document == null || client == null || _busy) return;
+        var under = ElementSelectedInEditor(document);
+        SetBusy(true, L.T("Comparing the model's values with the plant …"));
+        var token = BeginCancellable();
+        IReadOnlyList<ModelValueRow> rows;
+        try { rows = await ModelValues.CompareAsync(document, client, under, token); }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            SetStatus(L.T("Comparing the values cancelled."));
+            return;
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("Comparing the model's values with the plant failed", ex);
+            SetStatus(L.T("Comparing the values failed: {0}", ex.Message));
+            return;
+        }
+        finally
+        {
+            EndCancellable();
+            SetBusy(false, null);
+        }
+        if (_released || !ReferenceEquals(_document, document) || !ReferenceEquals(_client, client)) return;
+        if (rows.Count == 0)
+        {
+            SetStatus(under == null ? L.T("No value of the document is bound to this server.") : L.T("No value below '{0}' is bound to this server.", under.Name));
+            return;
+        }
+        var scope = under == null ? L.T("all bound values") : L.T("below '{0}'", ElementPath(under));
+        var window = new ModelValuesWindow(rows, client.EndpointUrl, scope, async chosen =>
+        {
+            var results = await ModelValues.WriteAsync(client, chosen);
+            foreach (var (row, result) in results) PluginLog.Info($"Write {row.ModelText} of {row.What} to {row.Address}: {result.Status}.");
+            return new ModelValuesWritten(await ModelValues.CompareAsync(document, client, under), results);
+        }) { Owner = Window.GetWindow(this) };
+        await (ShowModelValues ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
+        if (window.Written + window.Refused > 0)
+            SetStatus(L.T("Wrote {0} value(s) into the plant, {1} refused.", window.Written, window.Refused));
+    }
+
     private async void LiveButton_Click(object sender, RoutedEventArgs e)
     {
         if (_live != null)
@@ -1488,6 +1541,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         BindButton.IsEnabled = hasNode;
         BindModelButton.IsEnabled = connected && _document != null && !_busy;
         SnapshotButton.IsEnabled = connected && _document != null && !_busy;
+        WriteModelButton.IsEnabled = connected && _document != null && !_busy;
         LiveButton.IsEnabled = !_liveStarting && (_live != null || (connected && _document != null && !_busy));
         LiveText.Text = _live != null ? L.T("Stop keeping values live") : L.T("Keep document values live");
         LiveGlyph.Text = _live != null ? "\uE71A" : "\uE9D9";

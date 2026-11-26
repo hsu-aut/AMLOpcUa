@@ -76,7 +76,9 @@ public static class ModelValues
             if (string.IsNullOrEmpty(model)) model = null;
             if (info == null)
             {
-                rows.Add(new ModelValueRow(target.Owner, target.What, target.Address, path, model, null, ModelValueState.Unreadable, null, status));
+                // The server's status, which a message in the user's language can show; the exception's text is English.
+                rows.Add(new ModelValueRow(target.Owner, target.What, target.Address, path, model, null, ModelValueState.Unreadable, null,
+                    reads[i].Good ? status : reads[i].Status));
                 continue;
             }
             var plant = reads[i].Good ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, reads[i].Value) : null;
