@@ -23,7 +23,51 @@ public class HistoryWindowTests
         values.Select((v, i) => new UaHistoryValue(Now.ToUniversalTime().AddSeconds(-10 * (values.Length - i)), v, true, "Good")).ToList(), false, "Good");
 
     private static HistoryWindow Window(Func<DateTime, DateTime, Task<UaHistory>> read) =>
-        new("ST30/DV_Drill_spindle/Speed", "opc.tcp://localhost:4840", read, () => Now);
+        new("ST30/DV_Drill_spindle/Speed", "opc.tcp://localhost:4840", (from, to, _) => read(from, to), () => Now);
+
+    // Review 2026-11-26: "today" answered after "last hour" and showed the wrong time.
+    [Fact]
+    public void A_later_choice_wins_over_an_earlier_read_that_ends_later()
+    {
+        string[] values = [];
+        CancellationToken first = default;
+        OnUiThread(async () =>
+        {
+            var slow = new TaskCompletionSource<UaHistory>();
+            var window = new HistoryWindow("Speed", "opc.tcp://localhost:4840", (from, _, ct) =>
+            {
+                if (from == Now.Date.ToUniversalTime()) { first = ct; return slow.Task; }
+                return Task.FromResult(Values(5.0));
+            }, () => Now);
+            var today = window.ChooseAsync(HistoryRange.Today);
+            await window.ChooseAsync(HistoryRange.Hour);
+            slow.SetResult(Values(1.0, 2.0, 3.0));
+            await today;
+            values = window.Rows.Select(r => r.Value).ToArray();
+        });
+
+        Assert.Equal(["5"], values);
+        Assert.True(first.IsCancellationRequested);
+    }
+
+    // Review 2026-11-26: one NaN made every point of the curve NaN.
+    [Fact]
+    public void Values_that_are_no_finite_number_are_listed_but_not_drawn()
+    {
+        Point[] points = [];
+        int rows = 0;
+        OnUiThread(async () =>
+        {
+            var window = Window((_, _) => Task.FromResult(Values(double.NaN, 1.0, 2.0, double.PositiveInfinity)));
+            await window.ChooseAsync(HistoryRange.Hour);
+            points = window.Chart.Children.OfType<Polyline>().SelectMany(p => p.Points).ToArray();
+            rows = window.Rows.Count;
+        });
+
+        Assert.Equal(4, rows);
+        Assert.True(points.Length >= 2);
+        Assert.All(points, p => Assert.True(double.IsFinite(p.X) && double.IsFinite(p.Y), p.ToString()));
+    }
 
     [Fact]
     public void Ten_minutes_reads_the_last_ten_minutes_and_shows_the_newest_first()

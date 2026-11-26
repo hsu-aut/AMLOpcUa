@@ -77,25 +77,39 @@ public sealed partial class UaClient
         var values = new List<UaHistoryValue>();
         byte[]? point = null;
         HistoryReadValueIdCollection Nodes() => new() { new HistoryReadValueId { NodeId = id, ContinuationPoint = point } };
-        while (true)
+        // A server may give pages without values (a historian reads by time slices); so many rounds and no more.
+        var rounds = Math.Max(10, 4 * max / Math.Max(1, pageSize));
+        var cut = false;
+        try
         {
-            var response = await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, false, Nodes(), ct).ConfigureAwait(false);
-            var result = response.Results[0];
-            if (StatusCode.IsBad(result.StatusCode)) return new UaHistory(values, false, Symbol(result.StatusCode));
-            if (ExtensionObject.ToEncodeable(result.HistoryData) is HistoryData data)
-                foreach (var dv in data.DataValues)
-                    values.Add(new UaHistoryValue(dv.SourceTimestamp != DateTime.MinValue ? dv.SourceTimestamp : dv.ServerTimestamp,
-                        Portable(dv.Value, _session.NamespaceUris), StatusCode.IsGood(dv.StatusCode), Symbol(dv.StatusCode)));
-            point = result.ContinuationPoint is { Length: > 0 } next ? next : null;
-            if (values.Count >= max || point == null) break;
+            while (true)
+            {
+                var response = await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, false, Nodes(), ct).ConfigureAwait(false);
+                var result = response.Results[0];
+                if (StatusCode.IsBad(result.StatusCode))
+                {
+                    point = null;
+                    return new UaHistory(values, false, Symbol(result.StatusCode));
+                }
+                if (ExtensionObject.ToEncodeable(result.HistoryData) is HistoryData data)
+                    foreach (var dv in data.DataValues)
+                        values.Add(new UaHistoryValue(dv.SourceTimestamp != DateTime.MinValue ? dv.SourceTimestamp : dv.ServerTimestamp,
+                            Portable(dv.Value, _session.NamespaceUris), StatusCode.IsGood(dv.StatusCode), Symbol(dv.StatusCode)));
+                point = result.ContinuationPoint is { Length: > 0 } next ? next : null;
+                if (values.Count >= max || point == null) break;
+                if (--rounds == 0) { cut = true; break; }
+            }
         }
-        var truncated = values.Count > max || (values.Count >= max && point != null);
-        if (point != null)
+        finally
         {
-            // Stopped at the limit: the server may free what it holds for the rest.
-            try { await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, true, Nodes(), ct).ConfigureAwait(false); }
-            catch (ServiceResultException) { }
+            // Stopped early, cancelled or failed: the server may free what it holds for the rest.
+            if (point != null)
+            {
+                try { await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, true, Nodes(), CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception) { }
+            }
         }
+        var truncated = cut || values.Count > max || (values.Count >= max && point != null);
         return new UaHistory(values.Count > max ? values.GetRange(0, max) : values, truncated, "Good");
     }
 }

@@ -47,7 +47,7 @@ public partial class OpcUaPlugin
             return;
         }
         var window = new HistoryWindow(path.Length > 0 ? path : node.DisplayName, client.EndpointUrl,
-            (from, to) => client.ReadHistoryAsync(node.Address, from, to)) { Owner = Window.GetWindow(this) };
+            (from, to, ct) => client.ReadHistoryAsync(node.Address, from, to, ct: ct)) { Owner = Window.GetWindow(this) };
         await (ShowHistory ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
     }
 

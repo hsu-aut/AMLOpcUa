@@ -25,7 +25,7 @@ public sealed class HistoryWindow : Window
 {
     private const string TimeForm = "yyyy-MM-dd HH:mm";
     private readonly string _variable;
-    private readonly Func<DateTime, DateTime, Task<UaHistory>> _read;
+    private readonly Func<DateTime, DateTime, CancellationToken, Task<UaHistory>> _read;
     private readonly Func<DateTime> _now;
     private readonly ListView _table = new();
     private readonly TextBlock _chartHint = new() { Foreground = DialogKit.Muted, Margin = new Thickness(0, 4, 0, 4), Visibility = Visibility.Collapsed };
@@ -47,7 +47,10 @@ public sealed class HistoryWindow : Window
 
     private UaHistory? _history;
 
-    public HistoryWindow(string variable, string server, Func<DateTime, DateTime, Task<UaHistory>> read, Func<DateTime>? now = null)
+    /// <summary>The read now running: a newer choice cancels it, and its answer is not shown.</summary>
+    private CancellationTokenSource? _reading;
+
+    public HistoryWindow(string variable, string server, Func<DateTime, DateTime, CancellationToken, Task<UaHistory>> read, Func<DateTime>? now = null)
     {
         _variable = variable;
         _read = read;
@@ -97,6 +100,7 @@ public sealed class HistoryWindow : Window
             body, Summary, SaveButton, DialogKit.Action(L.T("Close"), primary: true, cancel: true));
         // The last ten minutes once the window is open, not while it is built.
         Loaded += (_, _) => TenMinutesButton.IsChecked = true;
+        Closed += (_, _) => _reading?.Cancel();
     }
 
     /// <summary>Reads the history of <paramref name="range"/> and shows it.</summary>
@@ -118,7 +122,16 @@ public sealed class HistoryWindow : Window
                 break;
         }
         Summary.Text = L.T("Reading the history …");
-        try { _history = await _read(from.ToUniversalTime(), to.ToUniversalTime()); }
+        _reading?.Cancel();
+        var reading = _reading = new CancellationTokenSource();
+        try
+        {
+            var history = await _read(from.ToUniversalTime(), to.ToUniversalTime(), reading.Token);
+            // A newer choice was made meanwhile: its answer is the one to show.
+            if (!ReferenceEquals(reading, _reading)) return;
+            _history = history;
+        }
+        catch (Exception) when (!ReferenceEquals(reading, _reading) || reading.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
             _history = null;
@@ -159,7 +172,9 @@ public sealed class HistoryWindow : Window
     private static double? Number(object? value) => value switch
     {
         bool b => b ? 1 : 0,
-        sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal => Convert.ToDouble(value, CultureInfo.InvariantCulture),
+        // NaN and infinity, which sensors send, have no place on the curve; the table lists them.
+        sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal
+            => Convert.ToDouble(value, CultureInfo.InvariantCulture) is var d && double.IsFinite(d) ? d : null,
         _ => null,
     };
 

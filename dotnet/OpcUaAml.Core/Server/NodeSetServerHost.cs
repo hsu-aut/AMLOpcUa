@@ -532,7 +532,10 @@ public sealed class NodeSetServerHost : IAsyncDisposable
                 }
                 var now = DateTime.UtcNow;
                 foreach (var state in _variables)
-                    if (_kept.TryGetValue(state, out var last) && now - last >= HistoryEvery) Keep(state, state.Value, now);
+                    // A value that stays is kept again once a minute only: texts and parameters fill no memory.
+                    if (_kept.TryGetValue(state, out var last) && now - last >= HistoryEvery
+                        && (!Equals(_history[state][^1].Value, state.Value) || now - last >= TimeSpan.FromMinutes(1)))
+                        Keep(state, state.Value, now);
             }
         }
 
@@ -544,6 +547,9 @@ public sealed class NodeSetServerHost : IAsyncDisposable
             _kept[state] = time;
             var old = list.FindIndex(v => v.SourceTimestamp >= time - HistoryKeep);
             if (old > 0) list.RemoveRange(0, old);
+            // A client writing in a loop adds a value each time: no more than the samples of HistoryKeep, twice.
+            var most = (int)Math.Min(100_000, 2 * HistoryKeep.TotalSeconds / Math.Max(0.001, HistoryEvery.TotalSeconds)) + 16;
+            if (list.Count > most) list.RemoveRange(0, list.Count - most);
         }
 
         /// <summary>

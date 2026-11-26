@@ -1141,8 +1141,9 @@ more. **Save as CSV…** writes them with the time in ISO 8601 UTC, as
 A history held by another server than the PLC's, a historian with NodeIds
 of its own, is not read yet.
 
-The practice plant keeps a history while it simulates: every value every
-five seconds for the last two hours, and every value a client writes.
+The practice plant keeps a history while it simulates, for the last two
+hours: a value that changed every five seconds at most, one that stays once
+a minute, and every value a client writes.
 History… belongs to the feature Watch (see [Choose the
 features](#choose-the-features)).
 

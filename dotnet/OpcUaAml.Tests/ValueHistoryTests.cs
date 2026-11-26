@@ -53,6 +53,22 @@ public class ValueHistoryTests
         }
     }
 
+    // Review 2026-11-26: every value every five seconds for two hours, texts that never change too.
+    [Fact]
+    public async Task A_value_that_does_not_change_is_kept_once()
+    {
+        var (host, client) = await PlantAsync();
+        await using (host)
+        await using (client)
+        {
+            await Task.Delay(1600);
+
+            var history = await client.ReadHistoryAsync(Node(1059), Ago(60), DateTime.UtcNow.AddSeconds(5));
+
+            Assert.Single(history.Values);
+        }
+    }
+
     [Fact]
     public async Task A_written_value_is_in_the_history()
     {

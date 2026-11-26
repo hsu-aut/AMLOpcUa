@@ -29,8 +29,9 @@ minor versions.
 - **History…** of a variable (right click, or the node details): the
   values the connected server kept (OPC 10000-11 HistoryRead) over the last
   10 minutes, hour, today or two times typed, as a curve and a table,
-  saved as CSV. The practice plant keeps a history of its values (every
-  5 s, two hours) and of every value written.
+  saved as CSV. The practice plant keeps a history of its values (a
+  changed one every 5 s at most, one that stays once a minute, two hours)
+  and of every value written.
 - **Features** in the status bar: show or hide groups of commands by task
   (reading and watching, binding, writing to the plant, modelling, checking,
   showing, services). **Simple** shows reading and watching, **All**
