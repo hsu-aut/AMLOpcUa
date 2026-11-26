@@ -102,7 +102,7 @@ public partial class OpcUaPlugin
             void Draw()
             {
                 if (DialogKit.Selected<SystemUnitFamilyType>(list) is not { } type) return;
-                Tabs.SelectedItem = DiagramTab;
+                if (!GoTo(DiagramTab, PluginFeature.Diagram)) return;
                 DrawDiagramOf(type);
             }
             list.MouseDoubleClick += (_, __) => Draw();

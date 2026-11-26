@@ -462,7 +462,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     /// <summary>The commands below the event list and Receive events behind More.</summary>
     private void UpdateEventCommands(bool connected)
     {
-        ReceiveEventsItem.Visibility = _settings.ReceiveEvents ? Visibility.Collapsed : Visibility.Visible;
+        ReceiveEventsItem.Visibility = _settings.ReceiveEvents || !Shown(PluginFeature.Events) ? Visibility.Collapsed : Visibility.Visible;
         ReceiveEventsItem.IsEnabled = connected && !ReceivingEvents && !_eventsStarting && !_busy;
         AcknowledgeButton.IsEnabled = connected && EventList.SelectedItem is EventRowView view && _events.CanAcknowledge(view.Row);
         SaveEventsButton.IsEnabled = _events.Count > 0;
@@ -471,7 +471,8 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     /// <summary>The lists below the address space show while either has something or events are received.</summary>
     private void UpdateLiveTabs()
     {
-        var any = _watchRows.Count > 0 || ReceivingEvents || _events.Count > 0;
+        // What is hidden does not open the lists.
+        var any = (Shown(PluginFeature.Watch) && _watchRows.Count > 0) || (Shown(PluginFeature.Events) && (ReceivingEvents || _events.Count > 0));
         LiveTabs.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         WatchTab.Header = _watchRows.Count == 0 ? L.T("Watched") : L.T("Watched ({0})", _watchRows.Count);
     }

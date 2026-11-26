@@ -88,6 +88,9 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         DebugToggle.IsChecked = PluginLog.DebugEnabled;
         ShowLanguageChoice();
         LogFilePathLabel.Text = PluginLog.FilePath;
+        // What the user hid last time; a feature of a later version is shown.
+        _shown = PluginFeatures.Shown(_settings.HiddenFeatures).ToHashSet();
+        ApplyFeatures();
         InitServerTab();
         InitModelerTab();
         InitNumberFields();
@@ -810,7 +813,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         EndpointBox.Focus();
     }
 
-    private void StartModeler_Click(object sender, RoutedEventArgs e) => Tabs.SelectedItem = ModelerTab;
+    private void StartModeler_Click(object sender, RoutedEventArgs e) => GoTo(ModelerTab, PluginFeature.Modeler);
 
     private void NamespaceEdit_Click(object sender, RoutedEventArgs e)
     {
@@ -822,7 +825,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             SetStatus(L.T("The UA base model is built into the modeler; it is not edited there."));
             return;
         }
-        Tabs.SelectedItem = ModelerTab;
+        if (!GoTo(ModelerTab, PluginFeature.Modeler)) return;
         ModelerNamespaceBox.SelectedItem = row.NamespaceUri;
         ModelerEdit_Click(sender, e);
     }

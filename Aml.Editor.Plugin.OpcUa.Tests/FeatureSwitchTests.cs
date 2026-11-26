@@ -59,6 +59,201 @@ public class FeatureSwitchTests
         finally { PluginSettings.Folder = folder; }
     }
 
+    // ── the plugin hides what is off ─────────────────────────────────────
+
+    /// <summary>Runs <paramref name="body"/> with a plugin; every feature is shown again afterwards, as the tests share their settings.</summary>
+    private static void WithPlugin(Func<OpcUaPlugin, Task> body) => OnUiThread(async () =>
+    {
+        var plugin = new OpcUaPlugin();
+        try { await body(plugin); }
+        finally { plugin.SetFeatures(PluginFeatures.All.ToHashSet()); }
+    });
+
+    private static readonly string[] HiddenInSimple =
+    [
+        "CheckTab", "DiagramTab", "ModelerTab", "ImportButton", "ExportButton", "InstanceButton", "AlarmButton", "CheckButton",
+        "NamespacesMoreButton", "NamespaceArea", "ServerTypesButton", "MirrorButton", "TakeBand", "ServeBand", "SelectionPane",
+        "BindModelButton", "WriteModelButton", "WriteButton", "CallButton", "PreviewButton", "CheckServerButton", "EventsTab",
+    ];
+
+    private static readonly string[] ShownInSimple =
+    [
+        "ConnectButton", "PracticePlantButton", "BindButton", "LiveButton", "WatchButton", "UnwatchButton", "ServerMoreButton",
+        "SnapshotButton", "SaveWatchButton", "WatchTab", "SettingsMenuButton", "LogPane", "AddressTree", "NodePane",
+    ];
+
+    private static Visibility VisibilityOf(OpcUaPlugin plugin, string name) => ((FrameworkElement)plugin.FindName(name)).Visibility;
+
+    [Fact]
+    public void Simple_hides_what_it_does_not_need_and_keeps_the_rest()
+    {
+        string[] notHidden = [], notShown = [];
+        string header = "";
+        WithPlugin(plugin =>
+        {
+            plugin.SetFeatures(PluginFeatures.Simple);
+            notHidden = HiddenInSimple.Where(n => VisibilityOf(plugin, n) == Visibility.Visible).ToArray();
+            notShown = ShownInSimple.Where(n => VisibilityOf(plugin, n) != Visibility.Visible).ToArray();
+            header = (string)plugin.NamespacesTab.Header;
+            return Task.CompletedTask;
+        });
+
+        Assert.Empty(notHidden);
+        Assert.Empty(notShown);
+        Assert.Equal("Log", header);
+    }
+
+    [Fact]
+    public void All_shows_everything_again()
+    {
+        string[] notShown = [];
+        string header = "";
+        WithPlugin(plugin =>
+        {
+            plugin.SetFeatures(PluginFeatures.Simple);
+            plugin.SetFeatures(PluginFeatures.All.ToHashSet());
+            notShown = HiddenInSimple.Concat(ShownInSimple).Where(n => VisibilityOf(plugin, n) != Visibility.Visible).ToArray();
+            header = (string)plugin.NamespacesTab.Header;
+            return Task.CompletedTask;
+        });
+
+        Assert.Empty(notShown);
+        Assert.Equal("Namespaces", header);
+    }
+
+    /// <summary>A separator first, last or beside another among what is shown.</summary>
+    private static bool Dangling(IEnumerable<object> items)
+    {
+        var shown = items.OfType<FrameworkElement>().Where(e => e.Visibility == Visibility.Visible).ToList();
+        if (shown.Count == 0) return false;
+        if (shown[0] is Separator || shown[^1] is Separator) return true;
+        return shown.Zip(shown.Skip(1)).Any(p => p.First is Separator && p.Second is Separator);
+    }
+
+    [Fact]
+    public void No_separator_stands_alone()
+    {
+        var dangling = new List<string>();
+        WithPlugin(plugin =>
+        {
+            foreach (var preset in new[] { PluginFeatures.Simple, new HashSet<PluginFeature> { PluginFeature.Check }, PluginFeatures.All.ToHashSet() })
+            {
+                plugin.SetFeatures(preset);
+                if (Dangling(((Panel)plugin.ImportButton.Parent).Children.Cast<object>())) dangling.Add("Namespaces row " + string.Join(",", preset));
+                if (Dangling(((Panel)plugin.BindButton.Parent).Children.Cast<object>())) dangling.Add("Server row " + string.Join(",", preset));
+                if (Dangling(plugin.ServerMoreMenu.Items.Cast<object>())) dangling.Add("Server More " + string.Join(",", preset));
+                if (Dangling(plugin.NamespacesMoreMenu.Items.Cast<object>())) dangling.Add("Namespaces More " + string.Join(",", preset));
+            }
+            return Task.CompletedTask;
+        });
+
+        Assert.Empty(dangling);
+    }
+
+    [Fact]
+    public void The_choice_is_kept_for_the_next_time()
+    {
+        bool diagram = true, live = false;
+        WithPlugin(plugin =>
+        {
+            plugin.SetFeatures(PluginFeatures.Simple);
+            var next = new OpcUaPlugin();
+            diagram = next.Shown(PluginFeature.Diagram);
+            live = next.Shown(PluginFeature.LiveValues);
+            return Task.CompletedTask;
+        });
+
+        Assert.False(diagram);
+        Assert.True(live);
+    }
+
+    [Fact]
+    public void A_hidden_tab_that_was_selected_gives_way_to_the_server_tab()
+    {
+        bool server = false;
+        WithPlugin(plugin =>
+        {
+            plugin.DiagramTab.IsSelected = true;
+            plugin.SetFeatures(PluginFeatures.Simple);
+            server = plugin.ServerTab.IsSelected;
+            return Task.CompletedTask;
+        });
+
+        Assert.True(server);
+    }
+
+    [Fact]
+    public void A_descriptor_shows_the_check_tab_where_its_findings_go()
+    {
+        Visibility tab = Visibility.Collapsed, button = Visibility.Visible;
+        WithPlugin(plugin =>
+        {
+            plugin.SetFeatures(new HashSet<PluginFeature> { PluginFeature.Descriptor });
+            tab = plugin.CheckTab.Visibility;
+            button = plugin.CheckButton.Visibility;
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(Visibility.Visible, tab);
+        Assert.Equal(Visibility.Collapsed, button);
+    }
+
+    [Fact]
+    public void A_command_leading_to_a_hidden_tab_says_how_to_show_it()
+    {
+        bool went = true, modeler = true;
+        string status = "";
+        WithPlugin(plugin =>
+        {
+            plugin.SetFeatures(PluginFeatures.Simple);
+            went = plugin.GoTo(plugin.ModelerTab, PluginFeature.Modeler);
+            modeler = plugin.ModelerTab.IsSelected;
+            status = plugin.StatusText.Text;
+            return Task.CompletedTask;
+        });
+
+        Assert.False(went);
+        Assert.False(modeler);
+        Assert.Equal("Turn on 'Modeler' under Features first.", status);
+    }
+
+    [Fact]
+    public void With_events_hidden_none_are_received_after_connecting()
+    {
+        bool receiving = true;
+        ProvideConverter();
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-features-pki-").FullName;
+        try
+        {
+            WithPlugin(async plugin =>
+            {
+                var window = new Window { Content = plugin, Width = 900, Height = 700, ShowInTaskbar = false, Left = -4000 };
+                window.Show();
+                try
+                {
+                    plugin.SetFeatures(PluginFeatures.Simple);
+                    await plugin.StartPracticePlantAsync(FreePort(), Path.Combine(pki, "server"));
+                    var url = plugin.PracticePlant!.EndpointUrl;
+                    var client = await OpcUaAml.Server.UaClient.ConnectAsync(new OpcUaAml.Server.UaConnectOptions { EndpointUrl = url, UseSecurity = false, PkiRoot = Path.Combine(pki, "client") });
+                    await plugin.AttachClientAsync(client, url);
+                    await Task.Delay(500);
+                    receiving = plugin.ReceivingEvents;
+                }
+                finally
+                {
+                    await plugin.StopPracticePlantAsync();
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(pki, recursive: true); } catch (IOException) { }
+        }
+
+        Assert.False(receiving);
+    }
+
     [Fact]
     public void Every_control_a_feature_names_is_in_the_plugin()
     {

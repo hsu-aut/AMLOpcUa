@@ -229,7 +229,8 @@ public partial class OpcUaPlugin : ISupportsSelection
         await LoadRootAsync();
         // The history says which server its rows came from; it stays across connections.
         AddConnectedRow(client);
-        if (_settings.ReceiveEvents) await StartEventsAsync();
+        // Hidden events are not received: their list could not be seen.
+        if (_settings.ReceiveEvents && Shown(PluginFeature.Events)) await StartEventsAsync();
     }
 
     /// <summary>The width the endpoint URL keeps at least before user, password and Secure leave its line.</summary>
@@ -890,6 +891,7 @@ public partial class OpcUaPlugin : ISupportsSelection
                     await ImportFileAsync(document, files.Paths[0], new[] { folder, ModelsFolder });
                     break;
                 case NamespaceAction.Modeler:
+                    if (!Shown(PluginFeature.Modeler)) { GoTo(ModelerTab, PluginFeature.Modeler); return; }
                     if (!MayReplaceModel()) return;
                     Tabs.SelectedItem = ModelerTab;
                     if (!await EnsureModelerAsync()) return;
