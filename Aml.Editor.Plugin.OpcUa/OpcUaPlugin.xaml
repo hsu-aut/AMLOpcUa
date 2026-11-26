@@ -326,7 +326,7 @@
                             <RowDefinition Height="160"/>
                         </Grid.RowDefinitions>
 
-                        <DockPanel Grid.Row="0" Margin="6,6,6,4">
+                        <DockPanel x:Name="NamespaceArea" Grid.Row="0" Margin="6,6,6,4">
                             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
                                 <TextBlock Text="{l:T 'OPC UA namespaces in this document'}" Style="{StaticResource Caption}"/>
                                 <guide:HelpButton Topic="namespaces"/>
@@ -419,9 +419,9 @@
                             </Grid>
                         </DockPanel>
 
-                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" ResizeDirection="Rows"/>
+                        <GridSplitter x:Name="LogSplitter" Grid.Row="1" HorizontalAlignment="Stretch" ResizeDirection="Rows"/>
 
-                        <DockPanel Grid.Row="2" Margin="6,4,6,6">
+                        <DockPanel x:Name="LogPane" Grid.Row="2" Margin="6,4,6,6">
                             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,3">
                                 <Button DockPanel.Dock="Right" Click="LogOpenFile_Click" Padding="4,0" ToolTip="{l:T 'Open the log file'}">
                                     <StackPanel Orientation="Horizontal">
@@ -712,7 +712,7 @@
                     </WrapPanel>
 
                     <!-- What to take -->
-                    <Border Grid.Row="2" BorderBrush="{DynamicResource Ua.Line}" BorderThickness="0,0,0,1" Padding="6,4">
+                    <Border x:Name="TakeBand" Grid.Row="2" BorderBrush="{DynamicResource Ua.Line}" BorderThickness="0,0,0,1" Padding="6,4">
                         <WrapPanel>
                             <TextBlock Text="{l:T 'What to take'}" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
                             <guide:HelpButton Topic="server.take" Margin="4,0,10,0"/>
@@ -753,7 +753,7 @@
                     </Border>
 
                     <!-- This document as a server -->
-                    <Border Grid.Row="3" Background="{DynamicResource Ua.Band}" BorderBrush="{DynamicResource Ua.Line}" BorderThickness="0,0,0,1" Padding="6,3">
+                    <Border x:Name="ServeBand" Grid.Row="3" Background="{DynamicResource Ua.Band}" BorderBrush="{DynamicResource Ua.Line}" BorderThickness="0,0,0,1" Padding="6,3">
                         <!-- Wraps in a narrow pane (the plugin beside the editor's trees) instead
                              of cutting off what does not fit. -->
                         <WrapPanel Orientation="Horizontal">
@@ -811,7 +811,7 @@
                                 <RowDefinition Height="6"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <DockPanel Grid.Row="0">
+                            <DockPanel x:Name="NodePane" Grid.Row="0">
                                 <TextBlock DockPanel.Dock="Top" Text="{l:T 'Node'}" Style="{StaticResource Caption}" Margin="0,0,0,3"/>
                                 <Border BorderBrush="{DynamicResource Ua.Line}" BorderThickness="1" Padding="8,6">
                                     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -824,8 +824,8 @@
                                     </ScrollViewer>
                                 </Border>
                             </DockPanel>
-                            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent"/>
-                            <DockPanel Grid.Row="2">
+                            <GridSplitter x:Name="SelectionSplitter" Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent"/>
+                            <DockPanel x:Name="SelectionPane" Grid.Row="2">
                                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,3">
                                     <Button x:Name="RemoveSelectionButton" AutomationProperties.Name="{l:T 'Remove the part'}" DockPanel.Dock="Right" Click="RemoveSelection_Click" ToolTip="{l:T 'Remove the part selected in the list.'}" Padding="3,0">
                                         <TextBlock Style="{StaticResource IconText}" Text="&#xE738;" FontSize="12" Margin="0"/>

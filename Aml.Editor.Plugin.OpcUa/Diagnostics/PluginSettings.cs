@@ -53,6 +53,9 @@ public sealed class PluginSettings
     /// <summary>The tutorial's lessons done, by id.</summary>
     public List<string> CompletedLessons { get; set; } = new();
 
+    /// <summary>The features hidden, by name (PluginFeatures); a feature not named is shown.</summary>
+    public List<string> HiddenFeatures { get; set; } = new();
+
     /// <summary>
     /// Where the file lies: %APPDATA%\AMLOpcUa. Tests point it elsewhere, or
     /// every plugin they create overwrites the user's settings.
@@ -94,6 +97,7 @@ public sealed class PluginSettings
         NodeSetFolders ??= new();
         RecentEndpoints ??= new();
         CompletedLessons ??= new();
+        HiddenFeatures ??= new();
         if (MirrorMaxNodes <= 0) MirrorMaxNodes = OpcUaAml.Server.MirrorOptions.DefaultMaxNodes;
         return this;
     }
