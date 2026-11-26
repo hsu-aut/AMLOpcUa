@@ -308,4 +308,117 @@ public class BindClarityTests
         Assert.Contains("Unbind", two);
         Assert.Equal(["Plant/Station/PartsProduced", "Process/Drill/Count", "Unbind all", "---"], sub);
     }
+
+    // ── the value after binding ──────────────────────────────────────────────
+
+    [Fact]
+    public void After_binding_the_status_shows_the_plants_value_and_the_models()
+    {
+        string status = "";
+        var document = TwoModels(out var parts, out _);
+        parts.Attribute.Append("Value").Value = "-1";
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            await plugin.BoundValueRead;
+            status = plugin.StatusText.Text;
+        });
+
+        Assert.Contains("'PartsProduced' is bound. The plant shows ", status);
+        Assert.Contains(", the model holds -1.", status);
+        Assert.Contains("Press Ctrl+S to save.", status);
+        // The model's value is not overwritten.
+        Assert.Equal("-1", parts.Attribute["Value"]?.Value);
+    }
+
+    [Fact]
+    public void Without_a_value_in_the_model_only_the_plants_is_shown()
+    {
+        string status = "";
+        var document = TwoModels(out var parts, out _);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            await plugin.BoundValueRead;
+            status = plugin.StatusText.Text;
+        });
+
+        Assert.Contains("'PartsProduced' is bound. The plant shows ", status);
+        Assert.DoesNotContain("the model holds", status);
+    }
+
+    [Fact]
+    public void A_second_element_on_the_variable_is_named()
+    {
+        string status = "";
+        var document = TwoModels(out var parts, out var count);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            await plugin.BoundValueRead;
+            plugin.DropOn(variable, Dragged(count))?.Invoke();
+            await plugin.BoundValueRead;
+            status = plugin.StatusText.Text;
+        });
+
+        Assert.Contains("'Count' is bound.", status);
+        Assert.Contains(" The variable is bound to Plant/Station/PartsProduced as well.", status);
+    }
+
+    [Fact]
+    public void A_read_that_fails_says_so()
+    {
+        string status = "";
+        bool chained = false;
+        var document = TwoModels(out var parts, out _);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            // A node the plant does not have: the read answers with a bad status.
+            var missing = new UaBrowseItem(new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.Numeric, "999999"), "Gone", "Gone", "Variable", null, "HasComponent");
+            var item = new TreeViewItem { Tag = missing };
+            plugin.DropOn(item, Dragged(parts))?.Invoke();
+            await plugin.BoundValueRead;
+            status = plugin.StatusText.Text;
+            chained = plugin.BoundTo(missing.Address).Count == 1;
+        });
+
+        Assert.Contains("'PartsProduced' is bound; reading its value failed: ", status);
+        Assert.True(chained);
+    }
+
+    [Fact]
+    public void A_read_overtaken_by_a_disconnect_does_not_throw()
+    {
+        Exception? thrown = null;
+        var document = TwoModels(out var parts, out _);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            var read = plugin.BoundValueRead;
+            await plugin.DisconnectAsync();
+            thrown = await Record.ExceptionAsync(() => read);
+        });
+
+        Assert.Null(thrown);
+    }
+
+    [Fact]
+    public void A_long_value_is_cut()
+    {
+        var shown = OpcUaPlugin.Shorten(new string('7', 200));
+
+        Assert.Equal(60, shown.Length);
+        Assert.EndsWith("…", shown);
+        Assert.Equal("1183", OpcUaPlugin.Shorten("1183"));
+        Assert.Equal("", OpcUaPlugin.Shorten(null));
+    }
 }

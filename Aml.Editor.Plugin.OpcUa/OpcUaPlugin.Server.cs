@@ -949,13 +949,53 @@ public partial class OpcUaPlugin : ISupportsSelection
                 risky: true))
             return;
 
+        // Named in the status: the other elements on the node, not this one bound again.
+        var others = BoundTo(node.Address).Where(e => e.Node != element.Node).ToList();
         Bind(element, bound, node.NodeClass);
         RefreshBound();
         var message = $"Bound {node.Address} to '{element.Name}'.";
         PluginLog.Info(message + (before != null && before != bound ? $" It was bound to {before}." : ""));
         SetStatus(L.T("Bound {0} to '{1}'.", node.Address, element.Name) + L.T(" Press Ctrl+S to save."));
         Selected?.Invoke(this, new SelectionEventArgs(element));
+        if (node.NodeClass == "Variable") BoundValueRead = ReportBoundValueAsync(client, node.Address, element, others);
     });
+
+    /// <summary>The read after the last binding; done when none is under way. Tests await it.</summary>
+    internal Task BoundValueRead { get; private set; } = Task.CompletedTask;
+
+    private int _boundValueReads;
+
+    /// <summary>
+    /// Reads a variable once after binding and says what the plant has, beside what the model
+    /// holds when that differs. The model's value is left as it is: the difference is the user's
+    /// to see. A read overtaken by a later binding says nothing.
+    /// </summary>
+    private async Task ReportBoundValueAsync(UaClient client, UaNodeAddress address, InternalElementType element, IReadOnlyList<InternalElementType> others)
+    {
+        var read = ++_boundValueReads;
+        var model = element.Attribute["Value"]?.Value;
+        string text;
+        try
+        {
+            var r = await client.ReadAsync(address);
+            text = !r.Good ? L.T("'{0}' is bound; reading its value failed: {1}", element.Name, r.Status)
+                : !string.IsNullOrEmpty(model) && model != r.ValueText
+                    ? L.T("'{0}' is bound. The plant shows {1}, the model holds {2}.", element.Name, Shorten(r.ValueText), Shorten(model))
+                    : L.T("'{0}' is bound. The plant shows {1}.", element.Name, Shorten(r.ValueText));
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Info($"Reading {address} after binding failed: {ex.Message}");
+            text = L.T("'{0}' is bound; reading its value failed: {1}", element.Name, ex.Message);
+        }
+        if (read != _boundValueReads) return;
+        if (others.Count > 0) text += L.T(" The variable is bound to {0} as well.", string.Join(", ", others.Select(ElementPath)));
+        SetStatus(text + L.T(" Press Ctrl+S to save."));
+    }
+
+    /// <summary>A value for the status line: at most 60 characters, cut with "…".</summary>
+    internal static string Shorten(string? text) =>
+        text == null ? "" : text.Length <= 60 ? text : text[..59] + "…";
 
     /// <summary>
     /// Unbinds <paramref name="only"/>, or every element bound to the node when null: their
