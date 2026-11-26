@@ -23,6 +23,14 @@ Das Plugin spricht Deutsch, wenn Windows Deutsch spricht. Umstellen geht über
 **Einstellungen ▾** › **Sprache**. Es braucht Dokumente in CAEX 3.0; von
 einem CAEX-2.15-Dokument speichert **CAEX-3.0-Kopie speichern…** eine Kopie.
 
+## Nur zeigen, was du brauchst
+
+**Funktionen** unten in der Statusleiste blendet Gruppen von Befehlen ein
+oder aus. **Einfach** zeigt nur Verbinden, Binden, Live-Werte und
+Beobachten, **Alle** zeigt alles. Jeder Haken wirkt sofort, das Plugin merkt
+sich die Wahl. Braucht eine Lektion etwas Ausgeblendetes, fragt sie, ob sie
+es einschalten darf.
+
 ## Erst das Tutorial
 
 **Tutorial** unten rechts in der Statusleiste öffnet sechs kurze Lektionen.

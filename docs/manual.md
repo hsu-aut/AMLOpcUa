@@ -35,6 +35,7 @@ between versions.
    [The tabs](#the-tabs) ·
    [Status bar and log](#status-bar-and-log) ·
    [Tutorial and help](#tutorial-and-help) ·
+   [Choose the features](#choose-the-features) ·
    [Undo and saving](#undo-and-saving)
 3. [Bringing OPC UA models into a document](#bringing-opc-ua-models-into-a-document):
    [Import a NodeSet file](#import-a-nodeset-file) ·
@@ -207,6 +208,8 @@ Below all tabs runs one status bar:
   not seen, it reads "Log (n new problem(s))" with a warning sign; an error
   counts once, with its stack trace;
 - **Tutorial**, which opens the lessons;
+- **Features**, which chooses the commands the plugin shows (see
+  [Choose the features](#choose-the-features));
 - **Manual**, which opens this manual in the browser (in German: the
   Kurzanleitung, which leads here).
 
@@ -216,6 +219,39 @@ colour, and the message. A right click offers **Copy selected lines**, **Copy
 all** and **Clear the view**. The path of the log file stands beside the
 caption; **Log file** opens it. The view keeps the last 1000 lines, the file
 keeps everything (see [Reading the log](#reading-the-log)).
+
+### Choose the features
+
+The plugin does a lot, and most people need a part of it. **Features** in the
+status bar shows or hides groups of commands, each for one task:
+
+| Group | Features |
+|---|---|
+| Reading and watching | Keep document values live and Read values into document; Watch (the Watched tab, Save values…); Receive events and alarms (the Events tab) |
+| Binding | Bind model… |
+| Writing to the plant | Write model values to the plant…; Write value… and Call method… |
+| Modelling with OPC UA in the document | Namespaces (Import and Export NodeSet, New instance…, Cloud Library, companion specs, the namespace list); Take nodes into the document and Types of the server (with What to take and the selection); Create alarm…; Link VDI 3682… |
+| Checking | Check (the Check tab) and Check server; the UAFX Descriptor |
+| Showing | the Diagram tab; the Modeler tab |
+| Services | Serve this document, Copy without server addresses… |
+
+Connecting, the address space, the practice plant and **Bind to element…**
+(with dragging, the chain and unbinding by right click) are always there.
+
+**Simple** shows reading and watching only, for someone who connects,
+binds and looks at values. **All** shows everything, as the plugin came. A
+tick of your own makes it **Custom**. A tick takes effect at once, and the
+plugin keeps the choice for the next time. It keeps what you hid, so a
+feature a later version brings is shown until you hide it.
+
+Hidden is not stopped: values kept live and a document served go on. With
+the events hidden, the plugin does not receive them after connecting. With
+the namespaces hidden, the first tab is called **Log** and holds the
+**Settings ▾** and the log. The UAFX Descriptor shows the Check tab too, as
+its findings go there. A command that leads to a hidden tab, such as drawing
+a type from the details of a namespace, says which feature to turn on. A
+lesson of the tutorial that needs a hidden feature asks to turn it on; it
+does not start without it.
 
 ### Tutorial and help
 

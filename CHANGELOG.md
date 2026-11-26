@@ -26,6 +26,12 @@ minor versions.
   only, no value in the model, no value of the variable's type, another
   element bound to it holds another value). Writing notes each row's result.
   Below the element selected in the editor, or every bound value.
+- **Features** in the status bar: show or hide groups of commands by task
+  (reading and watching, binding, writing to the plant, modelling, checking,
+  showing, services). **Simple** shows reading and watching, **All**
+  everything; a tick of your own is **Custom**. The choice is kept; a
+  feature of a later version is shown until hidden. A lesson that needs a
+  hidden feature asks to turn it on.
 - **The practice plant's speeds can be written**: the variables `Speed` of
   its drives; a written speed stays, where the measured values move on.
 
