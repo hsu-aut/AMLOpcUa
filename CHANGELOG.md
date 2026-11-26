@@ -7,6 +7,20 @@ minor versions.
 
 ## [Unreleased]
 
+### Added
+
+- **The plant's value after binding**: binding a variable (with **Bind to
+  element…** or by dragging) reads it once, and the status line says what the
+  plant has beside what the model holds; the model's value stays as it is.
+  It names the elements bound to the variable before, as one variable can be
+  bound to several elements.
+- **A chain on bound nodes**: a node of the address space bound to elements of
+  the document shows a chain, with their number when there are several; the
+  tooltip and the node's details name each element, a click in the details
+  selects it in the editor.
+- **Unbind by right click** on a bound node: one element, or all of them. The
+  element loses its NodeId and keeps its Value.
+
 ### Changed
 
 - **The edition line** names "AutomationML Edition 2.1" for every document of
@@ -19,6 +33,9 @@ minor versions.
   the editor unloads the document before it tells the plugin, and a selection
   reported in between made **Create alarm…** read the unloaded document. The
   plugin now takes an unloaded document for none (Rainer Drath).
+- **Create alarm…** stayed grey when the editor had the value's `Value`
+  attribute selected, as its attribute pane does when it shows an element; it
+  takes the attribute's element now, as **Bind to element…** does since 0.5.3.
 
 ## [0.5.3] - 2026-11-21
 

@@ -611,8 +611,9 @@ An alarm the document server raises, as OPC UA Part 9 (OPC 10000-9) describes
 it, is an element of the document like any other: an instance of an alarm
 class of the UA base library, beside the value it watches. Select the value in
 the editor's tree (an element with a `Value` that holds a number or a
-boolean) and click **Create alarm…** beside **New instance…**. Without a value
-selected the button is grey, and its tooltip says why.
+boolean), or its `Value` attribute, and click **Create alarm…** beside
+**New instance…**. Without a value selected the button is grey, and its
+tooltip says why.
 
 | Field | What it means |
 |---|---|
@@ -896,8 +897,30 @@ the server's URI; bound to a variable, it also gets a `Value` attribute, which
 reading and keeping values live fill in (before 0.3.1 it did not, and such an
 element was never read). When it is bound to another node already, the plugin shows
 both addresses and asks before it replaces the binding. The editor then
-selects the element. To remove a binding, delete the element's `NodeId`
-attribute in the editor; its `Value` keeps the last value read.
+selects the element. Bound to a variable, the plugin reads it once and the
+status line says what the plant has: "'SpindleSpeed' is bound. The plant shows
+1183, the model holds 1200." The model's value stays as it is; only where it
+is empty or the same, the status names the plant's value alone. When the read
+fails, the status says so and the binding stays.
+
+One variable can be bound to several elements, say the spindle speed in the
+plant model and in a process model; values kept live go to each of them. The
+status line names the elements bound before. **Bind model…** still proposes
+each variable for one signal only.
+
+A node bound to elements of the document shows a chain in the address space,
+with their number when there are more than one; its tooltip and the node's
+details name each element by its path, and clicking one in the details
+selects it in the editor. The chain counts elements whose `NodeId` names this
+server or none, outside the hierarchy that mirrors the server (those have the
+green check); bindings by a browse path or an alias are not counted, as their
+node is known only once the server resolves them.
+
+To remove a binding, right-click the node and choose **Unbind from
+'…'**, or, with several elements, **Unbind** and one of them or **Unbind
+all**. The element loses its `NodeId` attribute and keeps its `Value`; values
+kept live let go of it within two seconds. Deleting the `NodeId` attribute in
+the editor does the same.
 
 ![A plant model of one's own without any OPC UA in it, ProcessingStation with Drill, SpindleSpeed, PartsCounter and Turntable: connected to the practice plant, the drill spindle's Speed is bound to SpindleSpeed and PartsProduced to PartsCounter; SpindleSpeed gets the attributes NodeId and Value, and with document values kept live its Value follows the plant in the attribute details](manual/bind.gif)
 
