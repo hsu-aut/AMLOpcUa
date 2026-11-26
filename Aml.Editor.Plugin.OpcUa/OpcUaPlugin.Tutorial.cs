@@ -216,9 +216,42 @@ namespace Aml.Editor.Plugin.OpcUa
             else { _lesson = null; TourPanel.Visibility = Visibility.Visible; ShowTour(); }
         }
 
+        /// <summary>Asks whether to show the features a lesson needs; tests answer without a window.</summary>
+        internal Func<string, bool>? AskShowFeatures { get; set; }
+
+        /// <summary>The lesson running, for tests.</summary>
+        internal string? LessonId => _lesson?.Id;
+
+        /// <summary>The hidden features whose controls the lesson's steps point at, or that hold them.</summary>
+        private List<PluginFeature> HiddenFor(TourLesson lesson)
+        {
+            var needed = new HashSet<PluginFeature>();
+            foreach (var step in lesson.Steps)
+                foreach (var name in new[] { step.Target, step.Tab })
+                    for (var o = name != null ? FindName(name) as DependencyObject : null; o != null; o = LogicalTreeHelper.GetParent(o))
+                        // The Check tab shows for the Descriptor too.
+                        if (o is FrameworkElement { Name.Length: > 0 } e && PluginFeatures.Of(e.Name) is { } f && !(e == CheckTab && CheckTab.Visibility == Visibility.Visible))
+                            needed.Add(f);
+            return needed.Where(f => !Shown(f)).Order().ToList();
+        }
+
         internal void StartLesson(string id)
         {
-            _lesson = TourLessons().FirstOrDefault(l => l.Id == id);
+            var lesson = TourLessons().FirstOrDefault(l => l.Id == id);
+            if (lesson != null && HiddenFor(lesson) is { Count: > 0 } hidden)
+            {
+                var names = string.Join(", ", hidden.Select(FeatureTexts.Name));
+                var text = L.T("This lesson needs {0}. Turn them on?", names);
+                var ask = AskShowFeatures ?? (t => DialogKit.Confirm(Window.GetWindow(this), "", DialogKit.Plain,
+                    L.T("Turn on what the lesson needs?"), t, L.T("Turn on")));
+                if (!ask(text))
+                {
+                    SetStatus(L.T("The lesson needs {0}; it did not start.", names));
+                    return;
+                }
+                SetFeatures(_shown.Concat(hidden).ToHashSet());
+            }
+            _lesson = lesson;
             _step = 0;
             TourPanel.Visibility = Visibility.Visible;
             // Normal, not Background: after Take into document the editor keeps the dispatcher busy

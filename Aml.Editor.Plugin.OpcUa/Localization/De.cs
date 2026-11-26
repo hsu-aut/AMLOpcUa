@@ -1334,5 +1334,9 @@ internal static class De
         ["Which commands the plugin shows. A tick takes effect at once."] = "Welche Befehle das Plugin zeigt. Ein Haken wirkt sofort.",
         ["Choose which commands the plugin shows: Simple, All, or each group of your own"] = "Wählen, welche Befehle das Plugin zeigt: Einfach, Alle oder jede Gruppe nach Bedarf",
         ["Features"] = "Funktionen",
+        ["This lesson needs {0}. Turn them on?"] = "Diese Lektion braucht {0}. Einschalten?",
+        ["Turn on what the lesson needs?"] = "Einschalten, was die Lektion braucht?",
+        ["The lesson needs {0}; it did not start."] = "Die Lektion braucht {0}; sie wurde nicht gestartet.",
+        ["Turn on"] = "Einschalten",
     };
 }

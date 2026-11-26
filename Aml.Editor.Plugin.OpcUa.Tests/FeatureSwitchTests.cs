@@ -350,6 +350,68 @@ public class FeatureSwitchTests
         Assert.Equal(("Funktionen auswählen", "Einfach", "Eigene"), (title, simple, custom));
     }
 
+    // ── lessons ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public void A_lesson_that_needs_a_hidden_feature_asks_and_yes_shows_it()
+    {
+        string? asked = null, lesson = null;
+        bool namespaces = false;
+        WithPlugin(plugin =>
+        {
+            plugin.SetFeatures(PluginFeatures.Simple);
+            plugin.AskShowFeatures = text => { asked = text; return true; };
+            plugin.StartLesson("models");
+            lesson = plugin.LessonId;
+            namespaces = plugin.Shown(PluginFeature.Namespaces);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal("This lesson needs Namespaces (import NodeSets, instances, Cloud Library, companion specs), Diagram. Turn them on?", asked);
+        Assert.Equal("models", lesson);
+        Assert.True(namespaces);
+    }
+
+    [Fact]
+    public void No_keeps_the_lesson_closed_and_says_why()
+    {
+        string? lesson = "x";
+        string status = "";
+        bool namespaces = true;
+        WithPlugin(plugin =>
+        {
+            plugin.SetFeatures(PluginFeatures.Simple);
+            plugin.AskShowFeatures = _ => false;
+            plugin.StartLesson("models");
+            lesson = plugin.LessonId;
+            namespaces = plugin.Shown(PluginFeature.Namespaces);
+            status = plugin.StatusText.Text;
+            return Task.CompletedTask;
+        });
+
+        Assert.Null(lesson);
+        Assert.False(namespaces);
+        Assert.StartsWith("The lesson needs Namespaces", status);
+        Assert.EndsWith("; it did not start.", status);
+    }
+
+    [Fact]
+    public void A_lesson_with_all_it_needs_shown_does_not_ask()
+    {
+        var asked = false;
+        string? lesson = null;
+        WithPlugin(plugin =>
+        {
+            plugin.AskShowFeatures = _ => { asked = true; return true; };
+            plugin.StartLesson("plant");
+            lesson = plugin.LessonId;
+            return Task.CompletedTask;
+        });
+
+        Assert.False(asked);
+        Assert.Equal("plant", lesson);
+    }
+
     [Fact]
     public void Every_control_a_feature_names_is_in_the_plugin()
     {
