@@ -36,6 +36,46 @@ public partial class OpcUaPlugin
     /// <summary>For tests: the client a command acts on now.</summary>
     internal UaClient? CurrentClient => _client;
 
+    /// <summary>The server of the parts checked to take; null with none checked.</summary>
+    private ServerConnection? _checkedOn;
+
+    /// <summary>The server Take, Preview and the kept selection act on: that of the checked parts, else the node selected.</summary>
+    internal UaClient? CheckedClient => (_items.Count > 0 || _excluded.Count > 0) && _checkedOn != null ? _checkedOn.Client : _client;
+
+    /// <summary>For tests: how many parts are checked.</summary>
+    internal int CheckedParts => _items.Count;
+
+    /// <summary>
+    /// Checking on <paramref name="connection"/>: checked parts belong to one server, so those
+    /// of another are let go first, and the status line says so.
+    /// </summary>
+    private void CheckOn(ServerConnection? connection)
+    {
+        if (connection == null) return;
+        if (_checkedOn != null && !ReferenceEquals(_checkedOn, connection) && (_items.Count > 0 || _excluded.Count > 0))
+        {
+            _items.Clear();
+            _excluded.Clear();
+            SetStatus(L.T("The parts checked on {0} were let go: checked parts belong to one server.", _checkedOn.Name));
+        }
+        _checkedOn = connection;
+    }
+
+    /// <summary>Whether the checked parts are those of <paramref name="connection"/>'s server.</summary>
+    private bool CheckedHere(ServerConnection? connection) =>
+        _checkedOn == null || connection == null || ReferenceEquals(_checkedOn, connection);
+
+    /// <summary>
+    /// With one connection it takes the bindings that name no server, as before; with several
+    /// none does, so no value is read twice or written to the wrong plant.
+    /// </summary>
+    private void ShareUnnamedBindings()
+    {
+        foreach (var c in _connections) c.Client.TakesUnnamedBindings = _connections.Count == 1;
+        _boundIndexes.Clear();
+        _takenIndexes.Clear();
+    }
+
     private ServerConnection? CurrentConnection => ConnectionOf(AddressTree?.SelectedItem as DependencyObject);
 
     /// <summary>The first connection: live values, watching, checking, limits and events use it.</summary>
@@ -138,7 +178,8 @@ public partial class OpcUaPlugin
     internal async Task DisconnectAsync(UaClient client)
     {
         var connection = _connections.FirstOrDefault(c => ReferenceEquals(c.Client, client));
-        if (connection == null) return;
+        // Not while a command uses a connection: it may be this one.
+        if (connection == null || _busy) return;
         if (_connections.Count == 1)
         {
             await DisconnectAsync();
@@ -146,6 +187,8 @@ public partial class OpcUaPlugin
         }
         var primary = ReferenceEquals(Primary, client);
         _connections.Remove(connection);
+        ShareUnnamedBindings();
+        if (ReferenceEquals(_checkedOn, connection)) LetCheckedGo();
         SetBusy(true, L.T("Disconnecting …"));
         try
         {
@@ -159,9 +202,23 @@ public partial class OpcUaPlugin
         RefreshConnectionsBar();
         await LoadRootAsync();
         UpdateServerState();
-        if (primary && _document != null) await StartLimitWatchAsync();
+        if (primary)
+        {
+            // The next server is the first now: its events and the limits come from it.
+            if (_settings.ReceiveEvents && Shown(PluginFeature.Events)) await StartEventsAsync();
+            if (_document != null) await StartLimitWatchAsync();
+        }
         PluginLog.Info($"Disconnected from {connection.Name} ({connection.Url}).");
         SetStatus(L.T("Disconnected from {0}; {1} server(s) still connected.", connection.Name, _connections.Count));
+    }
+
+    /// <summary>The checked parts of a server no longer connected are let go.</summary>
+    private void LetCheckedGo()
+    {
+        _checkedOn = null;
+        _items.Clear();
+        _excluded.Clear();
+        RefreshSelection();
     }
 
     /// <summary>Ends what the value commands do with the first server.</summary>

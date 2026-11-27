@@ -127,6 +127,17 @@ public sealed partial class UaClient : IAsyncDisposable
     /// <summary>The server's ApplicationUri (ServerArray[0]).</summary>
     public string? ServerUri => _session.ServerUris.Count > 0 ? _session.ServerUris.GetString(0) : null;
 
+    /// <summary>
+    /// Whether bindings that name no server (no ServerInstanceUri, a BPR data variable without
+    /// a data source) are this client's: yes while it is the only connection; with several,
+    /// such a binding belongs to none, so no value is read twice or written to the wrong plant.
+    /// </summary>
+    public bool TakesUnnamedBindings { get; set; } = true;
+
+    /// <summary>Whether a binding naming <paramref name="serverUri"/> (or none) is one of this client's server.</summary>
+    public bool Serves(string? serverUri) =>
+        serverUri == null ? TakesUnnamedBindings : ServerUri == null || OwnApplicationUris.Same(serverUri, ServerUri);
+
     public static async Task<UaClient> ConnectAsync(UaConnectOptions options, CancellationToken ct = default)
     {
         OpcUaStack.UseOwnTypes();

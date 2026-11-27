@@ -170,7 +170,7 @@ public static class ModelBinder
             IndirectNodeId? id;
             try { id = AnnexANodeId.IndirectOf(e); }
             catch (AddressingException) { continue; }
-            if (id == null || (id.ServerUri != null && client.ServerUri != null && id.ServerUri != client.ServerUri)) continue;
+            if (id == null || !client.Serves(id.ServerUri)) continue;
             try { resolved[e.Node] = (await client.ResolveAsync(id, ct).ConfigureAwait(false)) with { ServerUri = null }; }
             catch (Exception ex) when (ex is AddressingException or Opc.Ua.ServiceResultException) { /* not on this server */ }
         }

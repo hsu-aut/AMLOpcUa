@@ -160,8 +160,8 @@ namespace Aml.Editor.Plugin.OpcUa
 
         /// <summary>Connected to the practice plant, not to some other server the user had open.</summary>
         private bool ConnectedToPlant() =>
-            _client != null && _plant != null
-            && string.Equals(_client.EndpointUrl.TrimEnd('/'), _plant.EndpointUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+            _plant != null
+            && _connections.Any(c => string.Equals(c.Client.EndpointUrl.TrimEnd('/'), _plant.EndpointUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase));
 
         private bool HasNamespace(string uri) =>
             (NamespaceList.ItemsSource as IEnumerable<NamespaceRow>)?.Any(r => string.Equals(r.NamespaceUri, uri, StringComparison.Ordinal)) == true;

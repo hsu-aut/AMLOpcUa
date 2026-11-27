@@ -224,10 +224,9 @@ public static class ValueSnapshot
     /// A binding to another server; a server of this build named by an earlier
     /// build, with a computer's name in its URI, is the same (<see cref="OwnApplicationUris.Same"/>).
     /// </summary>
-    private static bool OtherServer(string? serverUri, UaClient client) =>
-        serverUri != null && client.ServerUri != null && !OwnApplicationUris.Same(serverUri, client.ServerUri);
+    private static bool OtherServer(string? serverUri, UaClient client) => !client.Serves(serverUri);
 
-    private static bool SameEndpoint(DataSource source, UaClient client) => source.Url == null || SameUrl(source.Url, client);
+    private static bool SameEndpoint(DataSource source, UaClient client) => source.Url == null ? client.TakesUnnamedBindings : SameUrl(source.Url, client);
 
     private static bool SameUrl(string url, UaClient client) => Normalize(url) == Normalize(client.EndpointUrl);
 

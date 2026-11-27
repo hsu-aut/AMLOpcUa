@@ -225,6 +225,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         }
         var first = _connections.Count == 0;
         _connections.Add(new ServerConnection(client, url, NameOf(client, url)));
+        ShareUnnamedBindings();
         client.ReachableChanged += reachable => Dispatcher.BeginInvoke(() =>
         {
             if (!Connected(client)) return;
@@ -657,6 +658,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         // or start a second disconnect.
         var clients = _connections.Select(c => c.Client).ToList();
         _connections.Clear();
+        if (_checkedOn != null) LetCheckedGo();
         AddressTree.Items.Clear();
         RefreshConnectionsBar();
         SetBusy(true, L.T("Disconnecting …"));
@@ -699,7 +701,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (node.ReferenceType.Length > 0) DetailRow(L.T("Held by"), node.ReferenceType);
         var typeRow = node.TypeDefinition != null ? DetailRow(L.T("Type"), node.TypeDefinition.ToString(), mono: true) : null;
         var valueRow = node.NodeClass == "Variable" ? DetailRow(L.T("Value"), "…", mono: true) : null;
-        if (valueRow != null) _shownValue = (node.Address, valueRow);
+        if (valueRow != null) _shownValue = (node.Address, valueRow, client);
         var element = MirroredElement(node.Address);
         if (element != null) DetailRow(L.T("In document"), ElementPath(element), select: element);
         foreach (var boundElement in BoundTo(node.Address)) DetailRow(L.T("Bound to"), ElementPath(boundElement), select: boundElement);
@@ -746,7 +748,7 @@ public partial class OpcUaPlugin : ISupportsSelection
     }
 
     /// <summary>The variable whose value the node details show, and where; null for none.</summary>
-    private (UaNodeAddress Address, TextBlock Text)? _shownValue;
+    private (UaNodeAddress Address, TextBlock Text, UaClient Client)? _shownValue;
 
     /// <summary>
     /// A live value of the variable the node details show: the same number as
@@ -755,7 +757,8 @@ public partial class OpcUaPlugin : ISupportsSelection
     /// </summary>
     private void ShowLiveValue(LiveUpdate update)
     {
-        if (_shownValue is not { } shown || update.Address is not { } changed) return;
+        // Live values come from the first server; a node of another shows its own.
+        if (_shownValue is not { } shown || update.Address is not { } changed || !ReferenceEquals(shown.Client, Primary)) return;
         if (changed with { ServerUri = null } != shown.Address with { ServerUri = null }) return;
         shown.Text.Text = update.Value ?? "";
         shown.Text.ClearValue(TextBlock.ForegroundProperty);
@@ -1018,9 +1021,9 @@ public partial class OpcUaPlugin : ISupportsSelection
     /// NodeId attribute goes, the Value stays as the model's. Binding again is a drag away,
     /// so there is no asking first. Values kept live drop them within two seconds.
     /// </summary>
-    internal void Unbind(UaNodeAddress address, InternalElementType? only) => Guard(L.T("Unbinding"), () =>
+    internal void Unbind(UaNodeAddress address, InternalElementType? only, UaClient? client = null) => Guard(L.T("Unbinding"), () =>
     {
-        var elements = only != null ? [only] : BoundTo(address).ToList();
+        var elements = only != null ? [only] : BoundTo(address, client).ToList();
         if (elements.Count == 0) return;
         foreach (var e in elements) e.Attribute["NodeId"]?.Remove();
         RefreshBound();
@@ -1573,6 +1576,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         WatchButton.IsEnabled = connected && SelectedNode?.NodeClass == "Variable" && ReferenceEquals(_client, Primary);
         AddServerButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
         AddServerButton.IsEnabled = !_busy;
+        ConnectionsBar.IsEnabled = !_busy;
         WriteButton.IsEnabled = connected && !_busy && SelectedNode?.NodeClass == "Variable";
         CallButton.IsEnabled = connected && !_busy && SelectedNode?.NodeClass == "Method";
         UnwatchButton.IsEnabled = connected && _watchRows.Count > 0;

@@ -29,7 +29,6 @@ public partial class OpcUaPlugin
     private readonly ObservableCollection<SelectionRow> _selectionRows = new();
     private readonly Dictionary<UaNodeAddress, string> _names = new();
     private readonly List<Action> _showChecks = new();
-    private readonly HashSet<UaNodeAddress> _inDocument = new();
 
     private sealed record SelectionRow(string Text, MirrorItem? Item, UaNodeAddress? Excluded)
     {
@@ -114,8 +113,9 @@ public partial class OpcUaPlugin
     private MirrorItem? ItemFor(UaNodeAddress node) =>
         _items.FirstOrDefault(i => i.Scope != MirrorScope.InstancesOf && Key(i.Node) == Key(node));
 
-    private void SetScope(UaNodeAddress node, MirrorScope? scope, UaNodeAddress? view)
+    private void SetScope(UaNodeAddress node, MirrorScope? scope, UaNodeAddress? view, ServerConnection? connection = null)
     {
+        CheckOn(connection ?? CurrentConnection);
         _items.RemoveAll(i => i.Scope != MirrorScope.InstancesOf && Key(i.Node) == Key(node));
         if (scope is { } s)
         {
@@ -130,19 +130,17 @@ public partial class OpcUaPlugin
     // What was taken from the connected server into the hierarchy named under 'into', by node:
     // built once, and again only after the document changed (DocumentChanged), not on every
     // selection in the tree or keystroke in the name.
-    private Dictionary<UaNodeAddress, InternalElementType>? _takenIndex;
-    private string? _takenIndexFor;
     private Dictionary<UaNodeAddress, string>? _typeIndex;
 
     /// <summary>Forgets the indexes of the document; called whenever its XML changes.</summary>
     private void DocumentChanged(object? sender, System.Xml.Linq.XObjectChangeEventArgs e)
     {
-        _takenIndex = null;
+        _takenIndexes.Clear();
         _typeIndex = null;
         // Live values write a Value about once a second; counting the bindings anew for each
         // would walk the whole document on every click in the tree.
         // Without a sender: another document is watched (Watch).
-        if (sender is not System.Xml.Linq.XObject changed || TouchesBindings(changed)) _boundIndex = null;
+        if (sender is not System.Xml.Linq.XObject changed || TouchesBindings(changed)) _boundIndexes.Clear();
         if (sender is not System.Xml.Linq.XObject touched || TouchesLimits(touched)) _limitDirty = true;
     }
 
@@ -167,13 +165,17 @@ public partial class OpcUaPlugin
         return !inAttribute;
     }
 
-    private Dictionary<UaNodeAddress, InternalElementType> TakenIndex()
+    /// <summary>The taken nodes of each server, by hierarchy and server; forgotten when the document changes.</summary>
+    private readonly Dictionary<string, Dictionary<UaNodeAddress, InternalElementType>> _takenIndexes = new();
+
+    private Dictionary<UaNodeAddress, InternalElementType> TakenIndex(UaClient? client = null)
     {
-        var key = HierarchyName() + "|" + _client?.ServerUri + "|" + _client?.EndpointUrl;
-        if (_takenIndex != null && _takenIndexFor == key) return _takenIndex;
+        client ??= _client;
+        var key = HierarchyName() + "|" + client?.ServerUri + "|" + client?.EndpointUrl;
+        if (_takenIndexes.TryGetValue(key, out var kept)) return kept;
         var index = new Dictionary<UaNodeAddress, InternalElementType>();
-        if (_document != null && _client != null && _document.CAEXFile.InstanceHierarchy[HierarchyName()] is { } ih
-            && AddressSpaceMirror.MirroredServer(ih, _client) is { } server)
+        if (_document != null && client != null && _document.CAEXFile.InstanceHierarchy[HierarchyName()] is { } ih
+            && AddressSpaceMirror.MirroredServer(ih, client) is { } server)
         {
             foreach (var e in server.Descendants<InternalElementType>())
             {
@@ -181,8 +183,7 @@ public partial class OpcUaPlugin
                 catch (AddressingException) { /* not a node of the server */ }
             }
         }
-        _takenIndexFor = key;
-        return _takenIndex = index;
+        return _takenIndexes[key] = index;
     }
 
     // Elements of the user's own models bound to a node of the connected server, by node: an
@@ -190,22 +191,20 @@ public partial class OpcUaPlugin
     // (those are marked as taken). Bindings by browse path, alias, the legacy OPC UA variable
     // attributes and BPR data variables are not here: their node is known only once the server
     // resolves them. Kept like the taken index, until the document changes.
-    private Dictionary<UaNodeAddress, List<InternalElementType>>? _boundIndex;
+    private readonly Dictionary<string, Dictionary<UaNodeAddress, List<InternalElementType>>> _boundIndexes = new();
     internal const string ChainGlyph = "";
-    private string? _boundIndexFor;
 
     /// <summary>How often the bindings were counted over the document; for tests.</summary>
     internal int BoundIndexBuilds { get; private set; }
 
-    /// <summary>The elements bound to the node at <paramref name="address"/>, in document order; empty when none.</summary>
-    internal IReadOnlyList<InternalElementType> BoundTo(UaNodeAddress address) =>
-        BoundIndex().TryGetValue(Key(address), out var elements) ? elements : [];
+    /// <summary>The elements bound to the node at <paramref name="address"/> of <paramref name="client"/>'s server (the selected one's without), in document order.</summary>
+    internal IReadOnlyList<InternalElementType> BoundTo(UaNodeAddress address, UaClient? client = null) =>
+        BoundIndex(client ?? _client).TryGetValue(Key(address), out var elements) ? elements : [];
 
-    private Dictionary<UaNodeAddress, List<InternalElementType>> BoundIndex()
+    private Dictionary<UaNodeAddress, List<InternalElementType>> BoundIndex(UaClient? client)
     {
-        var client = _client;
-        var key = client?.ServerUri + "|" + client?.EndpointUrl;
-        if (_boundIndex != null && _boundIndexFor == key) return _boundIndex;
+        var key = client?.ServerUri + "|" + client?.EndpointUrl + "|" + client?.TakesUnnamedBindings;
+        if (_boundIndexes.TryGetValue(key, out var kept)) return kept;
         BoundIndexBuilds++;
         var index = new Dictionary<UaNodeAddress, List<InternalElementType>>();
         if (StillLoaded(_document) is { } document && client != null)
@@ -223,14 +222,13 @@ public partial class OpcUaPlugin
                     try { address = AnnexANodeId.Of(e); }
                     catch (AddressingException) { continue; }
                     if (address == null) continue;
-                    if (address.ServerUri != null && client.ServerUri != null && !OwnApplicationUris.Same(address.ServerUri, client.ServerUri)) continue;
+                    if (!client.Serves(address.ServerUri)) continue;
                     if (!index.TryGetValue(Key(address), out var list)) index[Key(address)] = list = [];
                     list.Add(e);
                 }
             }
         }
-        _boundIndexFor = key;
-        return _boundIndex = index;
+        return _boundIndexes[key] = index;
     }
 
     private const string BindMenuTag = "bind";
@@ -243,9 +241,9 @@ public partial class OpcUaPlugin
     private const string TakeTag = "take";
 
     /// <summary>A node's menu as it opens: the bind entries of now, the entries to take it while taking nodes is shown.</summary>
-    internal void PrepareNodeMenu(ContextMenu menu, UaNodeAddress address)
+    internal void PrepareNodeMenu(ContextMenu menu, UaNodeAddress address, UaClient? client = null)
     {
-        FillBindMenu(menu, address);
+        FillBindMenu(menu, address, client);
         var take = Shown(PluginFeature.TakeNodes) ? Visibility.Visible : Visibility.Collapsed;
         foreach (var entry in menu.Items.OfType<FrameworkElement>().Where(e => e.Tag as string == TakeTag)) entry.Visibility = take;
         var history = Shown(PluginFeature.Watch) ? Visibility.Visible : Visibility.Collapsed;
@@ -269,17 +267,17 @@ public partial class OpcUaPlugin
         }
     }
 
-    internal void FillBindMenu(ContextMenu menu, UaNodeAddress address)
+    internal void FillBindMenu(ContextMenu menu, UaNodeAddress address, UaClient? client = null)
     {
         foreach (var old in menu.Items.OfType<FrameworkElement>().Where(i => BindMenuTag.Equals(i.Tag)).ToList()) menu.Items.Remove(old);
-        var bound = BoundTo(address).ToList();
+        var bound = BoundTo(address, client).ToList();
         if (bound.Count == 0) return;
         // A TextBlock, not the text: a MenuItem takes "_" in a text for an access key, and
         // AutomationML names have them (ST30_Processing).
         MenuItem Entry(string text, InternalElementType? only)
         {
             var m = new MenuItem { Header = new TextBlock { Text = text }, Tag = BindMenuTag };
-            m.Click += (_, __) => Unbind(address, only);
+            m.Click += (_, __) => Unbind(address, only, client);
             return m;
         }
         menu.Items.Add(new Separator { Tag = BindMenuTag });
@@ -298,7 +296,7 @@ public partial class OpcUaPlugin
     /// <summary>Counts the bindings anew and shows them in the tree; after binding or unbinding here.</summary>
     internal void RefreshBound()
     {
-        _boundIndex = null;
+        _boundIndexes.Clear();
         foreach (var show in _showChecks) show();
         // The details of the node selected name what is bound to it.
         if (SelectedNode != null) ShowNodeDetails();
@@ -312,8 +310,7 @@ public partial class OpcUaPlugin
     /// <summary>The nodes the hierarchy named under 'into' already holds, for the marks in the tree.</summary>
     private void RefreshInDocument()
     {
-        _inDocument.Clear();
-        _inDocument.UnionWith(TakenIndex().Keys);
+        _takenIndexes.Clear();
         foreach (var show in _showChecks) show();
     }
 
@@ -390,25 +387,25 @@ public partial class OpcUaPlugin
             // Two filter boxes clicked quickly, or F5 twice: only the last load fills the tree.
             if (load != _rootLoads) return false;
             foreach (var item in roots)
-                if (filter.Shows(item)) into.Items.Add(NodeItem(item, null));
-            await LoadViewsAsync(load, client, into);
+                if (filter.Shows(item)) into.Items.Add(NodeItem(item, null, connection));
+            await LoadViewsAsync(load, connection, into);
             if (load != _rootLoads) return false;
         }
         return all;
     }
 
-    private async Task LoadViewsAsync(int load, UaClient client, ItemsControl into)
+    private async Task LoadViewsAsync(int load, ServerConnection connection, ItemsControl into)
     {
         try
         {
-            var views = await client.ViewsAsync();
+            var views = await connection.Client.ViewsAsync();
             if (views.Count == 0 || load != _rootLoads) return;
             var folderHeader = new StackPanel { Orientation = Orientation.Horizontal };
             folderHeader.Children.Add(new TextBlock { FontFamily = new FontFamily("Segoe MDL2 Assets"), Text = "\uE890", Margin = new Thickness(18, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = DialogKit.Relate });
             folderHeader.Children.Add(new TextBlock { Text = L.T("Views ({0})", views.Count), VerticalAlignment = VerticalAlignment.Center });
             var folder = new TreeViewItem { Header = folderHeader, ToolTip = L.T("The Views the server defines: parts of its address space for a purpose.") };
             System.Windows.Automation.AutomationProperties.SetName(folder, L.T("Views ({0})", views.Count));
-            foreach (var v in views) folder.Items.Add(NodeItem(v, v.Address));
+            foreach (var v in views) folder.Items.Add(NodeItem(v, v.Address, connection));
             into.Items.Add(folder);
         }
         catch (Exception ex)
@@ -417,7 +414,7 @@ public partial class OpcUaPlugin
         }
     }
 
-    internal TreeViewItem NodeItem(UaBrowseItem node, UaNodeAddress? view)
+    internal TreeViewItem NodeItem(UaBrowseItem node, UaNodeAddress? view, ServerConnection? connection = null)
     {
         _names[Key(node.Address)] = node.DisplayName;
         var check = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), IsEnabled = node.NodeClass != "Method", Tag = TakeTag };
@@ -454,16 +451,20 @@ public partial class OpcUaPlugin
         System.Windows.Automation.AutomationProperties.SetName(item, node.DisplayName);
         System.Windows.Automation.AutomationProperties.SetName(check, L.T("Take {0}", node.DisplayName));
 
+        // The node's own server: its marks, menu and checks are those of that server, whichever is selected.
+        ServerConnection? Mine() => connection ?? ConnectionOf(item);
         var showing = false;
         void Show()
         {
-            inDocument.Visibility = _inDocument.Contains(Key(node.Address)) ? Visibility.Visible : Visibility.Collapsed;
-            var bound = BoundTo(node.Address);
+            var mine = Mine();
+            inDocument.Visibility = TakenIndex(mine?.Client).ContainsKey(Key(node.Address)) ? Visibility.Visible : Visibility.Collapsed;
+            var bound = BoundTo(node.Address, mine?.Client);
             chain.Visibility = bound.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             chainCount.Text = bound.Count > 1 ? bound.Count.ToString() : "";
             chainCount.Visibility = bound.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             chain.ToolTip = chainCount.ToolTip =bound.Count == 0 ? null : L.T("Bound to") + Environment.NewLine + string.Join(Environment.NewLine, bound.Select(ElementPath));
-            var selected = ItemFor(node.Address);
+            var here = CheckedHere(mine);
+            var selected = here ? ItemFor(node.Address) : null;
             showing = true;
             try { check.IsChecked = selected != null; }
             finally { showing = false; }
@@ -472,7 +473,7 @@ public partial class OpcUaPlugin
                 MirrorScope.Node => L.T("   node only"),
                 MirrorScope.Children => L.T("   with children"),
                 MirrorScope.Subtree => L.T("   with everything below"),
-                _ => _excluded.Contains(Key(node.Address)) ? L.T("   left out") : "",
+                _ => here && _excluded.Contains(Key(node.Address)) ? L.T("   left out") : "",
             };
         }
         _showChecks.Add(Show);
@@ -480,8 +481,8 @@ public partial class OpcUaPlugin
         // Checked and Unchecked, not Click: UI Automation (a screen reader, voice control)
         // toggles the box without a click. Showing the selection sets the box too; that
         // is no choice of the user's and must not turn "node only" into "everything below".
-        check.Checked += (_, __) => { if (!showing) SetScope(node.Address, MirrorScope.Subtree, view); };
-        check.Unchecked += (_, __) => { if (!showing) SetScope(node.Address, null, view); };
+        check.Checked += (_, __) => { if (!showing) SetScope(node.Address, MirrorScope.Subtree, view, Mine()); };
+        check.Unchecked += (_, __) => { if (!showing) SetScope(node.Address, null, view, Mine()); };
 
         if (node.NodeClass != "Method")
         {
@@ -492,27 +493,28 @@ public partial class OpcUaPlugin
                 m.Click += (_, __) => action();
                 menu.Items.Add(m);
             }
-            Add(L.T("Take the node only"), () => SetScope(node.Address, MirrorScope.Node, view));
-            Add(L.T("Take it with its children"), () => SetScope(node.Address, MirrorScope.Children, view));
-            Add(L.T("Take it with everything below"), () => SetScope(node.Address, MirrorScope.Subtree, view));
-            Add(L.T("Do not take it"), () => SetScope(node.Address, null, view));
+            Add(L.T("Take the node only"), () => SetScope(node.Address, MirrorScope.Node, view, Mine()));
+            Add(L.T("Take it with its children"), () => SetScope(node.Address, MirrorScope.Children, view, Mine()));
+            Add(L.T("Take it with everything below"), () => SetScope(node.Address, MirrorScope.Subtree, view, Mine()));
+            Add(L.T("Do not take it"), () => SetScope(node.Address, null, view, Mine()));
             menu.Items.Add(new Separator { Tag = TakeTag });
             Add(L.T("Leave it out of checked parts"), () =>
             {
+                CheckOn(Mine());
                 _items.RemoveAll(i => i.Scope != MirrorScope.InstancesOf && Key(i.Node) == Key(node.Address));
                 _excluded.Add(Key(node.Address));
                 RefreshSelection();
             });
-            Add(L.T("Instances of a type below it…"), () => _ = PickInstancesAsync(node.Address));
+            Add(L.T("Instances of a type below it…"), () => _ = PickInstancesAsync(node.Address, Mine()));
             if (node.NodeClass == "Variable")
             {
                 var history = new MenuItem { Header = L.T("History…"), Tag = HistoryTag };
-                history.Click += async (_, __) => await OpenHistoryAsync(node);
+                history.Click += async (_, __) => await OpenHistoryAsync(node, Mine()?.Client);
                 menu.Items.Add(new Separator { Tag = HistoryTag });
                 menu.Items.Add(history);
             }
             // What is bound changes while the tree stays: the entries are made on opening.
-            menu.Opened += (_, __) => PrepareNodeMenu(menu, node.Address);
+            menu.Opened += (_, __) => PrepareNodeMenu(menu, node.Address, Mine()?.Client);
             item.ContextMenu = menu;
             item.Items.Add(Pending);
         }
@@ -529,7 +531,7 @@ public partial class OpcUaPlugin
                 var isView = node.NodeClass == "View";
                 var filter = CurrentFilter();
                 foreach (var child in await client.BrowseAsync(node.Address, isView ? null : view))
-                    if (filter.Shows(child)) item.Items.Add(NodeItem(child, view));
+                    if (filter.Shows(child)) item.Items.Add(NodeItem(child, view, connection ?? ConnectionOf(item)));
             }
             catch (Exception ex)
             {
@@ -564,9 +566,10 @@ public partial class OpcUaPlugin
     private async void InstancesOfButton_Click(object sender, RoutedEventArgs e) =>
         await PickInstancesAsync(SelectedNode is { NodeClass: not "Method" } node ? node.Address : ObjectsFolder);
 
-    private async Task PickInstancesAsync(UaNodeAddress start)
+    private async Task PickInstancesAsync(UaNodeAddress start, ServerConnection? connection = null)
     {
-        var client = _client;
+        connection ??= CurrentConnection;
+        var client = connection?.Client;
         if (client == null || _busy) return;
         IReadOnlyList<UaBrowseItem> types;
         SetBusy(true, L.T("Reading the server's types …"));
@@ -605,6 +608,7 @@ public partial class OpcUaPlugin
             if (taken.Contains(Key(f.Address))) _excluded.Remove(Key(f.Address));
             else _excluded.Add(Key(f.Address));
         }
+        CheckOn(connection);
         _items.RemoveAll(i => i.Scope == MirrorScope.InstancesOf && Key(i.Node) == Key(start) && i.Type != null && Key(i.Type) == Key(type.Address));
         _items.Add(new MirrorItem(start, MirrorScope.InstancesOf, type.Address));
         RefreshSelection();
@@ -639,6 +643,7 @@ public partial class OpcUaPlugin
             SetStatus(L.T("'{0}' keeps no selection for this server.", ihName));
             return;
         }
+        _checkedOn = CurrentConnection;
         _items.Clear();
         _items.AddRange(kept.Items);
         _excluded.Clear();
@@ -656,12 +661,12 @@ public partial class OpcUaPlugin
 
     private async void PreviewButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_client == null || !NumbersValid(MirrorDepthBox, MirrorMaxNodesBox) || CurrentSelection() is not { } selection) return;
+        if (CheckedClient is not { } client || !NumbersValid(MirrorDepthBox, MirrorMaxNodesBox) || CurrentSelection() is not { } selection) return;
         SetBusy(true, L.T("Counting …"));
         var token = BeginCancellable();
         try
         {
-            var (nodes, truncated) = await AddressSpaceMirror.PreviewAsync(_client, selection, CurrentMaxNodes(), token,
+            var (nodes, truncated) = await AddressSpaceMirror.PreviewAsync(client, selection, CurrentMaxNodes(), token,
                 progress: NodesFound((n, max) => L.T("Counting … {0} of at most {1} node(s) found.", n, max)));
             SetStatus("");
             SelectionSummary.Text = truncated ? L.T("{0} element(s); the node limit was reached. Raise 'at most' or check less.", nodes) : L.T("{0} element(s).", nodes);
@@ -710,7 +715,7 @@ public partial class OpcUaPlugin
     private async void MirrorButton_Click(object sender, RoutedEventArgs e)
     {
         var document = _document;
-        var client = _client;
+        var client = CheckedClient;
         if (document == null || client == null || !NumbersValid(MirrorDepthBox, MirrorMaxNodesBox) || CurrentSelection() is not { } selection) return;
 
         var ihName = HierarchyName();

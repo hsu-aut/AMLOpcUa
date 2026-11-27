@@ -23,9 +23,9 @@ public partial class OpcUaPlugin
     internal Button? HistoryDetailsButton { get; private set; }
 
     /// <summary>Opens the history of <paramref name="node"/>, or says why there is none.</summary>
-    internal async Task OpenHistoryAsync(UaBrowseItem node)
+    internal async Task OpenHistoryAsync(UaBrowseItem node, UaClient? client = null)
     {
-        var client = _client;
+        client ??= _client;
         if (client == null) return;
         bool keeps;
         string path;

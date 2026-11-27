@@ -1460,5 +1460,7 @@ internal static class De
         ["Disconnected from {0}; {1} server(s) still connected."] = "Von {0} getrennt; {1} Server weiter verbunden.",
         ["The servers connected already stay; the new one gets a node of its own in the address space."] = "Die schon verbundenen Server bleiben; der neue bekommt im Adressraum einen eigenen Knoten.",
         ["{0} (not answering)"] = "{0} (antwortet nicht)",
+        ["The parts checked on {0} were let go: checked parts belong to one server."] = "Die auf {0} angehakten Teile wurden abgewählt: angehakte Teile gehören zu einem Server.",
+        ["This alarm came from {0}, whose events are no longer received."] = "Dieser Alarm kam von {0}; dessen Ereignisse werden nicht mehr empfangen.",
     };
 }

@@ -1120,7 +1120,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         RefreshModelerNamespaces();
     }
 
-    private void SetBusy(bool busy, string? status)
+    internal void SetBusy(bool busy, string? status)
     {
         _busy = busy;
         Busy.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;

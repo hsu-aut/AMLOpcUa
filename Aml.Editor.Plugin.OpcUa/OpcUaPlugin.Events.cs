@@ -333,6 +333,12 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         }
         var client = Primary;
         if (client == null) return;
+        // An alarm of a server no longer the one events come from is not sent to another.
+        if (row.Server != _eventServer)
+        {
+            SetStatus(L.T("This alarm came from {0}, whose events are no longer received.", row.Server));
+            return;
+        }
         var shown = row.Event;
         try
         {

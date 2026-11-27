@@ -121,8 +121,9 @@ public partial class OpcUaPlugin
     {
         var plant = _plant;
         if (plant == null) return;
-        if (_client != null && string.Equals(_client.EndpointUrl.TrimEnd('/'), plant.EndpointUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
-            await DisconnectAsync();
+        // Its connection alone; the other servers stay.
+        if (_connections.FirstOrDefault(c => string.Equals(c.Client.EndpointUrl.TrimEnd('/'), plant.EndpointUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)) is { } connection)
+            await DisconnectAsync(connection.Client);
         _plant = null;
         UpdateServerState();
         try { await plant.DisposeAsync(); }
