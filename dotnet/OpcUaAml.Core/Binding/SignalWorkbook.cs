@@ -6,6 +6,7 @@
 
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace OpcUaAml.Binding;
@@ -23,29 +24,58 @@ public sealed record SignalTable(string Name, IReadOnlyList<IReadOnlyList<string
 /// <summary>The sheets of a signal list; a CSV has one.</summary>
 public sealed record SignalWorkbook(IReadOnlyList<SignalTable> Sheets)
 {
-    /// <summary>Reads a .xlsx or, for anything else, a CSV.</summary>
+    /// <summary>
+    /// Reads an xlsx (a zip) or else a CSV, by what the file holds, not its name. A file
+    /// Excel holds open is read too: Excel lets others read while it writes.
+    /// </summary>
     /// <exception cref="InvalidDataException">The file is no workbook or table this can read.</exception>
     public static SignalWorkbook Read(string path)
     {
-        var bytes = File.ReadAllBytes(path);
-        return path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".xlsm", StringComparison.OrdinalIgnoreCase)
-            ? ReadXlsx(bytes)
-            : ReadCsv(bytes, Path.GetFileName(path));
+        byte[] bytes;
+        using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var copy = new MemoryStream())
+        {
+            file.CopyTo(copy);
+            bytes = copy.ToArray();
+        }
+        if (bytes is [(byte)'P', (byte)'K', ..]) return ReadXlsx(bytes);
+        // Named a workbook and none: no table to guess from its text.
+        if (path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".xlsm", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(Ole(bytes) ? OldWorkbook : "The file is named a workbook (.xlsx) but is none.");
+        return ReadCsv(bytes, Path.GetFileName(path));
     }
+
+    private const string OldWorkbook = "This is an Excel 97-2003 workbook (.xls) or a protected one; save it as .xlsx or as CSV.";
+
+    /// <summary>An OLE compound file: an Excel 97-2003 workbook, or one protected by a password or a label.</summary>
+    private static bool Ole(byte[] b) => b is [0xD0, 0xCF, 0x11, 0xE0, ..];
 
     // ---- CSV ----
 
     /// <summary>
-    /// A CSV in UTF-8, or else in Windows-1252 as Excel saves "CSV (semicolon separated)";
-    /// the separator is what the first line holds most of: semicolon, comma or tab.
+    /// A CSV in UTF-16 with its mark (Excel's "Unicode Text"), in UTF-8, or else in Windows-1252
+    /// as Excel saves "CSV (semicolon separated)". The separator is the one of semicolon, comma
+    /// and tab that the first lines hold equally often; a semicolon inside a NodeId
+    /// ("ns=3;s=...") does not count, and in a semicolon list such a NodeId stays one cell.
+    /// A cell the table of bindings guarded with an apostrophe ("'=Plant") is read as written.
     /// </summary>
+    /// <exception cref="InvalidDataException">An Excel 97-2003 or protected workbook.</exception>
     public static SignalWorkbook ReadCsv(byte[] bytes, string name)
     {
+        if (Ole(bytes))
+            throw new InvalidDataException(OldWorkbook);
         string text;
-        try { text = new UTF8Encoding(false, true).GetString(bytes); }
-        catch (DecoderFallbackException) { text = CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetString(bytes); }
-        if (text.Length > 0 && text[0] == '﻿') text = text[1..];
+        if (bytes is [0xFF, 0xFE, ..]) text = Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+        else if (bytes is [0xFE, 0xFF, ..]) text = Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+        else
+        {
+            try { text = new UTF8Encoding(false, true).GetString(bytes); }
+            catch (DecoderFallbackException) { text = CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetString(bytes); }
+        }
+        if (text.Length > 0 && text[0] == '\uFEFF') text = text[1..];
         var separator = Separator(text);
+        string Done(StringBuilder c) =>
+            c.Length > 1 && c[0] == '\'' && "=+-@".Contains(c[1]) ? c.ToString(1, c.Length - 1) : c.ToString();
         var rows = new List<IReadOnlyList<string>>();
         var row = new List<string>();
         var cell = new StringBuilder();
@@ -60,41 +90,61 @@ public sealed record SignalWorkbook(IReadOnlyList<SignalTable> Sheets)
                 else cell.Append(c);
             }
             else if (c == '"' && cell.Length == 0) quoted = true;
-            else if (c == separator) { row.Add(cell.ToString()); cell.Clear(); }
+            else if (c == separator) { row.Add(Done(cell)); cell.Clear(); }
             else if (c is '\r' or '\n')
             {
                 if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
-                row.Add(cell.ToString());
+                row.Add(Done(cell));
                 cell.Clear();
-                rows.Add(row);
+                rows.Add(separator == ';' ? Rejoined(row) : row);
                 row = new List<string>();
             }
             else cell.Append(c);
         }
         if (cell.Length > 0 || row.Count > 0)
         {
-            row.Add(cell.ToString());
-            rows.Add(row);
+            row.Add(Done(cell));
+            rows.Add(separator == ';' ? Rejoined(row) : row);
         }
         return new SignalWorkbook([new SignalTable(name, rows)]);
     }
 
+    /// <summary>The semicolons that belong to a NodeId: after its namespace, before its identifier.</summary>
+    private static readonly Regex NodeIdSemicolon = new(@"(svu=[^;,\t""]*|nsu=[^;,\t""]*|ns=\d+);(?=(nsu=|ns=\d|[isgb]=))", RegexOptions.CultureInvariant);
+
+    private static readonly Regex NodeIdStart = new(@"^(svu=[^;]*|nsu=[^;]*|ns=\d+)$", RegexOptions.CultureInvariant);
+    private static readonly Regex NodeIdRest = new(@"^(nsu=|ns=\d|[isgb]=)", RegexOptions.CultureInvariant);
+
+    /// <summary>A NodeId written without quotes in a semicolon list, split at its own semicolons, made one cell again.</summary>
+    private static List<string> Rejoined(List<string> row)
+    {
+        for (var i = 0; i + 1 < row.Count; i++)
+        {
+            if (!NodeIdStart.IsMatch(row[i]) || !NodeIdRest.IsMatch(row[i + 1])) continue;
+            row[i] = row[i] + ";" + row[i + 1];
+            row.RemoveAt(i + 1);
+            i--;
+        }
+        return row;
+    }
+
     private static char Separator(string text)
     {
-        var end = text.IndexOfAny(['\r', '\n']);
-        var first = end < 0 ? text : text[..end];
-        int Count(char s)
+        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Take(20).Select(l => NodeIdSemicolon.Replace(l, "$1")).ToList();
+        int Count(string line, char s)
         {
             var n = 0;
             var quoted = false;
-            foreach (var c in first)
+            foreach (var c in line)
             {
                 if (c == '"') quoted = !quoted;
                 else if (c == s && !quoted) n++;
             }
             return n;
         }
-        return new[] { ';', ',', '\t' }.OrderByDescending(Count).First();
+        // The lines that hold the separator as often as most do: a title line or a comment counts for none.
+        int Score(char s) => lines.Select(l => Count(l, s)).Where(n => n > 0).GroupBy(n => n).Select(g => g.Count()).DefaultIfEmpty(0).Max();
+        return new[] { ';', ',', '\t' }.OrderByDescending(Score).First();
     }
 
     // ---- xlsx ----
@@ -106,6 +156,17 @@ public sealed record SignalWorkbook(IReadOnlyList<SignalTable> Sheets)
     /// <summary>The sheets of an xlsx in their order in the workbook, with the text of each cell.</summary>
     /// <exception cref="InvalidDataException">No xlsx (not a zip, or without a workbook).</exception>
     public static SignalWorkbook ReadXlsx(byte[] bytes)
+    {
+        if (Ole(bytes))
+            throw new InvalidDataException(OldWorkbook);
+        try { return ReadZip(bytes); }
+        catch (Exception ex) when (ex is not InvalidDataException)
+        {
+            throw new InvalidDataException($"The workbook cannot be read: {ex.Message}", ex);
+        }
+    }
+
+    private static SignalWorkbook ReadZip(byte[] bytes)
     {
         using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
         XDocument Part(string name) =>

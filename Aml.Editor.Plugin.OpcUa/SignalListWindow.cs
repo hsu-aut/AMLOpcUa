@@ -43,7 +43,7 @@ public sealed class SignalListItem : INotifyPropertyChanged
     }
 
     public string ElementText => Row.Element is { } e ? OpcUaPlugin.ElementPath(e) : Row.ElementText;
-    public string VariableText => Row.Variable is { } v ? v.PathText : Row.VariableText;
+    public string VariableText => Row.Variable is { } v ? (v.PathText.Length > 0 ? v.PathText : v.Address.ToString()) : Row.VariableText;
 
     /// <summary>The elements to choose among, for a row that names several.</summary>
     public IReadOnlyList<string> ElementChoices => Row.Elements.Count > 1 ? Row.Elements.Select(OpcUaPlugin.ElementPath).ToList() : [];
@@ -96,6 +96,7 @@ public static class SignalListTexts
         SignalRowState.VariableMissing => L.T("no such variable on the server"),
         SignalRowState.VariableAmbiguous => L.T("several variables: choose one"),
         SignalRowState.Twice => L.T("a row above binds this element"),
+        SignalRowState.BoundOtherwise => L.T("bound another way already (aml-opcua-variable or a BPR DataVariable)"),
         _ => L.T("skipped"),
     };
 }
@@ -105,6 +106,7 @@ public sealed class SignalListWindow : Window
 {
     private readonly SignalWorkbook _book;
     private readonly Func<SignalTable, SignalColumns, IReadOnlyList<SignalRow>> _propose;
+    private readonly Func<IReadOnlyList<SignalRow>, IReadOnlyList<SignalRow>> _judge;
     private readonly ListView _table = new();
     private List<SignalListItem> _items = [];
     private SignalColumns _columns = new(-1, 0, 1);
@@ -129,17 +131,20 @@ public sealed class SignalListWindow : Window
     public bool Accepted { get; private set; }
 
     public SignalListWindow(SignalWorkbook book, string file, string server, string scope,
-        Func<SignalTable, SignalColumns, IReadOnlyList<SignalRow>> propose, Func<SignalTable, SignalColumns>? columns = null)
+        Func<SignalTable, SignalColumns, IReadOnlyList<SignalRow>> propose, Func<SignalTable, SignalColumns>? columns = null,
+        Func<IReadOnlyList<SignalRow>, IReadOnlyList<SignalRow>>? judge = null, string? note = null)
     {
         _book = book;
         _propose = propose;
+        _judge = judge ?? (rows => SignalList.Judge(rows));
         Width = 1050;
         Height = 600;
         ResizeMode = ResizeMode.CanResizeWithGrip;
 
         var top = new TextBlock
         {
-            Text = L.T("File") + ": " + file + "    " + L.T("Server") + ": " + server + "    " + L.T("Variables") + ": " + scope,
+            Text = L.T("File") + ": " + file + "    " + L.T("Server") + ": " + server + "    " + L.T("Variables") + ": " + scope
+                + (note == null ? "" : Environment.NewLine + note),
             Foreground = DialogKit.Muted, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap,
         };
         var choose = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -235,7 +240,7 @@ public sealed class SignalListWindow : Window
             if (i.ChosenVariable is { } v) row = row with { Variable = row.Variables[v] };
             return row;
         }).ToList();
-        var judged = SignalList.Judge(rows);
+        var judged = _judge(rows);
         var before = _items;
         Show(judged.Select((r, k) => new SignalListItem(r, Chosen,
             before[k].Row.State == r.State && before[k] != item ? before[k].Bind : null)));

@@ -1424,5 +1424,8 @@ internal static class De
         ["several variables: choose one"] = "mehrere Variablen: eine wählen",
         ["skipped"] = "übersprungen",
         ["{0} of {1} row(s) will be bound; {2} found, {3} bound so already."] = "{0} von {1} Zeile(n) werden gebunden; {2} gefunden, {3} schon so gebunden.",
+        ["The search stopped after {0} variables; select a part of the server to narrow it."] = "Die Suche endete nach {0} Variablen; wähle einen Teil des Servers, um sie einzugrenzen.",
+        ["bound another way already (aml-opcua-variable or a BPR DataVariable)"] = "schon auf andere Art gebunden (aml-opcua-variable oder BPR DataVariable)",
+        ["{0} node(s) of the server could not be browsed; what is below them is missing."] = "{0} Knoten des Servers ließen sich nicht durchsuchen; was darunter liegt, fehlt.",
     };
 }

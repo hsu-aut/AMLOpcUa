@@ -1016,7 +1016,10 @@ server to narrow it.
 
 A signal list from the PLC's or the electrical planning names, row by row,
 which signal of the plant belongs where. **Bind from signal list…** (More ▾)
-reads one as it is: an Excel workbook (xlsx) or a CSV, of any layout. Choose
+reads one as it is: an Excel workbook (xlsx) or a CSV, of any layout, also
+while Excel has it open. A CSV may be in UTF-8, in Windows-1252 as Excel
+saves it, or Excel's "Unicode Text"; an Excel 97-2003 workbook (.xls) is
+to be saved as xlsx first. Choose
 the sheet when there are several, then the column that names the element and
 the one that names the variable. The plugin guesses both from a heading
 ("Element", "Bezeichnung", "Name" ...; "NodeId", "OPC UA", "Variable",
@@ -1034,6 +1037,7 @@ or by its name. Case does not count. Each row says what it found:
 | found | ticked, bound when you choose Bind |
 | bound so already | nothing to do |
 | bound to another variable | not ticked; ticked, it is bound to this one instead |
+| bound another way already | an aml-opcua-variable or a BPR DataVariable; not bound a second time |
 | no such element, no such variable | the name or path is nowhere |
 | several elements, several variables | choose one in the row |
 | a row above binds this element | the list binds it twice |
@@ -1041,8 +1045,10 @@ or by its name. Case does not count. Each row says what it found:
 
 Binding is what Bind model… does: the element gets the NodeId attribute
 with the server's ServerInstanceUri, and a Value. The variables are read
-below the object selected in the address space, or the whole server;
-a NodeId the list names beyond them is asked of the server.
+below the object selected in the address space, or the whole server; a
+path in the list may still begin at the top. A NodeId the list names beyond
+them is asked of the server. A browse path or alias already bound counts by
+the variable the server resolves it to.
 
 **Save bindings as table…** writes every binding to the connected server
 as a CSV file with semicolons: element (its path), attribute, NodeId, path

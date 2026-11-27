@@ -56,15 +56,21 @@ public partial class OpcUaPlugin
         SetBusy(true, start == null ? L.T("Reading the server's variables …") : L.T("Reading the variables below {0} …", start.DisplayName));
         var token = BeginCancellable();
         IReadOnlyList<ServerVariable> variables;
+        IReadOnlyDictionary<System.Xml.Linq.XElement, OpcUaAml.Addressing.UaNodeAddress> resolved;
+        string? note = null;
         try
         {
             var found = await ServerVariables.CollectAsync(client, start?.Address, ct: token);
-            variables = found.Variables;
-            if (found.Truncated) PluginLog.Warn("Bind from signal list: the server has more variables than were read.");
+            // Their paths begin below the object selected; a list names them from the top.
+            var prefix = start == null ? [] : (await client.PathAsync(start.Address, token)).Skip(1).Select(p => p.BrowseName).ToList();
+            variables = SignalList.Rooted(found.Variables, prefix);
+            if (found.Truncated) note = L.T("The search stopped after {0} variables; select a part of the server to narrow it.", found.Variables.Count);
+            else if (found.Unbrowsed > 0) note = L.T("{0} node(s) of the server could not be browsed; what is below them is missing.", found.Unbrowsed);
+            if (note != null) PluginLog.Warn($"Bind from signal list: {note}");
+            // Values bound by a browse path or an alias: the server says which variables they take.
+            resolved = await ModelBinder.ResolveIndirectAsync(document, client, token);
             // NodeIds the list names beyond the search: the server says whether it has them.
-            foreach (var sheet in book.Sheets)
-                for (var c = 0; c < sheet.Columns; c++)
-                    variables = await SignalList.CompleteAsync(sheet, new SignalColumns(-1, 0, c), variables, client, token);
+            variables = [.. variables, .. await SignalList.CompleteAsync(book, variables, client, token)];
         }
         catch (Exception) when (token.IsCancellationRequested)
         {
@@ -86,7 +92,8 @@ public partial class OpcUaPlugin
 
         var file = Path.GetFileName(path);
         var window = new SignalListWindow(book, file, client.EndpointUrl, start?.DisplayName ?? L.T("the whole server"),
-            (table, columns) => SignalList.Propose(document, table, columns, variables, client.NamespaceTable), RememberedColumns)
+            (table, columns) => SignalList.Propose(document, table, columns, variables, client.NamespaceTable, resolved), RememberedColumns,
+            rows => SignalList.Judge(rows, resolved), note)
         { Owner = Window.GetWindow(this) };
         await (ShowSignalList ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
         if (!window.Accepted || _released || !ReferenceEquals(_document, document)) return;

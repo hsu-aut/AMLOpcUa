@@ -249,4 +249,141 @@ public class SignalListTests
         Assert.Equal(new SignalColumns(Header: 0, Element: 0, Variable: 2) { Attribute = 1 }, columns);
         Assert.Equal([SignalRowState.Found, SignalRowState.BoundAlready], rows.Select(r => r.State));
     }
+
+    // ---- review 2026-11-27 ----
+
+    [Fact]
+    public void An_element_bound_another_way_is_not_bound_again()
+    {
+        var doc = Plant();
+        var cooling = Find(doc, "Cooling");
+        cooling.Attribute.Append("Temperature").Attribute.Append(LegacyOpcUaVariable.SubAttribute);
+
+        var rows = SignalList.Propose(doc, Table(["Element", "Variable"], ["Cooling", "ns=1;i=1059"]), Columns, Variables, Namespaces);
+
+        Assert.Equal(SignalRowState.BoundOtherwise, rows[0].State);
+        Assert.False(rows[0].Bind);
+        Assert.False(rows[0].Bindable);
+    }
+
+    [Fact]
+    public void A_browse_path_binding_to_the_same_variable_is_bound_already()
+    {
+        var doc = Plant();
+        var cooling = Find(doc, "Cooling");
+        var nodeId = cooling.Attribute.Append(AnnexANodeId.AttributeName);
+        var root = nodeId.Attribute.Append("RootNodeId");
+        root.Attribute.Append("NamespaceUri").Value = Mps500;
+        root.Attribute.Append("NumericId").Value = "1000";
+        var target = nodeId.Attribute.Append("BrowsePath").Attribute.Append("Elements").Attribute.Append("0").Attribute.Append("TargetName");
+        target.Attribute.Append("NamespaceUri").Value = Mps500;
+        target.Attribute.Append("Name").Value = "StationNumber";
+        var resolved = new Dictionary<System.Xml.Linq.XElement, UaNodeAddress> { [cooling.Node] = Node(1059) };
+
+        var rows = SignalList.Propose(doc, Table(["Element", "Variable"], ["Cooling", "ns=1;i=1059"], ["Cooling", "ns=1;i=1074"]), Columns, Variables, Namespaces, resolved);
+
+        Assert.Equal([SignalRowState.BoundAlready, SignalRowState.Twice], rows.Select(r => r.State));
+    }
+
+    [Fact]
+    public void Full_paths_match_variables_read_below_a_selected_object()
+    {
+        IReadOnlyList<ServerVariable> below = [new(Node(1074), ["Swivel", "Speed"], "Double")];
+
+        var rooted = SignalList.Rooted(below, ["MPS500", "ST10"]);
+        var rows = SignalList.Propose(Plant(), Table(["Element", "Variable"], ["Swivel/Speed", "Objects/MPS500/ST10/Swivel/Speed"]), Columns, rooted, Namespaces);
+
+        Assert.Equal(SignalRowState.Found, rows[0].State);
+        Assert.Equal(["MPS500", "ST10", "Swivel", "Speed"], rooted[0].Path);
+    }
+
+    [Fact]
+    public void A_list_open_in_excel_is_read()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("opcuaaml-signallist-").FullName, "list.csv");
+        File.WriteAllText(path, "Element;NodeId\r\nCooling;i=5\r\n");
+        using var excel = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+
+        var table = Assert.Single(SignalWorkbook.Read(path).Sheets);
+
+        Assert.Equal(["Cooling", "i=5"], table.Rows[1]);
+    }
+
+    [Fact]
+    public void A_comma_list_whose_nodeids_hold_semicolons_is_split_at_the_commas()
+    {
+        var table = Assert.Single(SignalWorkbook.ReadCsv(Encoding.UTF8.GetBytes("Motor1,ns=3;s=Speed\nMotor2,ns=3;s=Torque\n"), "l.csv").Sheets);
+
+        Assert.Equal(["Motor1", "ns=3;s=Speed"], table.Rows[0]);
+    }
+
+    [Fact]
+    public void A_title_line_does_not_decide_the_separator()
+    {
+        var table = Assert.Single(SignalWorkbook.ReadCsv(Encoding.UTF8.GetBytes("Signalliste Anlage 3\nElement,NodeId\nMotor1,i=5\n"), "l.csv").Sheets);
+
+        Assert.Equal(["Motor1", "i=5"], table.Rows[2]);
+    }
+
+    [Fact]
+    public void An_unquoted_nodeid_in_a_semicolon_list_stays_one_cell()
+    {
+        var table = Assert.Single(SignalWorkbook.ReadCsv(Encoding.UTF8.GetBytes("Element;NodeId;Comment\nMotor1;ns=3;s=\"DB\".\"Speed\";fast\n"), "l.csv").Sheets);
+
+        Assert.Equal(["Motor1", "ns=3;s=\"DB\".\"Speed\"", "fast"], table.Rows[1]);
+    }
+
+    [Fact]
+    public void Unicode_text_from_excel_is_read()
+    {
+        var bytes = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("Element\tNodeId\r\nKühlung\ti=5\r\n")).ToArray();
+
+        var table = Assert.Single(SignalWorkbook.ReadCsv(bytes, "list.txt").Sheets);
+
+        Assert.Equal(["Kühlung", "i=5"], table.Rows[1]);
+    }
+
+    [Fact]
+    public void An_old_or_protected_workbook_says_so()
+    {
+        byte[] ole = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0, 0, 0];
+
+        var ex = Assert.Throws<InvalidDataException>(() => SignalWorkbook.ReadCsv(ole, "list.xls"));
+
+        Assert.Contains("xlsx", ex.Message);
+    }
+
+    [Fact]
+    public void A_broken_workbook_is_no_crash_but_says_so()
+    {
+        var bytes = Xlsx(("ST10", """<row r="abc"><c r="A1"><v>1</v></c></row>"""));
+
+        Assert.Throws<InvalidDataException>(() => SignalWorkbook.ReadXlsx(bytes));
+    }
+
+    [Fact]
+    public void A_name_that_starts_like_a_formula_comes_back_from_the_table()
+    {
+        var table = Assert.Single(SignalWorkbook.ReadCsv(Encoding.UTF8.GetBytes("Element;NodeId\n'=Anlage1/Motor;i=5\n"), "l.csv").Sheets);
+
+        Assert.Equal("=Anlage1/Motor", table.Rows[1][0]);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task NodeIds_beyond_the_search_are_asked_of_the_server_at_once()
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-signallist-").FullName;
+        await using var host = await NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
+            new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server") });
+        await using var client = await UaClient.ConnectAsync(new UaConnectOptions
+        {
+            EndpointUrl = host.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true, PkiRoot = Path.Combine(pki, "client"),
+        });
+        var book = new SignalWorkbook([Table(["Element", "Variable", "Other"], ["A", $"nsu={Mps500};i=1074", "i=85"], ["B", $"nsu={Mps500};i=999999", ""])]);
+
+        var more = await SignalList.CompleteAsync(book, [], client);
+
+        Assert.Equal([Node(1074)], more.Select(v => v.Address));
+    }
 }

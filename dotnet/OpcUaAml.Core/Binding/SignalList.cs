@@ -43,6 +43,8 @@ public enum SignalRowState
     VariableAmbiguous,
     /// <summary>A row before binds the same element.</summary>
     Twice,
+    /// <summary>The element is bound another way (an aml-opcua-variable, a BPR DataVariable, a NodeId the plugin cannot read).</summary>
+    BoundOtherwise,
     /// <summary>Not a signal: an element or variable cell is empty, or the row binds another attribute than Value.</summary>
     Skipped,
 }
@@ -107,7 +109,8 @@ public static class SignalList
     /// server's <paramref name="namespaceTable"/>. Rows without any text are left out.
     /// </summary>
     public static IReadOnlyList<SignalRow> Propose(CAEXDocument doc, SignalTable table, SignalColumns columns,
-        IReadOnlyList<ServerVariable> variables, IReadOnlyList<string> namespaceTable)
+        IReadOnlyList<ServerVariable> variables, IReadOnlyList<string> namespaceTable,
+        IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null)
     {
         var elements = doc.CAEXFile.InstanceHierarchy
             .SelectMany(ih => ih.Descendants<InternalElementType>().Select(e => (Element: e, Path: PathOf(e))))
@@ -127,14 +130,15 @@ public static class SignalList
             }
             rows.Add(new SignalRow(r + 1, e, v, FindElements(elements, e), FindVariables(variables, v, namespaceTable)) { State = SignalRowState.Found });
         }
-        return Judge(rows);
+        return Judge(rows, resolved);
     }
 
     /// <summary>
     /// What each row gives with the element and variable it takes, against the document's
     /// bindings and the rows before; ticked are the rows found. Called again after a choice.
     /// </summary>
-    public static IReadOnlyList<SignalRow> Judge(IReadOnlyList<SignalRow> rows)
+    public static IReadOnlyList<SignalRow> Judge(IReadOnlyList<SignalRow> rows,
+        IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null)
     {
         var taken = new HashSet<System.Xml.Linq.XElement>();
         var judged = new List<SignalRow>(rows.Count);
@@ -150,9 +154,10 @@ public static class SignalList
             else if (row.Variable == null) state = row.Variables.Count == 0 ? SignalRowState.VariableMissing : SignalRowState.VariableAmbiguous;
             else
             {
-                var bound = BoundTo(row.Element);
+                var bound = BoundTo(row.Element, resolved);
                 state = bound.Same(row.Variable.Address) ? SignalRowState.BoundAlready
                     : taken.Contains(row.Element.Node) ? SignalRowState.Twice
+                    : bound.Otherwise ? SignalRowState.BoundOtherwise
                     : bound.Any ? SignalRowState.BoundElsewhere
                     : SignalRowState.Found;
                 taken.Add(row.Element.Node);
@@ -177,45 +182,63 @@ public static class SignalList
     }
 
     /// <summary>
-    /// The NodeIds the list names that are not among <paramref name="variables"/> (deeper than
-    /// the search went, say), asked of the server; those it has as variables are added.
+    /// The variables the list names by NodeId that are not among <paramref name="variables"/>
+    /// (deeper than the search went, say): every such NodeId of every sheet asked of the
+    /// server in batches; those it has as variables (their value can be read, or is refused
+    /// to this client) are given, with no path. A lost connection is thrown, not one timeout a row.
     /// </summary>
-    public static async Task<IReadOnlyList<ServerVariable>> CompleteAsync(SignalTable table, SignalColumns columns,
+    public static async Task<IReadOnlyList<ServerVariable>> CompleteAsync(SignalWorkbook book,
         IReadOnlyList<ServerVariable> variables, UaClient client, CancellationToken ct = default)
     {
         var known = variables.Select(v => v.Address with { ServerUri = null }).ToHashSet();
+        var asked = new List<UaNodeAddress>();
+        foreach (var cell in book.Sheets.SelectMany(s => s.Rows).SelectMany(r => r))
+            if (Parse(cell.Trim(), client.NamespaceTable) is { } address && known.Add(address)) asked.Add(address);
         var more = new List<ServerVariable>();
-        for (var r = columns.Header + 1; r < table.Rows.Count; r++)
+        for (var i = 0; i < asked.Count; i += 500)
         {
-            var text = SignalTable.Cell(table.Rows[r], columns.Variable).Trim();
-            if (Parse(text, client.NamespaceTable) is not { } address || !known.Add(address)) continue;
-            try
-            {
-                var node = await client.DescribeAsync(address, ct);
-                if (node.NodeClass != "Variable") continue;
-                var path = await client.PathAsync(address, ct);
-                more.Add(new ServerVariable(address, path.Skip(1).Select(p => p.BrowseName).ToList(), null));
-            }
-            // Not on the server: the row says the variable is missing.
-            catch (Exception) when (!ct.IsCancellationRequested) { }
+            var chunk = asked.Skip(i).Take(500).ToList();
+            var reads = await client.ReadManyAsync(chunk, ct);
+            for (var k = 0; k < chunk.Count; k++)
+                if (reads[k].Good || (reads[k].Status.StartsWith("Bad", StringComparison.Ordinal) && !NoVariable.Contains(reads[k].Status)))
+                    more.Add(new ServerVariable(chunk[k], [], reads[k].DataType));
         }
-        return more.Count == 0 ? variables : [.. variables, .. more];
+        return more;
     }
 
-    private readonly record struct Bound(UaNodeAddress? Address, bool Any)
+    /// <summary>What a server answers for reading the value of a node that is no variable, or none at all.</summary>
+    private static readonly HashSet<string> NoVariable = ["BadNodeIdUnknown", "BadNodeIdInvalid", "BadAttributeIdInvalid"];
+
+    /// <summary>
+    /// Variables read below a node, with the path of that node (from below the Objects folder)
+    /// put before theirs, so a full path in the list finds them as well.
+    /// </summary>
+    public static IReadOnlyList<ServerVariable> Rooted(IReadOnlyList<ServerVariable> variables, IReadOnlyList<string> prefix) =>
+        prefix.Count == 0 ? variables : variables.Select(v => v with { Path = [.. prefix, .. v.Path] }).ToList();
+
+    /// <summary>How an element is bound: its address where known, whether at all, and whether by another kind of binding.</summary>
+    private readonly record struct Bound(UaNodeAddress? Address, bool Any, bool Otherwise = false)
     {
         public bool Same(UaNodeAddress address) => Address is { } a && a with { ServerUri = null } == address with { ServerUri = null };
     }
 
-    private static Bound BoundTo(InternalElementType element)
+    /// <summary>
+    /// The element's binding: an Annex A NodeId (a browse path or alias as the server resolved it,
+    /// in <paramref name="resolved"/>); an unreadable or unresolved one is bound elsewhere, binding
+    /// again puts it right. An aml-opcua-variable or a BPR DataVariable is another kind of binding,
+    /// which binding from a list would double.
+    /// </summary>
+    private static Bound BoundTo(InternalElementType element, IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved)
     {
+        static IEnumerable<AttributeType> All(IEnumerable<AttributeType> attributes) => attributes.SelectMany(a => new[] { a }.Concat(All(a.Attribute)));
+        var otherwise = All(element.Attribute).Any(LegacyOpcUaVariable.IsBound) || element.Attribute.Any(BprDataVariable.IsDataVariable);
         try
         {
-            if (AnnexANodeId.IndirectOf(element) != null) return new Bound(null, true);
-            return AnnexANodeId.Of(element) is { } a ? new Bound(a, true) : new Bound(null, false);
+            if (AnnexANodeId.IndirectOf(element) != null)
+                return resolved != null && resolved.TryGetValue(element.Node, out var to) ? new Bound(to, true, otherwise) : new Bound(null, true, otherwise);
+            return AnnexANodeId.Of(element) is { } a ? new Bound(a, true, otherwise) : new Bound(null, otherwise, otherwise);
         }
-        // A NodeId the plugin cannot read is a binding still.
-        catch (AddressingException) { return new Bound(null, true); }
+        catch (AddressingException) { return new Bound(null, true, otherwise); }
     }
 
     private static List<string> PathOf(InternalElementType element)

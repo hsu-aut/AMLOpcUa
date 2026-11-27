@@ -202,4 +202,28 @@ public class SignalListPluginTests
         Assert.False(shown);
         Assert.StartsWith("The signal list cannot be read: ", status);
     }
+
+    // Review 2026-11-27: with an object selected the variables' paths began below it, and a full path in the list found nothing.
+    [Fact]
+    public void A_full_path_is_found_with_an_object_selected()
+    {
+        SignalRowState state = default;
+        Run(async (plugin, _, dir) =>
+        {
+            await plugin.LoadRootAsync();
+            var top = plugin.AddressTree.Items.OfType<System.Windows.Controls.TreeViewItem>().First(i => i.Tag is UaBrowseItem { DisplayName: "MPS500" });
+            var station = await Child(top, "ST30_Processing");
+            station.IsSelected = true;
+            plugin.ChooseSignalList = () => List(dir, "Element;Variable\r\nSpindle/Speed;MPS500/ST30_Processing/MD_Drilling_unit/DV_Drill_spindle/Speed\r\n");
+            plugin.ShowSignalList = w =>
+            {
+                state = w.Items[0].Row.State;
+                return Task.CompletedTask;
+            };
+
+            await plugin.BindSignalListAsync();
+        });
+
+        Assert.Equal(SignalRowState.Found, state);
+    }
 }
