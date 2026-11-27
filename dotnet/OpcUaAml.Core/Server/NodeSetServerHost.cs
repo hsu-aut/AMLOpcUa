@@ -28,6 +28,13 @@ public sealed class NodeSetServerOptions
     /// </summary>
     public int Port { get; init; } = 4840;
 
+    /// <summary>
+    /// The server's name in its ApplicationUri ("urn:AMLOpcUa:" and this) and its
+    /// ApplicationName: two NodeSet servers on one computer with names of their own are two
+    /// servers to a client, as two PLCs of a line are.
+    /// </summary>
+    public string Instance { get; init; } = "NodeSetServer";
+
     /// <summary>Where the server keeps its certificate.</summary>
     public string PkiRoot { get; init; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AMLOpcUa", "pki-nodeset-server");
@@ -113,8 +120,9 @@ public sealed class NodeSetServerHost : IAsyncDisposable
         var files = Resolve(nodeSets, options.Folders);
         if (files.Count == 0) throw new ArgumentException("No NodeSet to serve.", nameof(nodeSets));
 
+        var name = options.Instance == "NodeSetServer" ? "AMLOpcUa NodeSet server" : "AMLOpcUa " + options.Instance;
         var (app, url, replaced) = await ServerStartup.PrepareAsync(
-            "AMLOpcUa NodeSet server", "NodeSetServer", "CN=AMLOpcUa NodeSet server, O=AMLOpcUa",
+            name, options.Instance, $"CN={name}, O=AMLOpcUa",
             options.Port, options.Network, options.PkiRoot, ct).ConfigureAwait(false);
 
         var server = new PlantServer(files, options.PublishNodeSets, options.Simulate, options.Alarms, options.WatchedPace, options.HistoryEvery, options.HistoryKeep);
