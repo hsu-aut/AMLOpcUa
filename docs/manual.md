@@ -790,9 +790,18 @@ holds a node for each server, with that server's Objects folder and Views
 below it. A node shows and acts on its own server: its details and value,
 **Write value…**, **Call method…**, **History…**, binding and taking it.
 
-In this version the values kept live, watched, checked and watched for
-limits, and the events, come from the first server connected. **Watch** is
-offered for its nodes only.
+The values run on every server connected, each binding on the server it
+names: **Keep document values live**, **Read values into document**,
+**Watch** (a node of any server), **Check bindings**, the limits watched and
+the events. From the second server on, the lists Watched, Bindings, Limits
+and Events show a column Server. A server connected or disconnected while
+values are live is taken in or let go; the check and the limits read their
+bindings anew.
+
+A binding that names no server (no ServerInstanceUri, from an older document
+or typed by hand) belongs to the server while it is the only one. With
+several servers it belongs to none, so no value is read twice or written into
+the wrong plant.
 
 ### Browse the address space
 

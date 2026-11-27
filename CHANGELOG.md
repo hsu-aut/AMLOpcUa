@@ -15,8 +15,10 @@ minor versions.
   each (green, red when it does not answer; a click selects it, its cross
   disconnects it alone), and the address space a node for each, with its
   Objects folder below. A node shows and acts on its own server. Values kept
-  live, watched, checked, watched for limits and events still come from the
-  first server. A server connected already is refused.
+  live, read into the document, watched, checked, watched for limits, and
+  events come from every server, each binding from the server it names; the
+  lists show a column Server. A binding naming no server belongs to none
+  while several are connected. A server connected already is refused.
 
 - **The plant's value after binding**: binding a variable (with **Bind to
   element…** or by dragging) reads it once, and the status line says what the
