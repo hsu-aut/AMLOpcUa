@@ -1147,6 +1147,35 @@ a minute, and every value a client writes.
 History… belongs to the feature Watch (see [Choose the
 features](#choose-the-features)).
 
+### Check the bindings
+
+Whether each element hangs on the right signal is seen best at the plant:
+trigger a signal and look which element reacts. **Check bindings** (More ▾)
+watches every value bound to the connected server, below the element
+selected in the editor or all of them, in the list **Bindings** below the
+address space. The columns are the tick, the element, the variable (its
+browse path), the value now, the time of its last change and how often it
+changed since the check began. The first value of each is where it stands,
+no change.
+
+A row whose value changes lights up for a moment and moves to the top. A
+value that changes all the time (a counter, a cycle time, a noisy measured
+value) shows by its count; once it changed more than three times it stays
+where it is, so it does not push away the signal just triggered. A value
+that turns bad shows the server's status in red.
+
+The tick is yours: the plugin never sets it. **Only unchecked** hides the
+rows ticked already, the line above the list counts them. Clicking a row
+selects its element in the editor, where a wrong binding is put right as
+usual; the list follows a binding changed meanwhile, and that row loses its
+tick. **Start again** counts every change from zero and keeps the ticks.
+**Save…** writes the list as CSV with the server and the time, a simple
+record, not a commissioning protocol. **End** closes the list;
+disconnecting or opening another document ends it too.
+
+Nothing is written into the document. The check belongs to the feature
+Watch.
+
 ### Write a value, call a method
 
 Both act on the running server at once: a PLC may move the plant. Use them

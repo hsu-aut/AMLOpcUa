@@ -32,6 +32,15 @@ minor versions.
   saved as CSV. The practice plant keeps a history of its values (a
   changed one every 5 s at most, one that stays once a minute, two hours)
   and of every value written.
+- **Check bindings** (Server tab, More ▾): every bound value, below the
+  element selected in the editor or all, in a list Bindings beside Watched
+  and Events. Trigger a signal at the plant: the row whose value changes
+  lights up and moves to the top (one that changed more than three times
+  stays where it is), so you see which element reacts. You tick a row, the
+  plugin never does; a row selects its element in the editor. **Start
+  again** counts from zero and keeps the ticks, a binding changed meanwhile
+  is followed and loses its tick, **Save…** writes CSV with the server and
+  the time. Nothing is written into the document.
 - **Features** in the status bar: show or hide groups of commands by task
   (reading and watching, binding, writing to the plant, modelling, checking,
   showing, services). **Simple** shows reading and watching, **All**
