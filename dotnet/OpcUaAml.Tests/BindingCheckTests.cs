@@ -1,0 +1,139 @@
+using System.Globalization;
+using Aml.Engine.CAEX;
+using OpcUaAml.Addressing;
+using OpcUaAml.Server;
+
+namespace OpcUaAml.Tests;
+
+/// <summary>
+/// Check bindings (2026-11-27): every bound value beside its variable, a change
+/// counted only after the first value, and the list as CSV. Whether a binding
+/// is right is the person's call; the check only shows what reacts.
+/// </summary>
+public class BindingCheckTests
+{
+    private const string Mps500 = "http://hsu-hh.de/UA/MPS500/";
+    private static UaNodeAddress Node(int id) => new(Mps500, UaIdType.Numeric, id.ToString(CultureInfo.InvariantCulture));
+    private static readonly UaNodeAddress SwivelSpeed = Node(1074), StationNumber = Node(1059);
+
+    private static UaReadResult Read(UaNodeAddress address, object? value, bool good = true) =>
+        new(address, value, value?.GetType().Name, good, good ? "Good" : "BadCommunicationError");
+
+    private static (CAEXDocument Doc, InternalElementType Plant) Document()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var plant = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Station");
+        return (doc, plant);
+    }
+
+    private static InternalElementType Bound(InternalElementType parent, string name, UaNodeAddress address)
+    {
+        var element = parent.InternalElement.Append(name);
+        AnnexANodeId.Write(element, address);
+        element.Attribute.Append("Value");
+        return element;
+    }
+
+    private static BindingCheckRow Row(UaNodeAddress address) => new(null, "Station/Swivel", address, "ST/Swivel/Speed");
+
+    [Fact]
+    public void The_first_value_is_no_change()
+    {
+        var row = Row(SwivelSpeed);
+
+        Assert.False(row.Take(Read(SwivelSpeed, 1000.0), DateTime.Now));
+
+        Assert.Equal("1000", row.Value);
+        Assert.Equal(0, row.Changes);
+        Assert.Null(row.Last);
+    }
+
+    [Fact]
+    public void Another_value_is_a_change_and_the_same_one_is_none()
+    {
+        var row = Row(SwivelSpeed);
+        var at = new DateTime(2026, 11, 27, 14, 3, 12);
+        row.Take(Read(SwivelSpeed, 1000.0), at.AddSeconds(-5));
+
+        Assert.True(row.Take(Read(SwivelSpeed, 1500.0), at));
+        Assert.False(row.Take(Read(SwivelSpeed, 1500.0), at.AddSeconds(1)));
+
+        Assert.Equal(1, row.Changes);
+        Assert.Equal(at, row.Last);
+        Assert.Equal("1500", row.Value);
+    }
+
+    [Fact]
+    public void A_value_turning_bad_is_a_change()
+    {
+        var row = Row(SwivelSpeed);
+        row.Take(Read(SwivelSpeed, 1000.0), DateTime.Now);
+
+        Assert.True(row.Take(Read(SwivelSpeed, null, good: false), DateTime.Now));
+
+        Assert.False(row.Good);
+        Assert.Equal("BadCommunicationError", row.Status);
+    }
+
+    [Fact]
+    public void Starting_again_counts_from_zero_and_keeps_the_tick_and_the_value()
+    {
+        var row = Row(SwivelSpeed);
+        row.Take(Read(SwivelSpeed, 1000.0), DateTime.Now);
+        row.Take(Read(SwivelSpeed, 1500.0), DateTime.Now);
+        row.Checked = true;
+
+        row.Restart();
+
+        Assert.Equal(0, row.Changes);
+        Assert.Null(row.Last);
+        Assert.True(row.Checked);
+        Assert.Equal("1500", row.Value);
+        Assert.False(row.Take(Read(SwivelSpeed, 1500.0), DateTime.Now));
+        Assert.True(row.Take(Read(SwivelSpeed, 1200.0), DateTime.Now));
+    }
+
+    [Fact]
+    public void The_list_as_csv_names_the_server_and_what_was_ticked()
+    {
+        var a = new BindingCheckRow(null, "Station/Swivel", SwivelSpeed, "ST10/Swivel/Speed") { Checked = true };
+        a.Take(Read(SwivelSpeed, 1000.0), DateTime.Now);
+        a.Take(Read(SwivelSpeed, 1500.5), new DateTime(2026, 11, 27, 14, 3, 12));
+        var b = new BindingCheckRow(null, "Station/Number", StationNumber, "ST10/StationNumber");
+
+        var csv = BindingCheck.ToCsv([a, b], "opc.tcp://plant:4840", new DateTime(2026, 11, 27, 14, 5, 0), CultureInfo.GetCultureInfo("de-DE"));
+        var lines = csv.Split(Environment.NewLine);
+
+        Assert.Equal("Server;opc.tcp://plant:4840", lines[0]);
+        Assert.Equal("Checked at;2026-11-27 14:05:00", lines[1]);
+        Assert.Equal("Checked;Element;Variable;NodeId;Value;Last change;Changes", lines[3]);
+        Assert.Equal($"yes;Station/Swivel;ST10/Swivel/Speed;\"{SwivelSpeed}\";1500,5;2026-11-27 14:03:12;1", lines[4]);
+        Assert.Equal($"no;Station/Number;ST10/StationNumber;\"{StationNumber}\";;;0", lines[5]);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task Each_bound_value_comes_with_its_element_and_variable_below_the_chosen_element()
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-bindingcheck-").FullName;
+        await using var host = await NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
+            new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server") });
+        await using var client = await UaClient.ConnectAsync(new UaConnectOptions
+        {
+            EndpointUrl = host.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true, PkiRoot = Path.Combine(pki, "client"),
+        });
+        var (doc, station) = Document();
+        var swivel = Bound(station, "Swivel", SwivelSpeed);
+        var other = doc.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement.Append("Other");
+        Bound(other, "Number", StationNumber);
+
+        var all = await BindingCheck.RowsAsync(doc, client, null);
+        var below = await BindingCheck.RowsAsync(doc, client, station);
+
+        Assert.Equal(["Plant/Station/Swivel", "Plant/Other/Number"], all.Select(r => r.Element));
+        var row = Assert.Single(below);
+        Assert.Same(swivel.Node, row.Owner!.Node);
+        Assert.Equal(SwivelSpeed, row.Address);
+        Assert.EndsWith("/Speed", row.Variable);
+    }
+}

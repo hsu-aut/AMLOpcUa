@@ -47,6 +47,10 @@ public static class ValueSnapshot
         return new SnapshotResult(read, failed, skipped, problems);
     }
 
+    /// <summary>The targets held by <paramref name="under"/> or an element below it; all of them without one.</summary>
+    internal static List<Target> Below(List<Target> targets, InternalElementType? under) => under == null ? targets
+        : targets.Where(t => t.Owner.Node == under.Node || t.Owner.Node.Ancestors().Contains(under.Node)).ToList();
+
     /// <summary>A bound value in the document: how to write it, which node, a name for messages, its attribute and the element that holds it.</summary>
     internal sealed record Target(Action<UaReadResult> Write, UaNodeAddress Address, string What, Func<AttributeType?> Attribute, InternalElementType Owner);
 

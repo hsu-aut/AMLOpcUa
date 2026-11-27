@@ -46,8 +46,7 @@ public static class ModelValues
         CancellationToken ct = default)
     {
         var (targets, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, ct);
-        if (under != null)
-            targets = targets.Where(t => t.Owner.Node == under.Node || t.Owner.Node.Ancestors().Contains(under.Node)).ToList();
+        targets = ValueSnapshot.Below(targets, under);
         if (targets.Count == 0) return [];
 
         var reads = await client.ReadManyAsync(targets.Select(t => t.Address).ToList(), ct);
