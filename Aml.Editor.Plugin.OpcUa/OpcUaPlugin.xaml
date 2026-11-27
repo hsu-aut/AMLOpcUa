@@ -706,6 +706,10 @@
                                               ToolTip="{l:T 'Save every value the watch received, with the time it arrived, as a CSV file with semicolons, to open in a spreadsheet.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE74E;" Foreground="{DynamicResource Plain}"/></MenuItem.Icon>
                                     </MenuItem>
+                                    <MenuItem x:Name="CheckBindingsButton" Header="{l:T 'Check bindings'}" Click="CheckBindingsButton_Click"
+                                              ToolTip="{l:T 'Watch every bound value (below the element selected in the editor, or all) in the list Bindings: trigger a signal at the plant and see which element reacts. Nothing is written into the document.'}">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE73A;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>
+                                    </MenuItem>
                                     <Separator/>
                                     <MenuItem x:Name="WriteButton" Header="{l:T 'Write value…'}" Click="WriteButton_Click"
                                               ToolTip="{l:T 'Write a value into the selected variable of the server, after asking; a PLC may act on it at once.'}">
@@ -971,6 +975,92 @@
                                                 </GridViewColumn.CellTemplate>
                                             </GridViewColumn>
                                             <GridViewColumn Header="{l:T 'State'}" Width="180" DisplayMemberBinding="{Binding State}"/>
+                                        </GridView>
+                                    </ListView.View>
+                                </ListView>
+                            </DockPanel>
+                        </TabItem>
+                        <TabItem x:Name="BindingsTab" Header="{l:T 'Bindings'}" HeaderTemplate="{StaticResource SmallTabHeader}" Visibility="Collapsed">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                    <Button x:Name="RestartCheckButton" Click="RestartCheckButton_Click"
+                                            ToolTip="{l:T 'Count every change from zero again and read the bindings anew; the ticks stay.'}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource IconText}" Text="&#xE72C;" Foreground="{DynamicResource Plain}"/>
+                                            <TextBlock Text="{l:T 'Start again'}" Style="{StaticResource Label}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="SaveCheckButton" Click="SaveCheckButton_Click" Margin="4,0,0,0"
+                                            ToolTip="{l:T 'Save the list with its ticks, the server and the time as a CSV file, to open in a spreadsheet.'}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource IconText}" Text="&#xE74E;" Foreground="{DynamicResource Plain}"/>
+                                            <TextBlock Text="{l:T 'Save…'}" Style="{StaticResource Label}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="StopCheckButton" Click="StopCheckButton_Click" Margin="4,0,0,0"
+                                            ToolTip="{l:T 'End the check and close the list.'}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource IconText}" Text="&#xE894;" Foreground="{DynamicResource Plain}"/>
+                                            <TextBlock Text="{l:T 'End'}" Style="{StaticResource Label}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock x:Name="BindingsSummary" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="UncheckedOnlyBox" Content="{l:T 'Only unchecked'}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                              Checked="UncheckedOnlyBox_Changed" Unchecked="UncheckedOnlyBox_Changed"
+                                              ToolTip="{l:T 'Hide the rows ticked already.'}"/>
+                                </WrapPanel>
+                                <ListView x:Name="CheckList" MaxHeight="220" BorderThickness="0" SelectionMode="Single" SelectionChanged="CheckList_SelectionChanged">
+                                    <ListView.Resources>
+                                        <!-- Lit for a moment after a change; the cells, so the editor's look of the rows stays. -->
+                                        <Style x:Key="LitCell" TargetType="Border">
+                                            <Setter Property="Margin" Value="-6,-1"/>
+                                            <Setter Property="Padding" Value="6,1"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Lit}" Value="True">
+                                                    <Setter Property="Background" Value="#55FFC107"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ListView.Resources>
+                                    <ListView.View>
+                                        <GridView>
+                                            <GridViewColumn Header="{l:T 'Checked'}" Width="64">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox IsChecked="{Binding Checked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                  AutomationProperties.Name="{Binding Element}"/>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:T 'Element'}" Width="220">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Border Style="{StaticResource LitCell}"><TextBlock Text="{Binding Element}" ToolTip="{Binding Element}"/></Border>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:T 'Variable'}" Width="220">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Border Style="{StaticResource LitCell}"><TextBlock Text="{Binding Variable}" ToolTip="{Binding Address}"/></Border>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:T 'Value'}" Width="120">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Border Style="{StaticResource LitCell}"><TextBlock x:Name="Value" Text="{Binding Value}" FontFamily="Consolas" ToolTip="{Binding Status}"/></Border>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding Good}" Value="False">
+                                                                <Setter TargetName="Value" Property="Text" Value="{Binding Status}"/>
+                                                                <Setter TargetName="Value" Property="Foreground" Value="#C03030"/>
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:T 'Last'}" Width="70" DisplayMemberBinding="{Binding Last, StringFormat=HH:mm:ss, TargetNullValue='–'}"/>
+                                            <GridViewColumn Header="{l:T 'Changes'}" Width="64" DisplayMemberBinding="{Binding Changes}"/>
                                         </GridView>
                                     </ListView.View>
                                 </ListView>

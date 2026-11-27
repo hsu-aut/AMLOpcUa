@@ -38,7 +38,7 @@ public static class PluginFeatures
     public static readonly IReadOnlyDictionary<PluginFeature, string[]> Controls = new Dictionary<PluginFeature, string[]>
     {
         [PluginFeature.LiveValues] = ["LiveButton", "SnapshotButton"],
-        [PluginFeature.Watch] = ["WatchButton", "UnwatchButton", "SaveWatchButton", "WatchTab"],
+        [PluginFeature.Watch] = ["WatchButton", "UnwatchButton", "SaveWatchButton", "CheckBindingsButton", "WatchTab"],
         [PluginFeature.Events] = ["ReceiveEventsItem", "ReceiveEventsToggle", "EventsTab"],
         [PluginFeature.BindModel] = ["BindModelButton"],
         [PluginFeature.WriteModel] = ["WriteModelButton"],

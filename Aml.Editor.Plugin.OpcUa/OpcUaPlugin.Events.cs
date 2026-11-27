@@ -474,8 +474,17 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     private void UpdateLiveTabs()
     {
         // What is hidden does not open the lists.
-        var any = (Shown(PluginFeature.Watch) && _watchRows.Count > 0) || (Shown(PluginFeature.Events) && (ReceivingEvents || _events.Count > 0));
+        var watch = Shown(PluginFeature.Watch);
+        // Hidden while checking, the check ends: no one would see or end it.
+        if (!watch && _checkClient != null) _ = StopBindingCheckAsync();
+        var checking = watch && _checkRows.Count > 0;
+        var any = (watch && _watchRows.Count > 0) || checking || (Shown(PluginFeature.Events) && (ReceivingEvents || _events.Count > 0));
         LiveTabs.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         WatchTab.Header = _watchRows.Count == 0 ? L.T("Watched") : L.T("Watched ({0})", _watchRows.Count);
+        // Watched shows with watching; it stays empty without a watched value, the check's list goes with the check.
+        BindingsTab.Visibility = checking ? Visibility.Visible : Visibility.Collapsed;
+        BindingsTab.Header = L.T("Bindings ({0})", _checkRows.Count);
+        if (LiveTabs.SelectedItem is TabItem { Visibility: not Visibility.Visible })
+            LiveTabs.SelectedItem = LiveTabs.Items.OfType<TabItem>().FirstOrDefault(t => t.Visibility == Visibility.Visible);
     }
 }

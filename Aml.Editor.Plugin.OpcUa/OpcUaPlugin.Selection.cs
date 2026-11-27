@@ -301,6 +301,7 @@ public partial class OpcUaPlugin
         foreach (var show in _showChecks) show();
         // The details of the node selected name what is bound to it.
         if (SelectedNode != null) ShowNodeDetails();
+        _ = FollowCheckBindingsAsync();
     }
 
     /// <summary>UA type NodeId to class path of the document's types, kept until the document changes.</summary>

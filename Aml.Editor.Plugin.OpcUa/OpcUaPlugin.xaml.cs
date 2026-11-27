@@ -253,6 +253,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         _edition = null;
         RefreshInDocument();
         _ = StopLiveAsync();
+        _ = StopBindingCheckAsync();
         // A closed document is not served on.
         _ = StopServingAsync(L.T("the document was closed"));
         UpdateState();
@@ -289,6 +290,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         ModelerTab.Header = L.T("Modeler");
         AddressTree.Items.Clear();
         _watchRows.Clear();
+        _ = StopBindingCheckAsync();
         UpdateLiveTabs();
         _document = null;
         Watch(null);
@@ -362,6 +364,11 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         catch { /* shutting down */ }
         try { _watch?.DisposeAsync().AsTask().Wait(2000); }
         catch { /* shutting down */ }
+        _checkFollow?.Stop();
+        _checkTimer?.Stop();
+        try { _checkWatch?.DisposeAsync().AsTask().Wait(2000); }
+        catch { /* shutting down */ }
+        _checkWatch = null;
         _eventFlush?.Stop();
         try { _eventSubscription?.DisposeAsync().AsTask().Wait(2000); }
         catch { /* shutting down */ }
@@ -402,6 +409,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             _foreign = document;
             _edition = edition;
             _ = StopLiveAsync();
+            _ = StopBindingCheckAsync();
             _ = StopServingAsync(L.T("a document of another AutomationML edition was opened"));
             UpdateState();
             UpdateServerState();
@@ -412,6 +420,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         if (!ReferenceEquals(_document, document))
         {
             _ = StopLiveAsync();
+            _ = StopBindingCheckAsync();
             _ = StopServingAsync(L.T("another document was opened"));
             Watch(document);
             // The path of the document before is not this one's: the editor sends a file's

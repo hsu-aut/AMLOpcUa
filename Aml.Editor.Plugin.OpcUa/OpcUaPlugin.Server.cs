@@ -125,6 +125,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         SecurityToggle.IsChecked = _settings.UseSecurity;
         MirrorMaxNodesBox.Text = _settings.MirrorMaxNodes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         InitSelection();
+        InitBindingCheck();
         UpdateServerState();
     }
 
@@ -652,6 +653,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             await StopEventsAsync();
             if (_watch != null) { await _watch.DisposeAsync(); _watch = null; }
             _watchRows.Clear();
+            await StopBindingCheckAsync();
             UpdateLiveTabs();
             if (client != null) await client.DisposeAsync();
         }
@@ -1553,6 +1555,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         BindModelButton.IsEnabled = connected && _document != null && !_busy;
         SnapshotButton.IsEnabled = connected && _document != null && !_busy;
         WriteModelButton.IsEnabled = connected && _document != null && !_busy;
+        CheckBindingsButton.IsEnabled = connected && _document != null && !_busy;
         LiveButton.IsEnabled = !_liveStarting && (_live != null || (connected && _document != null && !_busy));
         LiveText.Text = _live != null ? L.T("Stop keeping values live") : L.T("Keep document values live");
         LiveGlyph.Text = _live != null ? "\uE71A" : "\uE9D9";
