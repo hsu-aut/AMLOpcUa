@@ -1,0 +1,271 @@
+// Watch limits: the limits a document sets for values bound to this client's
+// server, checked against what the server reports. A limit is a CAEX
+// constraint of the bound attribute (OrdinalScaledType: a minimum, a maximum or
+// one value; NominalScaledType: the values allowed) or an alarm element the
+// servers would raise (OPC 10000-9, as AlarmElements reads it) whose InputNode
+// is a bound element. An UnknownType constraint is free text and not checked.
+// Nothing is written into the document or the plant.
+
+using System.ComponentModel;
+using System.Globalization;
+using System.Text;
+using Aml.Engine.CAEX;
+using Aml.Engine.CAEX.Extensions;
+using OpcUaAml.Addressing;
+using OpcUaAml.Alarms;
+
+namespace OpcUaAml.Server;
+
+/// <summary>What a limit asks of a value: a range, one of the values allowed, or an alarm's rule.</summary>
+public enum LimitKind { Range, Allowed, AlarmHigh, AlarmLow, AlarmState }
+
+/// <summary>Whether a value went out of its limit, came back, or neither.</summary>
+public enum LimitChange { None, Out, Back }
+
+/// <summary>
+/// A limit of a bound value: the element that holds the binding, its path, the variable, and
+/// the rule. For a range <see cref="Min"/> and <see cref="Max"/> are included (both the same for
+/// one required value); for an alarm <see cref="Name"/> is the alarm element's.
+/// </summary>
+public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddress Address, LimitKind Kind)
+{
+    public double? Min { get; init; }
+    public double? Max { get; init; }
+    public IReadOnlyList<string> Allowed { get; init; } = [];
+
+    /// <summary>The limit of a limit alarm.</summary>
+    public double? Bound { get; init; }
+
+    /// <summary>The normal value of a state alarm.</summary>
+    public bool? Normal { get; init; }
+
+    /// <summary>The constraint's name, or the alarm element's.</summary>
+    public string Name { get; init; } = "";
+
+    /// <summary>The alarm's message; empty for a constraint.</summary>
+    public string Message { get; init; } = "";
+
+    /// <summary>
+    /// Whether <paramref name="value"/> (as the server reports it) is outside the limit; null
+    /// where the value cannot tell: no number for a range or a limit alarm, no boolean for a
+    /// state alarm, no value at all.
+    /// </summary>
+    public bool? Outside(object? value)
+    {
+        switch (Kind)
+        {
+            case LimitKind.Range:
+                if (Number(value) is not { } n) return null;
+                return (Min is { } min && n < min) || (Max is { } max && n > max);
+            case LimitKind.Allowed:
+                if (value == null || value is Array || ValueFormatting.ToAml(value) is not { } text) return null;
+                return !Allowed.Any(a => Same(a, text, value));
+            case LimitKind.AlarmHigh:
+                return Number(value) is { } high && Bound is { } over ? high > over : null;
+            case LimitKind.AlarmLow:
+                return Number(value) is { } low && Bound is { } under ? low < under : null;
+            default:
+                return value is bool b && Normal is { } normal ? b != normal : null;
+        }
+    }
+
+    /// <summary>
+    /// The rule as a part of a sentence ("allowed 0 to 3000"): an English format and its
+    /// arguments, for a list in the plugin's language and for a CSV.
+    /// </summary>
+    public (string Format, object[] Args) RuleParts => Kind switch
+    {
+        LimitKind.Range when Min is { } a && Max is { } b && a == b => ("exactly {0}", [Text(a)]),
+        LimitKind.Range when Min is { } a && Max is { } b => ("allowed {0} to {1}", [Text(a), Text(b)]),
+        LimitKind.Range when Min is { } a => ("at least {0}", [Text(a)]),
+        LimitKind.Range => ("at most {0}", [Text(Max ?? 0)]),
+        LimitKind.Allowed => ("allowed {0}", [string.Join(", ", Allowed)]),
+        LimitKind.AlarmHigh => ("alarm {0} above {1}", [Name, Text(Bound ?? 0)]),
+        LimitKind.AlarmLow => ("alarm {0} below {1}", [Name, Text(Bound ?? 0)]),
+        _ => ("alarm {0} when not {1}", [Name, Normal == true ? "true" : "false"]),
+    };
+
+    /// <summary>The rule in English: "allowed 0 to 3000".</summary>
+    public string Rule => string.Format(CultureInfo.InvariantCulture, RuleParts.Format, RuleParts.Args);
+
+    private static string Text(double d) => d.ToString("R", CultureInfo.InvariantCulture);
+
+    /// <summary>A value as a number: a number of any type, or a text that is one; null otherwise.</summary>
+    internal static double? Number(object? value)
+    {
+        double n;
+        switch (value)
+        {
+            case null or bool or Array:
+                return null;
+            case string s:
+                if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out n)) return null;
+                break;
+            case IConvertible c:
+                try { n = c.ToDouble(CultureInfo.InvariantCulture); }
+                catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException) { return null; }
+                break;
+            default:
+                return null;
+        }
+        return double.IsNaN(n) || double.IsInfinity(n) ? null : n;
+    }
+
+    /// <summary>An allowed value and the value's text: the same text regardless of case, the same number, or a boolean as 1 or 0.</summary>
+    private static bool Same(string allowed, string text, object value)
+    {
+        var a = allowed.Trim();
+        if (string.Equals(a, text.Trim(), StringComparison.OrdinalIgnoreCase)) return true;
+        if (value is bool b) return a == (b ? "1" : "0");
+        return Number(a) is { } x && Number(value) is { } y && x == y;
+    }
+}
+
+/// <summary>
+/// A limit under watch: the value now, whether it is out, since when (the last time it went
+/// out), when it came back, and how often it went out since the watch began.
+/// </summary>
+public sealed class LimitRow(Limit limit) : INotifyPropertyChanged
+{
+    public Limit Limit { get; } = limit;
+
+    /// <summary>The last good value, as AML writes it.</summary>
+    public string Value { get; private set; } = "";
+
+    public bool Out { get; private set; }
+
+    /// <summary>When the value last went out; null before it ever did.</summary>
+    public DateTime? Since { get; private set; }
+
+    /// <summary>When the value came back last; null while it is out, or before it was.</summary>
+    public DateTime? Back { get; private set; }
+
+    /// <summary>How often the value went out since the watch began.</summary>
+    public int Times { get; private set; }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// A value the server reported. A bad one, or one that cannot tell the limit (a text for
+    /// a range), changes nothing; a value out already at the first read went out then.
+    /// </summary>
+    public LimitChange Take(UaReadResult read, DateTime at)
+    {
+        if (!read.Good) return LimitChange.None;
+        Value = read.ValueText ?? "";
+        var change = LimitChange.None;
+        switch (Limit.Outside(read.Value))
+        {
+            case true when !Out:
+                Out = true;
+                Since = at;
+                Back = null;
+                Times++;
+                change = LimitChange.Out;
+                break;
+            case false when Out:
+                Out = false;
+                Back = at;
+                change = LimitChange.Back;
+                break;
+        }
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        return change;
+    }
+
+    /// <summary>What a screen reader says of the row.</summary>
+    public override string ToString() => $"{Limit.Element}: {Value}, {Limit.Rule}";
+}
+
+public static class LimitWatch
+{
+    /// <summary>
+    /// The limits of the values bound to this client's server, in document order: the
+    /// constraints of each bound attribute, then the alarms that watch it. A constraint
+    /// whose bounds are no numbers, or that allows no value, is left out, as is an alarm
+    /// the servers could not raise.
+    /// </summary>
+    public static async Task<IReadOnlyList<Limit>> LimitsAsync(CAEXDocument doc, UaClient client, CancellationToken ct = default)
+    {
+        var (targets, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, ct);
+        var alarms = AlarmElements.In(doc).Where(a => AlarmElements.Problem(a) == null).ToList();
+        var limits = new List<Limit>();
+        foreach (var t in targets)
+        {
+            var path = BindingCheck.PathOf(t.Owner, t.What);
+            if (t.Attribute() is { } attribute)
+                foreach (var c in attribute.Constraint)
+                    if (FromConstraint(t, path, c) is { } limit) limits.Add(limit);
+            // An alarm watches an element, so its binding of the Value, not one of another attribute.
+            if (t.What != t.Owner.Name) continue;
+            foreach (var a in alarms.Where(a => a.Input!.Node == t.Owner.Node))
+            {
+                var kind = a.Kind switch { AlarmKind.High => LimitKind.AlarmHigh, AlarmKind.Low => LimitKind.AlarmLow, _ => LimitKind.AlarmState };
+                limits.Add(new Limit(t.Owner, path, t.Address, kind) { Bound = a.Limit, Normal = a.Normal, Name = a.Element.Name, Message = a.Message });
+            }
+        }
+        return limits;
+    }
+
+    private static Limit? FromConstraint(ValueSnapshot.Target t, string path, AttributeValueRequirementType c)
+    {
+        if (c.OrdinalScaledType is { Node: not null } ordinal)
+        {
+            var min = Limit.Number(ordinal.RequiredMinValue);
+            var max = Limit.Number(ordinal.RequiredMaxValue);
+            if (Limit.Number(ordinal.RequiredValue) is { } exactly) min = max = exactly;
+            return min == null && max == null ? null : new Limit(t.Owner, path, t.Address, LimitKind.Range) { Min = min, Max = max, Name = c.Name ?? "" };
+        }
+        if (c.NominalScaledType is { Node: not null } nominal)
+        {
+            var allowed = nominal.RequiredValue.Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
+            return allowed.Count == 0 ? null : new Limit(t.Owner, path, t.Address, LimitKind.Allowed) { Allowed = allowed, Name = c.Name ?? "" };
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The limits the document defines, whatever is bound, as text: it changes when a constraint
+    /// or an alarm does, not when a value does. For following a document without asking the server.
+    /// </summary>
+    public static string Definitions(CAEXDocument doc)
+    {
+        var text = new StringBuilder();
+        foreach (var ie in doc.CAEXFile.InstanceHierarchy.SelectMany(ih => ih.Descendants<InternalElementType>()))
+            foreach (var attribute in All(ie.Attribute))
+                foreach (var c in attribute.Constraint)
+                    text.Append(ie.ID).Append('/').Append(attribute.Name).Append(':')
+                        .Append(c.Node.ToString(System.Xml.Linq.SaveOptions.DisableFormatting)).Append('\n');
+        foreach (var a in AlarmElements.In(doc))
+            text.Append(a.Element.ID).Append('|').Append(a.Kind).Append('|').Append(a.Input?.ID).Append('|')
+                .Append(a.Limit?.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(a.Normal).Append('|')
+                .Append(a.Element.Name).Append('|').Append(a.Message).Append('\n');
+        return text.ToString();
+    }
+
+    private static IEnumerable<AttributeType> All(IEnumerable<AttributeType> attributes) =>
+        attributes.SelectMany(a => All(a.Attribute).Prepend(a));
+
+    /// <summary>The limits that were out as CSV for <paramref name="culture"/>'s spreadsheet: the server and the time, then a line per row.</summary>
+    public static string ToCsv(IEnumerable<LimitRow> rows, string server, DateTime at, CultureInfo? culture = null)
+    {
+        culture ??= CultureInfo.CurrentCulture;
+        var separator = Csv.Separator(culture);
+        var text = new StringBuilder();
+        Csv.Line(text, separator, ("Server", false), (server, false));
+        Csv.Line(text, separator, ("Saved at", false), (Time(at), false));
+        text.Append(Environment.NewLine);
+        Csv.Line(text, separator, ("Since", false), ("Element", false), ("Value", false), ("Limit", false), ("State", false),
+            ("Back at", false), ("Times", false));
+        foreach (var r in rows)
+        {
+            var number = double.TryParse(r.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? Csv.Number(d, culture) : null;
+            Csv.Line(text, separator, (r.Since is { } since ? Time(since) : "", false), (r.Limit.Element, false), (number ?? r.Value, number != null),
+                (r.Limit.Rule, false), (r.Out ? "out" : "back", false), (r.Back is { } back ? Time(back) : "", false),
+                (r.Times.ToString(CultureInfo.InvariantCulture), true));
+        }
+        return text.ToString();
+    }
+
+    private static string Time(DateTime t) => t.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+}

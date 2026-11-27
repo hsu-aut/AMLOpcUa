@@ -151,7 +151,7 @@ public static class BindingCheck
     private static string Time(DateTime t) => t.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>The element's path from its instance hierarchy; an attribute's binding adds the attribute ("Motor/Speed").</summary>
-    private static string PathOf(InternalElementType owner, string what)
+    internal static string PathOf(InternalElementType owner, string what)
     {
         var parts = new List<string>();
         for (CAEXBasicObject? o = owner; o is CAEXObject c; o = c.CAEXParent as CAEXBasicObject)
