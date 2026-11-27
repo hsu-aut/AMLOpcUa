@@ -96,7 +96,12 @@ DeviceType ab.
    einer Variable zeigt, welche Werte der Server von ihr aufbewahrt hat. In die andere Richtung schreibt
    **Modellwerte auf die Anlage schreiben…** die Werte des Modells auf die
    Anlage, nach einer Tabelle, die beide nebeneinander zeigt.
-5. **Bindungen prüfen** (Mehr ▾) zeigt alle gebundenen Werte in der Liste
+5. Viele Bindungen auf einmal: **Bindungen aus Signalliste…** (Mehr ▾) liest
+   eine Excel-Tabelle oder CSV beliebigen Aufbaus. Du wählst die Spalte für
+   das Element und die für die Variable (NodeId, Pfad oder Name); jede Zeile
+   sagt, was sie gefunden hat. **Bindungen als Tabelle speichern…** schreibt
+   alle Bindungen als Tabelle, die so auch wieder eingelesen wird.
+6. **Bindungen prüfen** (Mehr ▾) zeigt alle gebundenen Werte in der Liste
    **Bindungen**. Löse an der Anlage ein Signal aus: Die Zeile, deren Wert
    sich ändert, leuchtet auf und rutscht nach oben. Das Häkchen setzt du
    selbst, ein Klick auf die Zeile wählt das Element im Editor.

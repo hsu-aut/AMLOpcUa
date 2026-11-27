@@ -32,6 +32,14 @@ minor versions.
   saved as CSV. The practice plant keeps a history of its values (a
   changed one every 5 s at most, one that stays once a minute, two hours)
   and of every value written.
+- **Bind from signal list…** (Server tab, More ▾): an Excel workbook or a
+  CSV of any layout; choose the sheet and the columns of element and
+  variable (guessed from a heading, kept for the next list). An element is
+  named by name or path, a variable by NodeId, path or name. Each row says
+  what it found (found, bound so already, bound to another variable, no such
+  element or variable, several to choose from, twice in the list); ticked
+  rows are bound as Bind model… binds. **Save bindings as table…** writes
+  the bindings as CSV, which comes back the same way.
 - **Check bindings** (Server tab, More ▾): every bound value, below the
   element selected in the editor or all, in a list Bindings beside Watched
   and Events. Trigger a signal at the plant: the row whose value changes

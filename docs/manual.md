@@ -179,7 +179,8 @@ housekeeping.
 Commands used now and then sit behind **More ▾** at the end of a row: on
 the **Namespaces** tab **Cloud Library…**, **Companion specs…**, the UAFX
 Descriptor commands and **Link VDI 3682…**; on the **Server** tab **Count
-nodes**, **Check server**, **Bind model…**, **Read values into document**,
+nodes**, **Check server**, **Bind model…**, **Bind from signal list…**,
+**Save bindings as table…**, **Check bindings**, **Read values into document**,
 **Write model values to the plant…**, **Save values…**, **Write value…** and
 **Call method…**. In a narrow pane a
 row wraps into a second line; no command is hidden.
@@ -228,7 +229,7 @@ status bar shows or hides groups of commands, each for one task:
 | Group | Features |
 |---|---|
 | Reading and watching | Keep document values live and Read values into document; Watch (the Watched tab, Save values…); Receive events and alarms (the Events tab) |
-| Binding | Bind model… |
+| Binding | Bind model…; Bind from signal list… and Save bindings as table… |
 | Writing to the plant | Write model values to the plant…; Write value… and Call method… |
 | Modelling with OPC UA in the document | Namespaces (Import and Export NodeSet, New instance…, Cloud Library, companion specs, the namespace list); Take nodes into the document and Types of the server (with What to take and the selection); Create alarm…; Link VDI 3682… |
 | Checking | Check (the Check tab) and Check server; the UAFX Descriptor |
@@ -1010,6 +1011,43 @@ have in common.
 
 The search stops after 20000 variables and says so; select a part of the
 server to narrow it.
+
+### Bind from a signal list
+
+A signal list from the PLC's or the electrical planning names, row by row,
+which signal of the plant belongs where. **Bind from signal list…** (More ▾)
+reads one as it is: an Excel workbook (xlsx) or a CSV, of any layout. Choose
+the sheet when there are several, then the column that names the element and
+the one that names the variable. The plugin guesses both from a heading
+("Element", "Bezeichnung", "Name" ...; "NodeId", "OPC UA", "Variable",
+"Adresse" ...) and skips the rows up to it; without one it takes the first
+two columns. The columns chosen are kept for the next list: by their heading,
+or by their place.
+
+The element may be named by its name or by a path ("Drill/Spindle/Speed",
+with or without the instance hierarchy); the variable by a NodeId
+(`ns=3;s="DB_Spindle"."Speed"`, `nsu=...;i=1074`), by a path on the server
+or by its name. Case does not count. Each row says what it found:
+
+| Note | Meaning |
+|---|---|
+| found | ticked, bound when you choose Bind |
+| bound so already | nothing to do |
+| bound to another variable | not ticked; ticked, it is bound to this one instead |
+| no such element, no such variable | the name or path is nowhere |
+| several elements, several variables | choose one in the row |
+| a row above binds this element | the list binds it twice |
+| skipped | an empty cell, or a row of the table below that binds another attribute than Value |
+
+Binding is what Bind model… does: the element gets the NodeId attribute
+with the server's ServerInstanceUri, and a Value. The variables are read
+below the object selected in the address space, or the whole server;
+a NodeId the list names beyond them is asked of the server.
+
+**Save bindings as table…** writes every binding to the connected server
+as a CSV file with semicolons: element (its path), attribute, NodeId, path
+on the server, data type and unit. Bind from signal list… reads it back
+without asking for the columns, so bindings can be edited in a spreadsheet.
 
 ### Connect an existing plant model to a PLC
 
