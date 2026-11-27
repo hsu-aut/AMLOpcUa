@@ -217,6 +217,25 @@ public class SeveralServersPluginTests
         Assert.Equal((2, "urn:AMLOpcUa:ST20"), after);
     }
 
+    private static InternalElementType BoundSpeed(Plant p, UaNodeAddress address)
+    {
+        var document = p.Document;
+        var ih = document.CAEXFile.InstanceHierarchy["Plant"] ?? document.CAEXFile.InstanceHierarchy.Append("Plant");
+        var element = ih.InternalElement.Append("Speed");
+        AnnexANodeId.Write(element, address);
+        element.Attribute.Append("Value").AttributeDataType = "xs:double";
+        return element;
+    }
+
+    private static async Task<TreeViewItem> SpeedNode(OpcUaPlugin plugin, int server)
+    {
+        var station = await Child(await Child(ServerNode(plugin, server), "MPS500"), "ST10_Distributing");
+        return await Child(await Child(await Child(station, "MD_Transfer_arm"), "DV_Swivel_drive"), "Speed");
+    }
+
+    private static bool Chained(TreeViewItem item) =>
+        item.Header is StackPanel header && header.Children.OfType<TextBlock>().Any(t => t.Text == OpcUaPlugin.ChainGlyph && t.Visibility == Visibility.Visible);
+
     // Review 2026-11-27: a binding without a server name counted for every server, and Write model values wrote it into the selected one.
     [Fact]
     public void A_binding_without_a_server_name_belongs_to_no_server_while_two_are_connected()
