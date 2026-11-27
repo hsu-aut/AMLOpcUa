@@ -1,9 +1,9 @@
 // Several servers at once: a line has a PLC for each station, a model binds values
 // to all of them. The plugin holds a list of connections in the order they were made.
 // Commands on a node act on the server of that node (the current connection); the
-// value commands (live values, watching, checking, limits, events) stay with the
-// first server for now. One connection looks as before; from the second on, the
-// connection band shows a dot for each and the address space a node for each.
+// value commands (live values, watching, checking, limits, events) run on every
+// server (OpcUaPlugin.Several.cs). One connection looks as before; from the second
+// on, the connection band shows a dot for each and the address space a node for each.
 
 using System.Windows;
 using System.Windows.Controls;
@@ -78,7 +78,7 @@ public partial class OpcUaPlugin
 
     private ServerConnection? CurrentConnection => ConnectionOf(AddressTree?.SelectedItem as DependencyObject);
 
-    /// <summary>The first connection: live values, watching, checking, limits and events use it.</summary>
+    /// <summary>The first connection: the check and the limits keep it as the sign that they run.</summary>
     private UaClient? Primary => _connections.Count > 0 ? _connections[0].Client : null;
 
     /// <summary>Whether <paramref name="client"/> is still one of the connections.</summary>
@@ -185,14 +185,13 @@ public partial class OpcUaPlugin
             await DisconnectAsync();
             return;
         }
-        var primary = ReferenceEquals(Primary, client);
         _connections.Remove(connection);
         ShareUnnamedBindings();
         if (ReferenceEquals(_checkedOn, connection)) LetCheckedGo();
         SetBusy(true, L.T("Disconnecting …"));
         try
         {
-            if (primary) await StopValueCommandsAsync();
+            await LeaveValuesOfAsync(client);
             await client.DisposeAsync();
         }
         finally
@@ -202,12 +201,7 @@ public partial class OpcUaPlugin
         RefreshConnectionsBar();
         await LoadRootAsync();
         UpdateServerState();
-        if (primary)
-        {
-            // The next server is the first now: its events and the limits come from it.
-            if (_settings.ReceiveEvents && Shown(PluginFeature.Events)) await StartEventsAsync();
-            if (_document != null) await StartLimitWatchAsync();
-        }
+        await FollowConnectionsAsync();
         PluginLog.Info($"Disconnected from {connection.Name} ({connection.Url}).");
         SetStatus(L.T("Disconnected from {0}; {1} server(s) still connected.", connection.Name, _connections.Count));
     }
@@ -236,6 +230,7 @@ public partial class OpcUaPlugin
     /// <summary>The dots of the connections, from the second on: name, address, whether it answers, and a cross to end it.</summary>
     private void RefreshConnectionsBar()
     {
+        RefreshServerColumns();
         ConnectionsBar.Children.Clear();
         ConnectionsBar.Visibility = _connections.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         if (_connections.Count < 2) return;

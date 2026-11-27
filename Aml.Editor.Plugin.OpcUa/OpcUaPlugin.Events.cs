@@ -60,7 +60,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         _containerPart = filePath;
     }
     private readonly ConcurrentQueue<(UaEvent Event, string Server)> _inbox = new();
-    private IAsyncDisposable? _eventSubscription;
+    private readonly Dictionary<UaClient, IAsyncDisposable> _eventSubscriptions = new();
     private System.Windows.Threading.DispatcherTimer? _eventFlush;
     private bool _eventsStarting;
     private bool _droppedNoted;
@@ -79,7 +79,10 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     private static readonly TimeSpan ReadOutEvery = TimeSpan.FromSeconds(3);
 
     /// <summary>Whether the events of the connected server are received.</summary>
-    internal bool ReceivingEvents => _eventSubscription != null;
+    internal bool ReceivingEvents => _eventSubscriptions.Count > 0;
+
+    /// <summary>For tests: the servers whose events are received.</summary>
+    internal IReadOnlyList<string> EventServers => _eventSubscriptions.Keys.Select(c => c.ServerName).ToList();
 
     /// <summary>Every event received, and a row for each connection.</summary>
     internal EventHistory Events => _events;
@@ -99,6 +102,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         public bool Active { get; } = row.Event?.Active == true;
         public Visibility DotVisibility { get; } = row.IsCondition ? Visibility.Visible : Visibility.Hidden;
         public Brush Brush { get; } = SeverityBrush(row.Event?.Severity ?? 0);
+        public string Server { get; } = row.Server;
 
         private static string? Tip(UaEvent? e) => e?.Comment == null ? null
             : e.ClientUserId == null ? e.Comment : L.T("{0} ({1})", e.Comment, e.ClientUserId);
@@ -250,27 +254,41 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         ShowEvents();
     }
 
-    /// <summary>Receives the connected server's events, after a ConditionRefresh for the alarms already active.</summary>
+    /// <summary>Receives the events of every server connected not yet heard, after a ConditionRefresh for the alarms already active.</summary>
     internal async Task StartEventsAsync()
     {
-        var client = Primary;
-        if (client == null || _eventSubscription != null || _eventsStarting) return;
+        if (_eventsStarting) return;
         _eventsStarting = true;
+        try
+        {
+            foreach (var client in _connections.Select(c => c.Client).Where(c => !_eventSubscriptions.ContainsKey(c)).ToList())
+                await StartEventsOfAsync(client);
+        }
+        finally
+        {
+            _eventsStarting = false;
+            UpdateServerState();
+        }
+    }
+
+    private async Task StartEventsOfAsync(UaClient client)
+    {
         var server = client.ServerName;
         try
         {
             // Set before the first events, which come with the subscription.
-            _eventServer = server;
+            if (_eventSubscriptions.Count == 0) _eventServer = server;
             var subscription = await client.SubscribeEventsAsync(e => _inbox.Enqueue((e, server)));
             // Closed or disconnected while the server answered: no one would end it.
-            if (_released || !Connected(client))
+            if (_released || !Connected(client) || _eventSubscriptions.ContainsKey(client))
             {
                 await subscription.DisposeAsync();
                 return;
             }
-            _eventSubscription = subscription;
+            var first = _eventSubscriptions.Count == 0;
+            _eventSubscriptions[client] = subscription;
             EnsureEventFlush();
-            if (_watchRows.Count == 0) LiveTabs.SelectedItem = EventsTab;
+            if (first && _watchRows.Count == 0) LiveTabs.SelectedItem = EventsTab;
             PluginLog.Info($"Receiving the events of {server}.");
         }
         catch (UaEventsUnavailableException ex)
@@ -283,26 +301,25 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         }
         catch (Exception ex)
         {
-            PluginLog.Error("Receiving events failed", ex);
+            PluginLog.Error($"Receiving events of {server} failed", ex);
             SetStatus(L.T("Receiving events failed: {0}", ex.Message));
-        }
-        finally
-        {
-            _eventsStarting = false;
-            UpdateServerState();
         }
     }
 
-    /// <summary>Ends the event subscription; the list stays.</summary>
+    /// <summary>Ends every event subscription; the list stays.</summary>
     internal async Task StopEventsAsync()
     {
-        var subscription = _eventSubscription;
-        _eventSubscription = null;
-        if (subscription != null)
-        {
-            try { await subscription.DisposeAsync(); }
-            catch (Exception ex) { PluginLog.Debug($"Ending the event subscription: {ex.Message}"); }
-        }
+        foreach (var client in _eventSubscriptions.Keys.ToList()) await StopEventsAsync(client);
+        UpdateLiveTabs();
+    }
+
+    /// <summary>Ends the event subscription of one server; the list stays.</summary>
+    private async Task StopEventsAsync(UaClient client)
+    {
+        if (!_eventSubscriptions.Remove(client, out var subscription)) return;
+        try { await subscription.DisposeAsync(); }
+        catch (Exception ex) { PluginLog.Debug($"Ending the event subscription: {ex.Message}"); }
+        if (_eventSubscriptions.Count > 0) _eventServer = _eventSubscriptions.Keys.First().ServerName;
         UpdateLiveTabs();
     }
 
@@ -331,10 +348,9 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
             SetStatus(L.T("The alarm has changed; select it again."));
             return;
         }
-        var client = Primary;
-        if (client == null) return;
-        // An alarm of a server no longer the one events come from is not sent to another.
-        if (row.Server != _eventServer)
+        // Acknowledged at the server it came from; one no longer heard is not sent to another.
+        var client = _eventSubscriptions.Keys.FirstOrDefault(c => c.ServerName == row.Server);
+        if (client == null)
         {
             SetStatus(L.T("This alarm came from {0}, whose events are no longer received.", row.Server));
             return;
@@ -469,7 +485,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     private void UpdateEventCommands(bool connected)
     {
         ReceiveEventsItem.Visibility = _settings.ReceiveEvents || !Shown(PluginFeature.Events) ? Visibility.Collapsed : Visibility.Visible;
-        ReceiveEventsItem.IsEnabled = connected && !ReceivingEvents && !_eventsStarting && !_busy;
+        ReceiveEventsItem.IsEnabled = connected && _connections.Any(c => !_eventSubscriptions.ContainsKey(c.Client)) && !_eventsStarting && !_busy;
         AcknowledgeButton.IsEnabled = connected && EventList.SelectedItem is EventRowView view && _events.CanAcknowledge(view.Row);
         SaveEventsButton.IsEnabled = _events.Count > 0;
         // Receive events comes and goes with its setting; More ▾ with it.

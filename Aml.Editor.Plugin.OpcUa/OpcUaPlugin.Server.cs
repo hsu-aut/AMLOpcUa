@@ -26,7 +26,7 @@ namespace Aml.Editor.Plugin.OpcUa;
 public partial class OpcUaPlugin : ISupportsSelection
 {
     private IAsyncDisposable? _watch;
-    private LiveValues? _live;
+    private LiveSet? _live;
     /// <summary>While values are kept live: looks every two seconds whether the bindings changed.</summary>
     private System.Windows.Threading.DispatcherTimer? _liveCheck;
     private bool _liveChecking;
@@ -57,6 +57,10 @@ public partial class OpcUaPlugin : ISupportsSelection
     {
         public required UaNodeAddress Address { get; init; }
         public required string Node { get; init; }
+
+        /// <summary>The server the value is watched on, and its name for the list.</summary>
+        public UaClient? Client { get; init; }
+        public string Server { get; init; } = "";
         public string Where => Address.ToString();
         public string Value { get; private set; } = "";
         public string Status { get; private set; } = L.T("waiting for the first value");
@@ -243,7 +247,12 @@ public partial class OpcUaPlugin : ISupportsSelection
         await LoadRootAsync();
         // The history says which server its rows came from; it stays across connections.
         AddConnectedRow(client);
-        if (!first) return;
+        if (!first)
+        {
+            // Live values, the check, the limits and the events take the new server in.
+            await FollowConnectionsAsync();
+            return;
+        }
         // Hidden events are not received: their list could not be seen.
         if (_settings.ReceiveEvents && Shown(PluginFeature.Events)) await StartEventsAsync();
         // The limits the document sets are watched from now on; without any, nothing is subscribed.
@@ -390,17 +399,18 @@ public partial class OpcUaPlugin : ISupportsSelection
     private async void WatchButton_Click(object sender, RoutedEventArgs e)
     {
         var node = SelectedNode;
-        if (node == null || Primary == null || !ReferenceEquals(_client, Primary) || node.NodeClass != "Variable") return;
-        if (_watchRows.Any(r => r.Address == node.Address)) return;
-        var row = new WatchRow { Address = node.Address, Node = node.DisplayName };
+        var client = _client;
+        if (node == null || client == null || node.NodeClass != "Variable") return;
+        if (_watchRows.Any(r => r.Address == node.Address && ReferenceEquals(r.Client, client))) return;
+        var row = new WatchRow { Address = node.Address, Node = node.DisplayName, Client = client, Server = NameOfServer(client) };
         // Its unit, where the server states one, before the first value arrives, so the
         // recording has it from the start; read once, a unit does not move.
         try
         {
-            if (Primary is { } client && await client.ReadEngineeringUnitsAsync(node.Address) is { } unit) row.SetUnit(unit.DisplayName);
+            if (await client.ReadEngineeringUnitsAsync(node.Address) is { } unit) row.SetUnit(unit.DisplayName);
         }
         catch (Exception ex) { PluginLog.Info($"No unit read for {node.Address}: {ex.Message}"); }
-        if (_released || _watchRows.Any(r => r.Address == node.Address)) return;
+        if (_released || !Connected(client) || _watchRows.Any(r => r.Address == node.Address && ReferenceEquals(r.Client, client))) return;
         _watchRows.Add(row);
         LiveTabs.SelectedItem = WatchTab;
         await RestartWatchAsync();
@@ -424,7 +434,8 @@ public partial class OpcUaPlugin : ISupportsSelection
     {
         if (!_watchRows.Contains(row)) return;
         row.Update(read);
-        _recording.Add(DateTimeOffset.Now, row.Node, row.Unit, read);
+        // With several servers the recording names the server too: the same node may be on each.
+        _recording.Add(DateTimeOffset.Now, _connections.Count > 1 ? $"{row.Server}: {row.Node}" : row.Node, row.Unit, read);
     }
 
     /// <summary>How many values the watch recorded, for Save values….</summary>
@@ -472,18 +483,33 @@ public partial class OpcUaPlugin : ISupportsSelection
             if (_watch != null) { await _watch.DisposeAsync(); _watch = null; }
             WatchList.ItemsSource = _watchRows;
             UpdateLiveTabs();
-            var client = Primary;
-            if (client == null || _watchRows.Count == 0) return;
-            var rows = _watchRows.ToDictionary(r => r.Address);
+            if (_watchRows.Count == 0) return;
             // The server sends every watched value once more; the recording keeps it once.
             _recording.Restarted();
-            var watch = await client.WatchAsync(rows.Keys.ToList(), r =>
-                Dispatcher.BeginInvoke(() =>
+            var parts = new List<IAsyncDisposable>();
+            try
+            {
+                // One subscription for each server's rows.
+                foreach (var group in _watchRows.Where(r => r.Client != null).GroupBy(r => r.Client!).ToList())
                 {
-                    if (rows.TryGetValue(r.Address, out var row)) RecordWatchValue(row, r);
-                }));
-            // Closed or disconnected while the server answered: no one would end this subscription.
-            if (_released || !Connected(client))
+                    var client = group.Key;
+                    if (!Connected(client)) continue;
+                    var rows = group.ToDictionary(r => r.Address);
+                    parts.Add(await client.WatchAsync(rows.Keys.ToList(), r =>
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            if (rows.TryGetValue(r.Address, out var row)) RecordWatchValue(row, r);
+                        })));
+                }
+            }
+            catch
+            {
+                await new Subscriptions(parts).DisposeAsync();
+                throw;
+            }
+            var watch = new Subscriptions(parts);
+            // Closed while the servers answered: no one would end these subscriptions.
+            if (_released)
             {
                 await watch.DisposeAsync();
                 return;
@@ -755,10 +781,10 @@ public partial class OpcUaPlugin : ISupportsSelection
     /// in the document, not the one read when it was selected. Live updates
     /// arrive on the UI thread.
     /// </summary>
-    private void ShowLiveValue(LiveUpdate update)
+    private void ShowLiveValue(UaClient client, LiveUpdate update)
     {
-        // Live values come from the first server; a node of another shows its own.
-        if (_shownValue is not { } shown || update.Address is not { } changed || !ReferenceEquals(shown.Client, Primary)) return;
+        // A node of another server than this value's shows its own.
+        if (_shownValue is not { } shown || update.Address is not { } changed || !ReferenceEquals(shown.Client, client)) return;
         if (changed with { ServerUri = null } != shown.Address with { ServerUri = null }) return;
         shown.Text.Text = update.Value ?? "";
         shown.Text.ClearValue(TextBlock.ForegroundProperty);
@@ -1292,17 +1318,24 @@ public partial class OpcUaPlugin : ISupportsSelection
     private async void SnapshotButton_Click(object sender, RoutedEventArgs e)
     {
         var document = _document;
-        var primary = Primary;
-        if (document == null || primary == null) return;
+        if (document == null || _connections.Count == 0) return;
         SetBusy(true, L.T("Reading current values …"));
         var token = BeginCancellable();
         try
         {
             // All values are read before any is written: cancelled while reading, the document is as it was.
-            var result = await ValueSnapshot.ApplyAsync(document, primary, token);
+            // Server by server; each binding is read from the server it names.
+            var results = new List<SnapshotResult>();
+            foreach (var client in _connections.Select(c => c.Client).ToList()) results.Add(await ValueSnapshot.ApplyAsync(document, client, token));
+            var n = results.Count;
+            var read = results.Sum(r => r.Read);
+            var failed = results.Sum(r => r.Failed);
+            // Each server skips what the others read: n - 1 times every value read, n times one left out.
+            var skipped = Math.Max(0, (results.Sum(r => r.Skipped) - (n - 1) * (read + failed)) / Math.Max(1, n));
+            var result = new SnapshotResult(read, failed, skipped, results.SelectMany(r => r.Problems).ToList());
             foreach (var p in result.Problems) PluginLog.Warn(p);
-            PluginLog.Info($"Snapshot from {primary.EndpointUrl}: {result}.");
-            SetStatus(Summaries.Snapshot(result, primary.EndpointUrl));
+            PluginLog.Info($"Snapshot from {Servers()}: {result}.");
+            SetStatus(Summaries.Snapshot(result, Servers()));
         }
         catch (Exception) when (token.IsCancellationRequested)
         {
@@ -1389,42 +1422,70 @@ public partial class OpcUaPlugin : ISupportsSelection
             SetStatus(L.T("Live values stopped. Press Ctrl+S to save the last values."));
             return;
         }
+        await StartLiveAsync(quiet: false);
+    }
+
+    /// <summary>
+    /// Keeps the document's bound values live, each from the server it is bound to, on every
+    /// server connected. <paramref name="quiet"/>: started anew after a server came or went;
+    /// the status line says so only when nothing is followed any more.
+    /// </summary>
+    private async Task StartLiveAsync(bool quiet)
+    {
         var document = _document;
-        if (document == null || Primary == null || _liveStarting) return;
+        if (document == null || _connections.Count == 0 || _liveStarting) return;
         // A second click while the subscription is set up would start a second one.
         _liveStarting = true;
         UpdateServerState();
+        var lives = new Dictionary<UaClient, LiveValues>();
         try
         {
             // Writes run on the UI thread, and only while the same document is open.
             var token = new object();
             _liveToken = token;
-            var client = Primary!;
-            var live = await LiveValues.FollowAsync(document, client,
-                write => Dispatcher.BeginInvoke(() => { if (ReferenceEquals(_document, document) && ReferenceEquals(_liveToken, token)) write(); }),
-                update =>
+            foreach (var client in _connections.Select(c => c.Client).ToList())
+            {
+                try
                 {
-                    ShowLiveValue(update);
-                    if (!_statusLine.MayShowLive(DateTime.Now)) return;
-                    ShowStatus(L.T("Live: {0} = {1}  ·  {2} value(s) written.", update.What, update.Value, update.Updates));
-                });
-            // Closed, disconnected or another document opened meanwhile: the subscription
-            // would stay with nothing to stop it.
-            if (_released || !ReferenceEquals(_document, document) || !ReferenceEquals(Primary, client))
+                    lives[client] = await LiveValues.FollowAsync(document, client,
+                        write => Dispatcher.BeginInvoke(() => { if (ReferenceEquals(_document, document) && ReferenceEquals(_liveToken, token)) write(); }),
+                        update =>
+                        {
+                            ShowLiveValue(client, update);
+                            if (!_statusLine.MayShowLive(DateTime.Now)) return;
+                            ShowStatus(L.T("Live: {0} = {1}  ·  {2} value(s) written.", update.What, update.Value, _live?.Updates ?? update.Updates));
+                        });
+                }
+                catch (Exception ex) when (!_released && _connections.Count > 1)
+                {
+                    // One server failing leaves the others live.
+                    PluginLog.Error($"Live values of {client.EndpointUrl} failed", ex);
+                }
+            }
+            var live = new LiveSet(lives);
+            // Closed or another document opened meanwhile: the subscriptions would stay with nothing to stop them.
+            if (_released || !ReferenceEquals(_document, document) || !ReferenceEquals(_liveToken, token))
             {
                 await live.DisposeAsync();
                 return;
             }
-            _live = live;
-            foreach (var p in _live.Problems) PluginLog.Warn(p);
-            var message = LiveStartText(_live.Count, _live.Skipped, _live.NotOnServer, client.EndpointUrl);
+            // A server disconnected meanwhile: its live values go.
+            foreach (var gone in lives.Keys.Where(c => !Connected(c)).ToList())
+            {
+                await lives[gone].DisposeAsync();
+                lives.Remove(gone);
+            }
+            _live = live = new LiveSet(lives);
+            foreach (var p in live.Problems) PluginLog.Warn(p);
+            var message = LiveStartText(live.Count, live.Skipped, live.NotOnServer, Servers());
             PluginLog.Info(message);
-            SetStatus(message);
-            if (_live.Count == 0) await StopLiveAsync();
+            if (!quiet || live.Count == 0) SetStatus(message);
+            if (live.Count == 0) await StopLiveAsync();
             else StartLiveCheck();
         }
         catch (Exception ex)
         {
+            foreach (var l in lives.Values) await l.DisposeAsync();
             PluginLog.Error("Live values failed", ex);
             SetStatus(L.T("Live values failed: {0}", ex.Message));
             await StopLiveAsync();
@@ -1436,6 +1497,9 @@ public partial class OpcUaPlugin : ISupportsSelection
             UpdateServerState();
         }
     }
+
+    /// <summary>The server for status lines: its address, or how many there are.</summary>
+    private string Servers() => _connections.Count == 1 ? _connections[0].Client.EndpointUrl : L.T("{0} servers", _connections.Count);
 
     /// <summary>
     /// An element bound, copied or deleted while values are live is followed or
@@ -1461,16 +1525,16 @@ public partial class OpcUaPlugin : ISupportsSelection
         try
         {
             var change = await live.FollowChangesAsync();
-            if (change == null) return;
+            if (change is not { } c) return;
             if (!ReferenceEquals(_live, live))
             {
-                // Stopped meanwhile: the new subscription has no one to stop it.
-                await change.Live.DisposeAsync();
+                // Stopped meanwhile: the new subscriptions have no one to stop them.
+                foreach (var fresh in c.Fresh) await fresh.DisposeAsync();
                 return;
             }
-            _live = change.Live;
+            _live = c.Set;
             foreach (var p in _live.Problems) PluginLog.Warn(p);
-            var text = LiveChangeText(change.Added, change.Removed, _live.Count, _live.NotOnServer);
+            var text = LiveChangeText(c.Added, c.Removed, _live.Count, _live.NotOnServer);
             PluginLog.Info(text);
             var followed = _live;
             if (_live.Count == 0) await StopLiveAsync();
@@ -1573,7 +1637,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         LiveButton.IsEnabled = !_liveStarting && (_live != null || (connected && _document != null && !_busy));
         LiveText.Text = _live != null ? L.T("Stop keeping values live") : L.T("Keep document values live");
         LiveGlyph.Text = _live != null ? "\uE71A" : "\uE9D9";
-        WatchButton.IsEnabled = connected && SelectedNode?.NodeClass == "Variable" && ReferenceEquals(_client, Primary);
+        WatchButton.IsEnabled = connected && SelectedNode?.NodeClass == "Variable";
         AddServerButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
         AddServerButton.IsEnabled = !_busy;
         ConnectionsBar.IsEnabled = !_busy;

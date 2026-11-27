@@ -35,6 +35,9 @@ public sealed class BindingCheckRow(InternalElementType? owner, string element, 
     /// <summary>The variable's browse path on the server, or its NodeId where the server cannot say.</summary>
     public string Variable { get; } = variable;
 
+    /// <summary>The server's name where several are checked at once; empty otherwise.</summary>
+    public string Server { get; set; } = "";
+
     public string Value { get; private set; } = "";
     public bool Good { get; private set; }
     public string Status { get; private set; } = problem == null ? "" : "Unresolved";

@@ -45,6 +45,9 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
     /// <summary>The alarm's message; empty for a constraint.</summary>
     public string Message { get; init; } = "";
 
+    /// <summary>The server's name where several are watched at once; empty otherwise.</summary>
+    public string Server { get; init; } = "";
+
     /// <summary>
     /// Whether <paramref name="value"/> (as the server reports it) is outside the limit; null
     /// where the value cannot tell: no number for a range or a limit alarm, no boolean for a

@@ -40,8 +40,11 @@ public partial class OpcUaPlugin
     private DispatcherTimer? _checkTimer, _checkFollow;
     private bool _checkFollowing, _movingCheckRow;
 
-    /// <summary>The browse paths read during this check, so following a binding reads only those new.</summary>
-    private Dictionary<OpcUaAml.Addressing.UaNodeAddress, string> _checkPaths = new();
+    /// <summary>The browse paths read during this check, by server, so following a binding reads only those new.</summary>
+    private Dictionary<UaClient, Dictionary<OpcUaAml.Addressing.UaNodeAddress, string>> _checkPaths = new();
+
+    /// <summary>The server of each row.</summary>
+    private Dictionary<BindingCheckRow, UaClient> _checkClientOf = new();
 
     /// <summary>
     /// The subscription whose values count, and the one being set up while the bindings are read
@@ -119,6 +122,7 @@ public partial class OpcUaPlugin
         _checkRun++;
         _checkVersion = _checkPending = 0;
         _checkPaths = new();
+        _checkClientOf = new();
         _checkFollow?.Stop();
         _checkFollow = null;
         _checkTimer?.Stop();
@@ -156,26 +160,56 @@ public partial class OpcUaPlugin
             if (run != _checkRun) return false;
             bindings = BindingSet.Of(document);
             if (BeforeCheckRowsRead is { } hook) await hook();
-            var found = await BindingCheck.RowsAsync(document, client, _checkUnder, _checkPaths);
+            // Every server's bindings, each row named by its server where there are several.
+            var found = new List<BindingCheckRow>();
+            var clientOf = new Dictionary<BindingCheckRow, UaClient>();
+            foreach (var connection in _connections.ToList())
+            {
+                if (!_checkPaths.TryGetValue(connection.Client, out var paths)) _checkPaths[connection.Client] = paths = new();
+                foreach (var row in await BindingCheck.RowsAsync(document, connection.Client, _checkUnder, paths))
+                {
+                    if (_connections.Count > 1) row.Server = connection.Name;
+                    found.Add(row);
+                    clientOf[row] = connection.Client;
+                }
+                if (run != _checkRun) return false;
+            }
+            // A binding of no server connected (unresolved on every one) is listed once.
+            found = found.Where(r => r.Address != null || found.First(o => o.Address == null && o.Element == r.Element && o.Problem == r.Problem) == r).ToList();
             if (run != _checkRun) return false;
             var before = _checkRows.ToList();
             var kept = new HashSet<BindingCheckRow>();
             var rows = found.Select(r => before.FirstOrDefault(b => !kept.Contains(b) && Same(b, r)) is { } old && kept.Add(old) ? old : r).ToList();
+            var previousClients = _checkClientOf;
+            var rowClients = new Dictionary<BindingCheckRow, UaClient>();
+            for (var i = 0; i < rows.Count; i++) rowClients[rows[i]] = clientOf[found[i]];
             if (restart) foreach (var row in rows) row.Restart();
             var version = ++_checkVersions;
             // The rows first: the new subscription's first values arrive while it is set up.
             _checkPending = version;
+            _checkClientOf = rowClients;
             ShowCheckRows(rows);
             IAsyncDisposable? watch = null;
-            var addresses = rows.Where(r => r.Address != null).Select(r => r.Address!).Distinct().ToList();
-            if (addresses.Count > 0)
+            var parts = new List<IAsyncDisposable>();
+            try
             {
-                try { watch = await client.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeCheckValue(version, r))); }
-                catch
+                foreach (var group in rows.Where(r => r.Address != null).GroupBy(r => rowClients[r]).ToList())
                 {
-                    if (run == _checkRun) ShowCheckRows(before);
-                    throw;
+                    var server = group.Key;
+                    var addresses = group.Select(r => r.Address!).Distinct().ToList();
+                    parts.Add(await server.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeCheckValue(version, server, r))));
                 }
+                watch = parts.Count == 0 ? null : new Subscriptions(parts);
+            }
+            catch
+            {
+                await new Subscriptions(parts).DisposeAsync();
+                if (run == _checkRun)
+                {
+                    _checkClientOf = previousClients;
+                    ShowCheckRows(before);
+                }
+                throw;
             }
             // Ended, disconnected or begun again while the server answered: no one would end this one.
             if (_released || run != _checkRun)
@@ -221,14 +255,14 @@ public partial class OpcUaPlugin
     }
 
     private static bool Same(BindingCheckRow a, BindingCheckRow b) =>
-        a.Address == b.Address && a.Element == b.Element && a.Problem == b.Problem && a.Owner?.Node == b.Owner?.Node;
+        a.Address == b.Address && a.Element == b.Element && a.Problem == b.Problem && a.Owner?.Node == b.Owner?.Node && a.Server == b.Server;
 
     /// <summary>A value the check received: a change lights its row and, unless it changes all the time, puts it first.</summary>
-    internal void TakeCheckValue(int version, UaReadResult read)
+    internal void TakeCheckValue(int version, UaClient server, UaReadResult read)
     {
         if (version == 0 || (version != _checkVersion && version != _checkPending)) return;
         var now = DateTime.Now;
-        foreach (var row in _checkRows.Where(r => r.Address == read.Address).ToList())
+        foreach (var row in _checkRows.Where(r => r.Address == read.Address && _checkClientOf.TryGetValue(r, out var c) && ReferenceEquals(c, server)).ToList())
         {
             if (!row.Take(read, now)) continue;
             row.Lit = true;
@@ -309,7 +343,7 @@ public partial class OpcUaPlugin
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
-            File.WriteAllText(dialog.FileName, BindingCheck.ToCsv(_checkRows, client.EndpointUrl, DateTime.Now), new System.Text.UTF8Encoding(true));
+            File.WriteAllText(dialog.FileName, BindingCheck.ToCsv(_checkRows, _connections.Count > 1 ? string.Join(", ", _connections.Select(c => c.Url)) : client.EndpointUrl, DateTime.Now), new System.Text.UTF8Encoding(true));
             var text = L.T("Saved the check of {0} binding(s) to {1}.", _checkRows.Count, dialog.FileName);
             PluginLog.Info(text);
             SetStatus(text);

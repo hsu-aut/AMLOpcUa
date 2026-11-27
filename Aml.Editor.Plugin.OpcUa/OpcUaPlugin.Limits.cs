@@ -37,6 +37,7 @@ internal sealed class LimitListItem : INotifyPropertyChanged
     public string Value => Row.Value;
     public string Rule { get; }
     public string Message => Row.Limit.Message;
+    public string Server => Row.Limit.Server;
     public bool Out => Row.Out;
     public int Times => Row.Times;
     public string State => Row.Out ? L.T("out") : L.T("back at {0}", Row.Back?.ToString("HH:mm:ss") ?? "");
@@ -58,6 +59,9 @@ public partial class OpcUaPlugin
 
     /// <summary>Every limit watched, out or not.</summary>
     private List<LimitRow> _limitAll = new();
+
+    /// <summary>The server of each limit watched.</summary>
+    private Dictionary<LimitRow, UaClient> _limitClientOf = new();
 
     private readonly SemaphoreSlim _limitGate = new(1, 1);
     private IAsyncDisposable? _limitWatch;
@@ -156,6 +160,7 @@ public partial class OpcUaPlugin
         foreach (var item in _limitItems) item.Detach();
         _limitItems.Clear();
         _limitAll = new();
+        _limitClientOf = new();
         _limitTold.Clear();
         UpdateLiveTabs();
         UpdateLimitSummary();
@@ -181,30 +186,48 @@ public partial class OpcUaPlugin
             if (run != _limitRun) return false;
             definitions = LimitWatch.Definitions(document);
             bindings = BindingSet.Of(document);
-            var limits = await LimitWatch.LimitsAsync(document, client);
-            if (run != _limitRun) return false;
+            // Every server's limits, each named by its server where there are several.
+            var limits = new List<(Limit Limit, UaClient Client)>();
+            foreach (var connection in _connections.ToList())
+            {
+                foreach (var l in await LimitWatch.LimitsAsync(document, connection.Client))
+                    limits.Add((_connections.Count > 1 ? l with { Server = connection.Name } : l, connection.Client));
+                if (run != _limitRun) return false;
+            }
             var before = _limitAll;
             var kept = new HashSet<LimitRow>();
-            var rows = limits.Select(l => before.FirstOrDefault(b => !kept.Contains(b) && Same(b.Limit, l)) is { } old && kept.Add(old) ? old : new LimitRow(l)).ToList();
+            var rows = limits.Select(l => before.FirstOrDefault(b => !kept.Contains(b) && Same(b.Limit, l.Limit)) is { } old && kept.Add(old) ? old : new LimitRow(l.Limit)).ToList();
+            var rowClients = new Dictionary<LimitRow, UaClient>();
+            for (var i = 0; i < rows.Count; i++) rowClients[rows[i]] = limits[i].Client;
+            var previousClients = _limitClientOf;
             var version = ++_limitVersions;
             // The rows first: the new subscription's first values arrive while it is set up. The
             // list keeps those of the limits before until it exists.
             _limitPending = version;
             _limitAll = rows;
+            _limitClientOf = rowClients;
             IAsyncDisposable? watch = null;
-            var addresses = rows.Select(r => r.Limit.Address).Distinct().ToList();
-            if (addresses.Count > 0)
+            var parts = new List<IAsyncDisposable>();
+            try
             {
-                try
+                if (rows.Count > 0 && BeforeLimitSubscribe is { } hook) await hook();
+                foreach (var group in rows.GroupBy(r => rowClients[r]).ToList())
                 {
-                    if (BeforeLimitSubscribe is { } hook) await hook();
-                    watch = await client.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeLimitValue(version, r)));
+                    var server = group.Key;
+                    var addresses = group.Select(r => r.Limit.Address).Distinct().ToList();
+                    parts.Add(await server.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeLimitValue(version, server, r))));
                 }
-                catch
+                watch = parts.Count == 0 ? null : new Subscriptions(parts);
+            }
+            catch
+            {
+                await new Subscriptions(parts).DisposeAsync();
+                if (run == _limitRun)
                 {
-                    if (run == _limitRun) ShowLimits(before);
-                    throw;
+                    _limitClientOf = previousClients;
+                    ShowLimits(before);
                 }
+                throw;
             }
             // Ended, disconnected or begun again while the server answered: no one would end this one.
             if (_released || run != _limitRun)
@@ -240,7 +263,7 @@ public partial class OpcUaPlugin
     }
 
     private static bool Same(Limit a, Limit b) =>
-        a.Owner.Node == b.Owner.Node && a.Element == b.Element && a.Address == b.Address && a.Kind == b.Kind && a.Rule == b.Rule && a.Message == b.Message;
+        a.Owner.Node == b.Owner.Node && a.Element == b.Element && a.Address == b.Address && a.Kind == b.Kind && a.Rule == b.Rule && a.Message == b.Message && a.Server == b.Server;
 
     /// <summary>The limits watched now; the list keeps the rows of those that stay.</summary>
     private void ShowLimits(List<LimitRow> rows)
@@ -258,12 +281,12 @@ public partial class OpcUaPlugin
     }
 
     /// <summary>A value the watch received: a limit it went out of comes first and is named in the status line.</summary>
-    internal void TakeLimitValue(int version, UaReadResult read)
+    internal void TakeLimitValue(int version, UaClient server, UaReadResult read)
     {
         if (version == 0 || (version != _limitVersion && version != _limitPending)) return;
         var now = DateTime.Now;
         var changed = false;
-        foreach (var row in _limitAll.Where(r => r.Limit.Address == read.Address).ToList())
+        foreach (var row in _limitAll.Where(r => r.Limit.Address == read.Address && _limitClientOf.TryGetValue(r, out var c) && ReferenceEquals(c, server)).ToList())
         {
             var change = row.Take(read, now);
             if (change == LimitChange.None) continue;
@@ -342,7 +365,7 @@ public partial class OpcUaPlugin
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
-            File.WriteAllText(dialog.FileName, LimitWatch.ToCsv(_limitItems.Select(i => i.Row), client.EndpointUrl, DateTime.Now), new System.Text.UTF8Encoding(true));
+            File.WriteAllText(dialog.FileName, LimitWatch.ToCsv(_limitItems.Select(i => i.Row), _connections.Count > 1 ? string.Join(", ", _connections.Select(c => c.Url)) : client.EndpointUrl, DateTime.Now), new System.Text.UTF8Encoding(true));
             var text = L.T("Saved {0} limit(s) that were out to {1}.", _limitItems.Count, dialog.FileName);
             PluginLog.Info(text);
             SetStatus(text);
