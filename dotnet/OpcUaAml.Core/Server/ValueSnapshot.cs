@@ -51,6 +51,9 @@ public static class ValueSnapshot
     internal static List<Target> Below(List<Target> targets, InternalElementType? under) => under == null ? targets
         : targets.Where(t => t.Owner.Node == under.Node || t.Owner.Node.Ancestors().Contains(under.Node)).ToList();
 
+    /// <summary>A binding that could not be resolved: the element that holds it, a name for messages and why.</summary>
+    internal sealed record Unresolved(InternalElementType Owner, string What, string Reason);
+
     /// <summary>A bound value in the document: how to write it, which node, a name for messages, its attribute and the element that holds it.</summary>
     internal sealed record Target(Action<UaReadResult> Write, UaNodeAddress Address, string What, Func<AttributeType?> Attribute, InternalElementType Owner);
 
@@ -91,10 +94,17 @@ public static class ValueSnapshot
     /// serves, with NodeIds given by browse path or alias resolved by the server.
     /// </summary>
     internal static async Task<(List<Target> Targets, List<string> Problems, int Skipped)> ResolvedTargetsAsync(
-        CAEXDocument doc, UaClient client, CancellationToken ct)
+        CAEXDocument doc, UaClient client, CancellationToken ct) => await ResolvedTargetsAsync(doc, client, null, ct);
+
+    /// <summary>
+    /// <see cref="ResolvedTargetsAsync(CAEXDocument, UaClient, CancellationToken)"/>, with each binding that
+    /// could not be resolved also named with its element in <paramref name="unresolved"/>.
+    /// </summary>
+    internal static async Task<(List<Target> Targets, List<string> Problems, int Skipped)> ResolvedTargetsAsync(
+        CAEXDocument doc, UaClient client, List<Unresolved>? unresolved, CancellationToken ct)
     {
         var indirect = new List<(InternalElementType Element, IndirectNodeId Id)>();
-        var (targets, problems, skipped) = Targets(doc, client, indirect);
+        var (targets, problems, skipped) = Targets(doc, client, indirect, unresolved);
         foreach (var (ie, id) in indirect)
         {
             if (OtherServer(id.ServerUri, client)) { skipped++; continue; }
@@ -106,13 +116,14 @@ public static class ValueSnapshot
             catch (AddressingException ex)
             {
                 problems.Add($"{ie.Name}: {ex.Message}");
+                unresolved?.Add(new Unresolved(ie, ie.Name, ex.Message));
             }
         }
         return (targets, problems, skipped);
     }
 
     private static (List<Target> Targets, List<string> Problems, int Skipped) Targets(CAEXDocument doc, UaClient client,
-        List<(InternalElementType Element, IndirectNodeId Id)> indirect)
+        List<(InternalElementType Element, IndirectNodeId Id)> indirect, List<Unresolved>? unresolved)
     {
         var targets = new List<Target>();
         var problems = new List<string>();
@@ -129,7 +140,11 @@ public static class ValueSnapshot
                 }
                 else address = AnnexANodeId.Of(ie);
             }
-            catch (AddressingException ex) { problems.Add($"{ie.Name}: {ex.Message}"); }
+            catch (AddressingException ex)
+            {
+                problems.Add($"{ie.Name}: {ex.Message}");
+                unresolved?.Add(new Unresolved(ie, ie.Name, ex.Message));
+            }
             if (address != null && ie.Attribute["Value"] != null)
             {
                 if (OtherServer(address.ServerUri, client)) skipped++;
@@ -148,6 +163,7 @@ public static class ValueSnapshot
                 catch (Exception ex) when (ex is AddressingException or FormatException)
                 {
                     problems.Add($"{ie.Name}/{legacy.Name}: {ex.Message}");
+                    unresolved?.Add(new Unresolved(ie, $"{ie.Name}/{legacy.Name}", ex.Message));
                 }
             }
 
@@ -162,6 +178,7 @@ public static class ValueSnapshot
                 catch (Exception ex) when (ex is AddressingException or FormatException)
                 {
                     problems.Add($"{ie.Name}/{dv.Name}: {ex.Message}");
+                    unresolved?.Add(new Unresolved(ie, $"{ie.Name}/{dv.Name}", ex.Message));
                 }
             }
         }

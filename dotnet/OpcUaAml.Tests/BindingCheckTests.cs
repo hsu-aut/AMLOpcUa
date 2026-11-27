@@ -75,6 +75,19 @@ public class BindingCheckTests
         Assert.Equal("BadCommunicationError", row.Status);
     }
 
+    // Review 2026-11-27: servers report BadWaitingForInitialData first; the first real value is where it stands.
+    [Fact]
+    public void A_bad_value_before_the_first_good_one_is_no_change()
+    {
+        var row = Row(SwivelSpeed);
+        row.Take(Read(SwivelSpeed, null, good: false), DateTime.Now);
+
+        Assert.False(row.Take(Read(SwivelSpeed, 1000.0), DateTime.Now));
+
+        Assert.Equal(0, row.Changes);
+        Assert.True(row.Good);
+    }
+
     [Fact]
     public void Starting_again_counts_from_zero_and_keeps_the_tick_and_the_value()
     {
@@ -100,15 +113,42 @@ public class BindingCheckTests
         a.Take(Read(SwivelSpeed, 1000.0), DateTime.Now);
         a.Take(Read(SwivelSpeed, 1500.5), new DateTime(2026, 11, 27, 14, 3, 12));
         var b = new BindingCheckRow(null, "Station/Number", StationNumber, "ST10/StationNumber");
+        var c = new BindingCheckRow(null, "Station/Broken", null, "", "'NodeId' has no RootNodeId.");
 
-        var csv = BindingCheck.ToCsv([a, b], "opc.tcp://plant:4840", new DateTime(2026, 11, 27, 14, 5, 0), CultureInfo.GetCultureInfo("de-DE"));
+        var csv = BindingCheck.ToCsv([a, b, c], "opc.tcp://plant:4840", new DateTime(2026, 11, 27, 14, 5, 0), CultureInfo.GetCultureInfo("de-DE"));
         var lines = csv.Split(Environment.NewLine);
 
         Assert.Equal("Server;opc.tcp://plant:4840", lines[0]);
         Assert.Equal("Checked at;2026-11-27 14:05:00", lines[1]);
-        Assert.Equal("Checked;Element;Variable;NodeId;Value;Last change;Changes", lines[3]);
-        Assert.Equal($"yes;Station/Swivel;ST10/Swivel/Speed;\"{SwivelSpeed}\";1500,5;2026-11-27 14:03:12;1", lines[4]);
-        Assert.Equal($"no;Station/Number;ST10/StationNumber;\"{StationNumber}\";;;0", lines[5]);
+        Assert.Equal("Checked;Element;Variable;NodeId;Value;Last change;Changes;Status", lines[3]);
+        Assert.Equal($"yes;Station/Swivel;ST10/Swivel/Speed;\"{SwivelSpeed}\";1500,5;2026-11-27 14:03:12;1;Good", lines[4]);
+        Assert.Equal($"no;Station/Number;ST10/StationNumber;\"{StationNumber}\";;;0;", lines[5]);
+        Assert.Equal("no;Station/Broken;;;;;0;'NodeId' has no RootNodeId.", lines[6]);
+    }
+
+    // Review 2026-11-27: a binding the server cannot resolve is the one the check should show.
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task A_binding_that_cannot_be_resolved_has_a_row_that_says_why()
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-bindingcheck-").FullName;
+        await using var host = await NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
+            new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server") });
+        await using var client = await UaClient.ConnectAsync(new UaConnectOptions
+        {
+            EndpointUrl = host.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true, PkiRoot = Path.Combine(pki, "client"),
+        });
+        var (doc, station) = Document();
+        var broken = station.InternalElement.Append("Broken");
+        broken.Attribute.Append(AnnexANodeId.AttributeName).Attribute.Append("RootNodeId");
+        broken.Attribute.Append("Value");
+
+        var row = Assert.Single(await BindingCheck.RowsAsync(doc, client, null));
+
+        Assert.Equal("Plant/Station/Broken", row.Element);
+        Assert.Null(row.Address);
+        Assert.False(row.Good);
+        Assert.Contains("NamespaceUri", row.Problem);
     }
 
     [Fact]

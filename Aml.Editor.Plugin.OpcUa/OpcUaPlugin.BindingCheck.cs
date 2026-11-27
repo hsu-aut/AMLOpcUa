@@ -40,8 +40,23 @@ public partial class OpcUaPlugin
     private DispatcherTimer? _checkTimer, _checkFollow;
     private bool _checkFollowing, _movingCheckRow;
 
-    /// <summary>Raised for every value the check received, so a stale subscription is told from the current one.</summary>
-    private int _checkVersion;
+    /// <summary>The browse paths read during this check, so following a binding reads only those new.</summary>
+    private Dictionary<OpcUaAml.Addressing.UaNodeAddress, string> _checkPaths = new();
+
+    /// <summary>
+    /// The subscription whose values count, and the one being set up while the bindings are read
+    /// anew (0 for none): the old one goes on until the new one exists, so no change is missed.
+    /// </summary>
+    private int _checkVersion, _checkPending, _checkVersions;
+
+    /// <summary>Raised when a check ends, so what was under way for it stops.</summary>
+    private int _checkRun;
+
+    /// <summary>For tests: runs before the bindings are read.</summary>
+    internal Func<Task>? BeforeCheckRowsRead { get; set; }
+
+    /// <summary>For tests: whether a check runs.</summary>
+    internal bool Checking => _checkClient != null;
 
     /// <summary>The rows of the check as the list shows them, first the one that changed last.</summary>
     internal IReadOnlyList<BindingCheckRow> CheckRows => _checkRows;
@@ -71,7 +86,12 @@ public partial class OpcUaPlugin
         _checkDocument = document;
         _checkClient = client;
         _checkUnder = under;
-        if (!await LoadCheckAsync(restart: true)) return;
+        if (!await LoadCheckAsync(restart: true))
+        {
+            // Failed: a list that watches nothing would look live. The status line says why.
+            if (_checkClient != null) await StopBindingCheckAsync();
+            return;
+        }
         if (_checkRows.Count == 0)
         {
             await StopBindingCheckAsync();
@@ -96,7 +116,9 @@ public partial class OpcUaPlugin
     /// <summary>Ends the check and closes the list.</summary>
     internal async Task StopBindingCheckAsync()
     {
-        _checkVersion++;
+        _checkRun++;
+        _checkVersion = _checkPending = 0;
+        _checkPaths = new();
         _checkFollow?.Stop();
         _checkFollow = null;
         _checkTimer?.Stop();
@@ -117,49 +139,64 @@ public partial class OpcUaPlugin
     /// <summary>
     /// Reads the bindings and watches their values. A row whose element and variable
     /// stay keeps what it heard, counted from zero on <paramref name="restart"/>; a
-    /// binding that changed comes new, without a tick. False when the check ended meanwhile.
+    /// binding that changed comes new, without a tick. The values of the subscription
+    /// before go on until the new one exists; when that fails, the list before stays
+    /// with it. False when it failed or the check ended meanwhile.
     /// </summary>
     private async Task<bool> LoadCheckAsync(bool restart)
     {
         var document = _checkDocument;
         var client = _checkClient;
         if (document == null || client == null) return false;
+        var run = _checkRun;
         await _checkGate.WaitAsync();
+        BindingSet? bindings = null;
         try
         {
-            var version = ++_checkVersion;
-            if (_checkWatch != null) { await _checkWatch.DisposeAsync(); _checkWatch = null; }
-            var bindings = BindingSet.Of(document);
-            var found = await BindingCheck.RowsAsync(document, client, _checkUnder);
-            if (version != _checkVersion || !ReferenceEquals(_checkClient, client)) return false;
+            if (run != _checkRun) return false;
+            bindings = BindingSet.Of(document);
+            if (BeforeCheckRowsRead is { } hook) await hook();
+            var found = await BindingCheck.RowsAsync(document, client, _checkUnder, _checkPaths);
+            if (run != _checkRun) return false;
             var before = _checkRows.ToList();
-            var rows = found.Select(r => before.FirstOrDefault(b => Same(b, r)) ?? r).ToList();
+            var kept = new HashSet<BindingCheckRow>();
+            var rows = found.Select(r => before.FirstOrDefault(b => !kept.Contains(b) && Same(b, r)) is { } old && kept.Add(old) ? old : r).ToList();
             if (restart) foreach (var row in rows) row.Restart();
-            foreach (var row in before) row.PropertyChanged -= CheckRow_PropertyChanged;
-            _checkRows.Clear();
-            foreach (var row in rows)
+            var version = ++_checkVersions;
+            // The rows first: the new subscription's first values arrive while it is set up.
+            _checkPending = version;
+            ShowCheckRows(rows);
+            IAsyncDisposable? watch = null;
+            var addresses = rows.Where(r => r.Address != null).Select(r => r.Address!).Distinct().ToList();
+            if (addresses.Count > 0)
             {
-                row.PropertyChanged += CheckRow_PropertyChanged;
-                _checkRows.Add(row);
+                try { watch = await client.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeCheckValue(version, r))); }
+                catch
+                {
+                    if (run == _checkRun) ShowCheckRows(before);
+                    throw;
+                }
             }
-            _checkBindings = bindings;
-            UpdateLiveTabs();
-            UpdateCheckSummary();
-            if (rows.Count == 0) return true;
-            var watch = await client.WatchAsync(rows.Select(r => r.Address).Distinct().ToList(),
-                r => Dispatcher.BeginInvoke(() => TakeCheckValue(version, r)));
             // Ended, disconnected or begun again while the server answered: no one would end this one.
-            if (_released || version != _checkVersion || !ReferenceEquals(_checkClient, client))
+            if (_released || run != _checkRun)
             {
-                await watch.DisposeAsync();
+                if (watch != null) await watch.DisposeAsync();
                 return false;
             }
+            var previous = _checkWatch;
             _checkWatch = watch;
+            _checkVersion = version;
+            _checkPending = 0;
+            _checkBindings = bindings;
+            if (previous != null) await previous.DisposeAsync();
             return true;
         }
-        catch (Exception) when (_released) { return false; }
+        catch (Exception) when (_released || run != _checkRun) { return false; }
         catch (Exception ex)
         {
+            _checkPending = 0;
+            // Not tried again every two seconds; Start again tries again.
+            if (bindings != null) _checkBindings = bindings;
             PluginLog.Error("Checking the bindings failed", ex);
             SetStatus(L.T("Checking the bindings failed: {0}", ex.Message));
             return false;
@@ -170,13 +207,26 @@ public partial class OpcUaPlugin
         }
     }
 
+    private void ShowCheckRows(IReadOnlyList<BindingCheckRow> rows)
+    {
+        foreach (var row in _checkRows) row.PropertyChanged -= CheckRow_PropertyChanged;
+        _checkRows.Clear();
+        foreach (var row in rows)
+        {
+            row.PropertyChanged += CheckRow_PropertyChanged;
+            _checkRows.Add(row);
+        }
+        UpdateLiveTabs();
+        UpdateCheckSummary();
+    }
+
     private static bool Same(BindingCheckRow a, BindingCheckRow b) =>
-        a.Address == b.Address && a.Element == b.Element && a.Owner?.Node == b.Owner?.Node;
+        a.Address == b.Address && a.Element == b.Element && a.Problem == b.Problem && a.Owner?.Node == b.Owner?.Node;
 
     /// <summary>A value the check received: a change lights its row and, unless it changes all the time, puts it first.</summary>
     internal void TakeCheckValue(int version, UaReadResult read)
     {
-        if (version != _checkVersion) return;
+        if (version == 0 || (version != _checkVersion && version != _checkPending)) return;
         var now = DateTime.Now;
         foreach (var row in _checkRows.Where(r => r.Address == read.Address).ToList())
         {
@@ -214,7 +264,17 @@ public partial class OpcUaPlugin
     /// <summary>Bindings changed while checking (bound in the plugin or edited in the editor): the list follows.</summary>
     internal async Task FollowCheckBindingsAsync()
     {
-        if (_checkFollowing || _checkDocument is not { } document || _checkBindings is not { } bindings || BindingSet.Of(document).SameAs(bindings)) return;
+        if (_checkFollowing || _checkDocument is not { } document || _checkBindings is not { } bindings) return;
+        try
+        {
+            if (BindingSet.Of(document).SameAs(bindings)) return;
+        }
+        // Runs from a timer: what fails here must not reach the editor.
+        catch (Exception ex)
+        {
+            PluginLog.Warn($"Looking for changed bindings failed: {ex.Message}");
+            return;
+        }
         _checkFollowing = true;
         try { await LoadCheckAsync(restart: false); }
         finally { _checkFollowing = false; }

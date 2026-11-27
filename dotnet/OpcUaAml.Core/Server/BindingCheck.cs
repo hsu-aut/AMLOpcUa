@@ -16,7 +16,7 @@ namespace OpcUaAml.Server;
 /// A bound value under check: the element, its variable, the value now, when it last
 /// changed and how often since the check began, and whether the person ticked it.
 /// </summary>
-public sealed class BindingCheckRow(InternalElementType? owner, string element, UaNodeAddress address, string variable) : INotifyPropertyChanged
+public sealed class BindingCheckRow(InternalElementType? owner, string element, UaNodeAddress? address, string variable, string? problem = null) : INotifyPropertyChanged
 {
     private bool _checked, _lit, _heard;
 
@@ -26,14 +26,18 @@ public sealed class BindingCheckRow(InternalElementType? owner, string element, 
     /// <summary>The element's path from its instance hierarchy, with the attribute for a binding of an attribute.</summary>
     public string Element { get; } = element;
 
-    public UaNodeAddress Address { get; } = address;
+    /// <summary>The variable; null for a binding that could not be resolved.</summary>
+    public UaNodeAddress? Address { get; } = address;
+
+    /// <summary>Why the binding could not be resolved (a malformed NodeId, a browse path the server does not know); null for one that was.</summary>
+    public string? Problem { get; } = problem;
 
     /// <summary>The variable's browse path on the server, or its NodeId where the server cannot say.</summary>
     public string Variable { get; } = variable;
 
     public string Value { get; private set; } = "";
     public bool Good { get; private set; }
-    public string Status { get; private set; } = "";
+    public string Status { get; private set; } = problem == null ? "" : "Unresolved";
 
     /// <summary>When the value last changed while checking; null before its first change.</summary>
     public DateTime? Last { get; private set; }
@@ -58,15 +62,16 @@ public sealed class BindingCheckRow(InternalElementType? owner, string element, 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>
-    /// A value the server reported. The first one is where the value stands, no change;
-    /// after it a change is another value or another state (good or bad). True for a change.
+    /// A value the server reported. The first good one is where the value stands, no change
+    /// (a server may report BadWaitingForInitialData before it); after it a change is another
+    /// value or another state (good or bad). True for a change.
     /// </summary>
     public bool Take(UaReadResult read, DateTime at)
     {
         var value = read.Good ? read.ValueText ?? "" : "";
         var status = read.Good ? "Good" : read.Status;
         var change = _heard && (value != Value || read.Good != Good);
-        _heard = true;
+        if (read.Good) _heard = true;
         Value = value;
         Good = read.Good;
         Status = status;
@@ -97,21 +102,29 @@ public static class BindingCheck
 {
     /// <summary>
     /// A row for every value bound to this client's server, below <paramref name="under"/>
-    /// and including it when given, in document order, with the variable's browse path.
+    /// and including it when given, in document order, with the variable's browse path; and a
+    /// row, after them, for every binding that could not be resolved, saying why.
+    /// <paramref name="paths"/> keeps the browse paths read, for the next call.
     /// </summary>
     public static async Task<IReadOnlyList<BindingCheckRow>> RowsAsync(CAEXDocument doc, UaClient client, InternalElementType? under,
-        CancellationToken ct = default)
+        IDictionary<UaNodeAddress, string>? paths = null, CancellationToken ct = default)
     {
-        var (targets, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, ct);
+        var unresolved = new List<ValueSnapshot.Unresolved>();
+        var (targets, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, unresolved, ct);
         targets = ValueSnapshot.Below(targets, under);
-        var paths = new Dictionary<UaNodeAddress, string>();
+        paths ??= new Dictionary<UaNodeAddress, string>();
         foreach (var address in targets.Select(t => t.Address).Distinct())
         {
+            if (paths.ContainsKey(address)) continue;
             try { paths[address] = string.Join("/", (await client.PathAsync(address, ct)).Skip(1).Select(p => p.DisplayName)); }
             // No such node or a namespace the server lacks: the row shows the NodeId, and the check tells the rest.
             catch (Exception) when (!ct.IsCancellationRequested) { paths[address] = address.ToString(); }
         }
-        return targets.Select(t => new BindingCheckRow(t.Owner, PathOf(t), t.Address, paths[t.Address] is { Length: > 0 } p ? p : t.Address.ToString())).ToList();
+        var rows = targets.Select(t => new BindingCheckRow(t.Owner, PathOf(t.Owner, t.What), t.Address,
+            paths[t.Address] is { Length: > 0 } p ? p : t.Address.ToString())).ToList();
+        foreach (var u in unresolved.Where(u => under == null || u.Owner.Node == under.Node || u.Owner.Node.Ancestors().Contains(under.Node)))
+            rows.Add(new BindingCheckRow(u.Owner, PathOf(u.Owner, u.What), null, "", u.Reason));
+        return rows;
     }
 
     /// <summary>The check as CSV for <paramref name="culture"/>'s spreadsheet: the server and the time, then a line per row.</summary>
@@ -124,13 +137,13 @@ public static class BindingCheck
         Csv.Line(text, separator, ("Checked at", false), (Time(at), false));
         text.Append(Environment.NewLine);
         Csv.Line(text, separator, ("Checked", false), ("Element", false), ("Variable", false), ("NodeId", false), ("Value", false),
-            ("Last change", false), ("Changes", false));
+            ("Last change", false), ("Changes", false), ("Status", false));
         foreach (var r in rows)
         {
             var number = double.TryParse(r.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? Csv.Number(d, culture) : null;
-            Csv.Line(text, separator, (r.Checked ? "yes" : "no", false), (r.Element, false), (r.Variable, false), (r.Address.ToString(), false),
+            Csv.Line(text, separator, (r.Checked ? "yes" : "no", false), (r.Element, false), (r.Variable, false), (r.Address?.ToString() ?? "", false),
                 (number ?? r.Value, number != null), (r.Last is { } last ? Time(last) : "", false),
-                (r.Changes.ToString(CultureInfo.InvariantCulture), true));
+                (r.Changes.ToString(CultureInfo.InvariantCulture), true), (r.Problem ?? r.Status, false));
         }
         return text.ToString();
     }
@@ -138,16 +151,16 @@ public static class BindingCheck
     private static string Time(DateTime t) => t.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>The element's path from its instance hierarchy; an attribute's binding adds the attribute ("Motor/Speed").</summary>
-    private static string PathOf(ValueSnapshot.Target target)
+    private static string PathOf(InternalElementType owner, string what)
     {
         var parts = new List<string>();
-        for (CAEXBasicObject? o = target.Owner; o is CAEXObject c; o = c.CAEXParent as CAEXBasicObject)
+        for (CAEXBasicObject? o = owner; o is CAEXObject c; o = c.CAEXParent as CAEXBasicObject)
         {
             parts.Insert(0, c.Name);
             if (c is InstanceHierarchyType) break;
         }
         var path = string.Join("/", parts);
-        var own = target.Owner.Name + "/";
-        return target.What.StartsWith(own, StringComparison.Ordinal) ? path + target.What[(own.Length - 1)..] : path;
+        var own = owner.Name + "/";
+        return what.StartsWith(own, StringComparison.Ordinal) ? path + what[(own.Length - 1)..] : path;
     }
 }

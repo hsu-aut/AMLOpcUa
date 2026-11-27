@@ -36,7 +36,8 @@ minor versions.
   element selected in the editor or all, in a list Bindings beside Watched
   and Events. Trigger a signal at the plant: the row whose value changes
   lights up and moves to the top (one that changed more than three times
-  stays where it is), so you see which element reacts. You tick a row, the
+  stays where it is), so you see which element reacts. A binding that
+  cannot be resolved is listed too, with the reason. You tick a row, the
   plugin never does; a row selects its element in the editor. **Start
   again** counts from zero and keeps the ticks, a binding changed meanwhile
   is followed and loses its tick, **Save…** writes CSV with the server and

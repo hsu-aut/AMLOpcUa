@@ -1387,5 +1387,6 @@ internal static class De
         ["Save the list with its ticks, the server and the time as a CSV file, to open in a spreadsheet."] = "Die Liste mit Häkchen, Server und Uhrzeit als CSV-Datei speichern, zum Öffnen in einer Tabellenkalkulation.",
         ["Start again"] = "Neu beginnen",
         ["Watch every bound value (below the element selected in the editor, or all) in the list Bindings: trigger a signal at the plant and see which element reacts. Nothing is written into the document."] = "Alle gebundenen Werte (unter dem im Editor gewählten Element, sonst alle) in der Liste Bindungen beobachten: an der Anlage ein Signal auslösen und sehen, welches Element reagiert. Ins Dokument wird nichts geschrieben.",
+        ["not resolved"] = "nicht aufgelöst",
     };
 }

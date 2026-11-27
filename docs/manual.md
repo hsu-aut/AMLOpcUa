@@ -1155,8 +1155,10 @@ watches every value bound to the connected server, below the element
 selected in the editor or all of them, in the list **Bindings** below the
 address space. The columns are the tick, the element, the variable (its
 browse path), the value now, the time of its last change and how often it
-changed since the check began. The first value of each is where it stands,
-no change.
+changed since the check began. The first good value of each is where it
+stands, no change. A binding that cannot be resolved (a malformed NodeId, a
+browse path or alias the server does not know) has a row too, at the end:
+"not resolved", and why where its variable would be.
 
 A row whose value changes lights up for a moment and moves to the top. A
 value that changes all the time (a counter, a cycle time, a noisy measured
@@ -1169,8 +1171,8 @@ rows ticked already, the line above the list counts them. Clicking a row
 selects its element in the editor, where a wrong binding is put right as
 usual; the list follows a binding changed meanwhile, and that row loses its
 tick. **Start again** counts every change from zero and keeps the ticks.
-**Save…** writes the list as CSV with the server and the time, a simple
-record, not a commissioning protocol. **End** closes the list;
+**Save…** writes the list as CSV with the server, the time and each
+row's status, a simple record, not a commissioning protocol. **End** closes the list;
 disconnecting or opening another document ends it too.
 
 Nothing is written into the document. The check belongs to the feature

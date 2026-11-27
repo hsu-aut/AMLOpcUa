@@ -219,4 +219,71 @@ public class BindingCheckTests
         Assert.Equal(0, rows);
         Assert.Equal(Visibility.Collapsed, entry);
     }
+
+    // Review 2026-11-27: reading the bindings again took the values away until it was done.
+    [Fact]
+    public void A_value_changing_while_the_bindings_are_read_again_still_lights_its_row()
+    {
+        var heard = false;
+        Run(async (plugin, document, client) =>
+        {
+            Bound(Station(document), "Swivel", SwivelSpeed);
+            await Started(plugin);
+            var swivel = plugin.CheckRows[0];
+            plugin.BeforeCheckRowsRead = async () =>
+            {
+                plugin.BeforeCheckRowsRead = null;
+                Assert.True((await client.WriteValueAsync(SwivelSpeed, "1500")).Good);
+                await Until(() => swivel.Changes == 1, 10);
+                heard = swivel.Changes == 1;
+            };
+
+            Bound(Station(document), "Number", StationNumber);
+            await plugin.FollowCheckBindingsAsync();
+        });
+
+        Assert.True(heard);
+    }
+
+    [Fact]
+    public void A_first_start_that_fails_ends_the_check()
+    {
+        (bool Checking, int Rows, Visibility Tab, string Status) after = default;
+        Run(async (plugin, document, _) =>
+        {
+            Bound(Station(document), "Swivel", SwivelSpeed);
+            plugin.BeforeCheckRowsRead = () => throw new InvalidOperationException("server gone");
+
+            await plugin.StartBindingCheckAsync();
+
+            after = (plugin.Checking, plugin.CheckRows.Count, plugin.BindingsTab.Visibility, plugin.StatusText.Text);
+        });
+
+        Assert.Equal((false, 0, Visibility.Collapsed, "Checking the bindings failed: server gone"), after);
+    }
+
+    [Fact]
+    public void Reading_the_bindings_again_failing_keeps_watching_and_does_not_try_every_two_seconds()
+    {
+        var tries = 0;
+        var heard = false;
+        Run(async (plugin, document, client) =>
+        {
+            Bound(Station(document), "Swivel", SwivelSpeed);
+            await Started(plugin);
+            var swivel = plugin.CheckRows[0];
+            plugin.BeforeCheckRowsRead = () => { tries++; throw new InvalidOperationException("server gone"); };
+
+            Bound(Station(document), "Number", StationNumber);
+            await plugin.FollowCheckBindingsAsync();
+            await plugin.FollowCheckBindingsAsync();
+            plugin.BeforeCheckRowsRead = null;
+            Assert.True((await client.WriteValueAsync(SwivelSpeed, "1500")).Good);
+            await Until(() => swivel.Changes == 1, 10);
+            heard = swivel.Changes == 1;
+        });
+
+        Assert.Equal(1, tries);
+        Assert.True(heard);
+    }
 }
