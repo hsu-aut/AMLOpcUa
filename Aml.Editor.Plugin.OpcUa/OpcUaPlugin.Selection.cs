@@ -143,6 +143,7 @@ public partial class OpcUaPlugin
         // would walk the whole document on every click in the tree.
         // Without a sender: another document is watched (Watch).
         if (sender is not System.Xml.Linq.XObject changed || TouchesBindings(changed)) _boundIndex = null;
+        if (sender is not System.Xml.Linq.XObject touched || TouchesLimits(touched)) _limitDirty = true;
     }
 
     /// <summary>

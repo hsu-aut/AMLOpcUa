@@ -39,6 +39,8 @@ public class LocalizationTests
         // And those of the Descriptor check.
         foreach (var description in OpcUaAml.Descriptors.DescriptorRules.Descriptions.Values) keys.Add(description);
         foreach (var template in OpcUaAml.Descriptors.DescriptorTexts.All) keys.Add(template);
+        // And the rules of the limits watched.
+        foreach (var format in OpcUaAml.Server.Limit.RuleFormats) keys.Add(format);
         return keys;
     }
 

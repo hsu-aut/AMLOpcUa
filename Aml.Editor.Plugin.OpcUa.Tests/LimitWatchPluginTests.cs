@@ -178,4 +178,96 @@ public class LimitWatchPluginTests
         Assert.False(off);
         Assert.True(on);
     }
+
+    // Review 2026-11-27: the document was read twice every two seconds while connected, even unchanged.
+    [Fact]
+    public void An_unchanged_document_or_a_value_written_into_it_is_not_read_again()
+    {
+        (int Unchanged, int Value, int Limit) looks = default;
+        Run(async (plugin, document, _) =>
+        {
+            var speed = Speed(document, "0", "1200");
+            await plugin.FollowLimitsAsync();
+            await Until(() => plugin.WatchingLimits, 10);
+            var before = plugin.LimitLooks;
+
+            await plugin.FollowLimitsAsync();
+            await plugin.FollowLimitsAsync();
+            var unchanged = plugin.LimitLooks - before;
+            speed.Attribute["Value"]!.Value = "17";
+            await plugin.FollowLimitsAsync();
+            var value = plugin.LimitLooks - before;
+            speed.Attribute["Value"]!.Constraint.First().OrdinalScaledType!.RequiredMaxValue = "1300";
+            await plugin.FollowLimitsAsync();
+            looks = (unchanged, value, plugin.LimitLooks - before);
+        });
+
+        Assert.Equal((0, 0, 1), looks);
+    }
+
+    // Review 2026-11-27: a watch begun before another document opened took the old document back.
+    [Fact]
+    public void A_document_opened_while_the_watch_begins_is_the_one_watched()
+    {
+        bool watching = true;
+        Run(async (plugin, document, _) =>
+        {
+            Speed(document, "0", "1200");
+            await plugin.FollowLimitsAsync();
+            await Until(() => plugin.WatchingLimits, 10);
+
+            var start = plugin.StartLimitWatchAsync();
+            var other = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+            other.CAEXFile.InstanceHierarchy.Append("Other");
+            plugin.DocumentLoaded(other);
+            await start;
+            await Task.Delay(1500);
+            watching = plugin.WatchingLimits;
+        });
+
+        Assert.False(watching);
+    }
+
+    // Review 2026-11-27: when watching anew failed, a limit out vanished from the list for good.
+    [Fact]
+    public void A_limit_out_stays_in_the_list_when_watching_anew_fails()
+    {
+        (int Rows, bool Out, string Status) after = default;
+        Run(async (plugin, document, client) =>
+        {
+            var speed = Speed(document, "0", "1200");
+            await plugin.FollowLimitsAsync();
+            Assert.True((await client.WriteValueAsync(SwivelSpeed, "1500")).Good);
+            await Until(() => plugin.LimitRows.Count == 1 && plugin.LimitRows[0].Out, 10);
+
+            plugin.BeforeLimitSubscribe = () => throw new InvalidOperationException("the server refused");
+            speed.Attribute["Value"]!.Constraint.First().OrdinalScaledType!.RequiredMaxValue = "1300";
+            await plugin.FollowLimitsAsync();
+            after = (plugin.LimitRows.Count, plugin.LimitRows.FirstOrDefault()?.Out ?? false, plugin.StatusText.Text);
+        });
+
+        Assert.Equal((1, true), (after.Rows, after.Out));
+        Assert.Equal("Watching the limits failed: the server refused", after.Status);
+    }
+
+    // Review 2026-11-27: a value going in and out of its limit took over the status line each time.
+    [Fact]
+    public void A_value_going_out_again_soon_does_not_take_the_status_line_again()
+    {
+        string status = "";
+        Run(async (plugin, document, client) =>
+        {
+            Speed(document, "0", "1200");
+            await plugin.FollowLimitsAsync();
+            Assert.True((await client.WriteValueAsync(SwivelSpeed, "1500")).Good);
+            await Until(() => plugin.LimitRows.Count == 1 && plugin.LimitRows[0].Out, 10);
+            Assert.True((await client.WriteValueAsync(SwivelSpeed, "1000")).Good);
+            await Until(() => !plugin.LimitRows[0].Out, 10);
+            Assert.True((await client.WriteValueAsync(SwivelSpeed, "1600")).Good);
+            await Until(() => plugin.LimitRows[0].Times == 2, 10);
+            status = plugin.StatusText.Text;
+        });
+
+        Assert.Equal("Limit out: Plant/Station/Speed = 1500, allowed 0 to 1200.", status);
+    }
 }

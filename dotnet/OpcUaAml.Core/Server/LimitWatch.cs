@@ -59,6 +59,8 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
                 return (Min is { } min && n < min) || (Max is { } max && n > max);
             case LimitKind.Allowed:
                 if (value == null || value is Array || ValueFormatting.ToAml(value) is not { } text) return null;
+                // An enumeration arrives as its number, its names are allowed (Opc2Aml lists them): no telling which.
+                if (value is not (string or bool) && Number(value) != null && !Allowed.Any(a => Number(a) != null)) return null;
                 return !Allowed.Any(a => Same(a, text, value));
             case LimitKind.AlarmHigh:
                 return Number(value) is { } high && Bound is { } over ? high > over : null;
@@ -85,6 +87,13 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
         _ => ("alarm {0} when not {1}", [Name, Normal == true ? "true" : "false"]),
     };
 
+    /// <summary>The formats <see cref="RuleParts"/> gives, for the plugin's translations.</summary>
+    public static readonly IReadOnlyList<string> RuleFormats =
+    [
+        "exactly {0}", "allowed {0} to {1}", "at least {0}", "at most {0}", "allowed {0}",
+        "alarm {0} above {1}", "alarm {0} below {1}", "alarm {0} when not {1}",
+    ];
+
     /// <summary>The rule in English: "allowed 0 to 3000".</summary>
     public string Rule => string.Format(CultureInfo.InvariantCulture, RuleParts.Format, RuleParts.Args);
 
@@ -100,6 +109,10 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
                 return null;
             case string s:
                 if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out n)) return null;
+                break;
+            // Widened as it is written: 0.1f is 0.1, not 0.10000000149.
+            case float f:
+                n = double.Parse(f.ToString("R", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
                 break;
             case IConvertible c:
                 try { n = c.ToDouble(CultureInfo.InvariantCulture); }

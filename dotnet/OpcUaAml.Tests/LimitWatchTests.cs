@@ -260,4 +260,23 @@ public class LimitWatchTests(DiDocument di) : IClassFixture<DiDocument>
         Assert.Equal("Since;Element;Value;Limit;State;Back at;Times", lines[3]);
         Assert.Equal("2026-11-27 14:29:51;Plant/Station/Speed;1500;allowed 0 to 3000;back;2026-11-27 14:30:02;1", lines[4]);
     }
+
+    // Review 2026-11-27: Opc2Aml lists an enumeration's names as allowed values; the server sends the number.
+    [Fact]
+    public void A_number_cannot_tell_values_allowed_by_name()
+    {
+        Assert.Null(Allowed("Running", "Failed").Outside(0));
+        Assert.Null(Allowed("Running", "Failed").Outside(7u));
+        Assert.False(Allowed("0", "1").Outside(0));
+        Assert.True(Allowed("0", "1").Outside(2));
+    }
+
+    // Review 2026-11-27: a Float widened to a double is a little above or below what it says.
+    [Fact]
+    public void A_float_at_a_limit_is_inside()
+    {
+        Assert.False(Range(null, 0.1).Outside(0.1f));
+        Assert.False(Range(0.7, null).Outside(0.7f));
+        Assert.True(Range(null, 0.1).Outside(0.2f));
+    }
 }

@@ -68,6 +68,14 @@ public partial class OpcUaPlugin
     private DispatcherTimer? _limitFollow;
     private bool _limitFollowing, _movingLimitRow;
 
+    /// <summary>The document changed since the watch last compared its limits and bindings.</summary>
+    private bool _limitDirty = true;
+
+    /// <summary>When the status line last named a limit out; a value going in and out takes it once in this time.</summary>
+    private readonly Dictionary<LimitRow, DateTime> _limitTold = new();
+
+    private static readonly TimeSpan TellAgainAfter = TimeSpan.FromSeconds(30);
+
     /// <summary>The subscription whose values count, the one being set up (0 for none), and how many were made.</summary>
     private int _limitVersion, _limitPending, _limitVersions;
 
@@ -80,10 +88,33 @@ public partial class OpcUaPlugin
     /// <summary>For tests: whether values are watched for their limits.</summary>
     internal bool WatchingLimits => _limitWatch != null;
 
+    /// <summary>For tests: how often following the document read its limits and bindings to compare.</summary>
+    internal int LimitLooks { get; private set; }
+
+    /// <summary>For tests: runs before the values are subscribed.</summary>
+    internal Func<Task>? BeforeLimitSubscribe { get; set; }
+
     /// <summary>A limit's rule as part of a sentence in the plugin's language: "allowed 0 to 3000".</summary>
     internal static string RuleText(Limit limit) => L.T(limit.RuleParts.Format, limit.RuleParts.Args);
 
     private void InitLimitWatch() => LimitList.ItemsSource = _limitItems;
+
+    /// <summary>
+    /// Whether a change of the document's XML can change its limits: anything but a value
+    /// written (the text of a Value attribute's Value, as live values write it), unless that
+    /// is the limit or the normal value of an alarm.
+    /// </summary>
+    internal static bool TouchesLimits(System.Xml.Linq.XObject changed)
+    {
+        // Text replaced comes as the old text removed, without its parent by then, and the new text added under it.
+        if (changed is System.Xml.Linq.XText { Parent: null }) return false;
+        var value = changed as System.Xml.Linq.XElement ?? changed.Parent;
+        if (value?.Name.LocalName != "Value") return true;
+        var attribute = value.Parent;
+        if (attribute?.Name.LocalName != "Attribute" || (string?)attribute.Attribute("Name") != "Value") return true;
+        var owner = attribute.Parent;
+        return owner?.Name.LocalName == "InternalElement" && (string?)owner.Attribute("Name") is "HighLimit" or "LowLimit" or "NormalValue";
+    }
 
     /// <summary>
     /// Watches the limits of the document's values bound to this server, and goes on looking
@@ -91,15 +122,19 @@ public partial class OpcUaPlugin
     /// </summary>
     internal async Task StartLimitWatchAsync()
     {
+        // Another start, a stop or another document while the old watch ends: that one counts.
+        var stopping = StopLimitWatchAsync();
+        var run = _limitRun;
+        await stopping;
         var document = _document;
         var client = _client;
-        await StopLimitWatchAsync();
-        if (document == null || client == null || _released || !Shown(PluginFeature.Watch)) return;
-        var run = _limitRun;
+        if (run != _limitRun || document == null || client == null || _released || !Shown(PluginFeature.Watch)) return;
         _limitDocument = document;
         _limitClient = client;
+        _limitDirty = false;
         await LoadLimitsAsync();
-        if (run != _limitRun) return;
+        if (run != _limitRun || _released) return;
+        _limitFollow?.Stop();
         _limitFollow = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
         _limitFollow.Tick += async (_, _) => await FollowLimitsAsync();
         _limitFollow.Start();
@@ -121,6 +156,7 @@ public partial class OpcUaPlugin
         foreach (var item in _limitItems) item.Detach();
         _limitItems.Clear();
         _limitAll = new();
+        _limitTold.Clear();
         UpdateLiveTabs();
         UpdateLimitSummary();
         if (watch != null) await watch.DisposeAsync();
@@ -151,14 +187,19 @@ public partial class OpcUaPlugin
             var kept = new HashSet<LimitRow>();
             var rows = limits.Select(l => before.FirstOrDefault(b => !kept.Contains(b) && Same(b.Limit, l)) is { } old && kept.Add(old) ? old : new LimitRow(l)).ToList();
             var version = ++_limitVersions;
-            // The rows first: the new subscription's first values arrive while it is set up.
+            // The rows first: the new subscription's first values arrive while it is set up. The
+            // list keeps those of the limits before until it exists.
             _limitPending = version;
-            ShowLimits(rows);
+            _limitAll = rows;
             IAsyncDisposable? watch = null;
             var addresses = rows.Select(r => r.Limit.Address).Distinct().ToList();
             if (addresses.Count > 0)
             {
-                try { watch = await client.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeLimitValue(version, r))); }
+                try
+                {
+                    if (BeforeLimitSubscribe is { } hook) await hook();
+                    watch = await client.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeLimitValue(version, r)));
+                }
                 catch
                 {
                     if (run == _limitRun) ShowLimits(before);
@@ -177,6 +218,7 @@ public partial class OpcUaPlugin
             _limitPending = 0;
             _limitBindings = bindings;
             _limitDefinitions = definitions;
+            ShowLimits(rows);
             if (previous != null) await previous.DisposeAsync();
             return true;
         }
@@ -210,6 +252,7 @@ public partial class OpcUaPlugin
             item.Detach();
             _limitItems.Remove(item);
         }
+        foreach (var gone in _limitTold.Keys.Where(r => !keep.Contains(r)).ToList()) _limitTold.Remove(gone);
         UpdateLiveTabs();
         UpdateLimitSummary();
     }
@@ -238,6 +281,8 @@ public partial class OpcUaPlugin
                 try { _limitItems.Move(at, 0); }
                 finally { _movingLimitRow = false; }
             }
+            if (_limitTold.TryGetValue(row, out var told) && now - told < TellAgainAfter) continue;
+            _limitTold[row] = now;
             PluginLog.Warn($"Limit out: {row.Limit.Element} = {row.Value}, {row.Limit.Rule}.");
             SetStatus(L.T("Limit out: {0} = {1}, {2}.", row.Limit.Element, row.Value, RuleText(row.Limit)));
         }
@@ -250,8 +295,12 @@ public partial class OpcUaPlugin
     internal async Task FollowLimitsAsync()
     {
         if (_limitFollowing || _limitDocument is not { } document || _limitClient == null) return;
+        // Unchanged, or only values written: nothing to compare.
+        if (!_limitDirty && _limitBindings != null) return;
+        _limitDirty = false;
         try
         {
+            LimitLooks++;
             if (_limitBindings != null && _limitDefinitions != null
                 && BindingSet.Of(document).SameAs(_limitBindings) && LimitWatch.Definitions(document) == _limitDefinitions) return;
         }
