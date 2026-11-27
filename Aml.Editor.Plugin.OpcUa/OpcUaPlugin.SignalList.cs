@@ -88,7 +88,7 @@ public partial class OpcUaPlugin
             EndCancellable();
             SetBusy(false, null);
         }
-        if (_released || !ReferenceEquals(_document, document) || !ReferenceEquals(_client, client)) return;
+        if (_released || !ReferenceEquals(_document, document) || !Connected(client)) return;
 
         var file = Path.GetFileName(path);
         var window = new SignalListWindow(book, file, client.EndpointUrl, start?.DisplayName ?? L.T("the whole server"),

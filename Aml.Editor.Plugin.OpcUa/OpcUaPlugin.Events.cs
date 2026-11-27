@@ -253,7 +253,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     /// <summary>Receives the connected server's events, after a ConditionRefresh for the alarms already active.</summary>
     internal async Task StartEventsAsync()
     {
-        var client = _client;
+        var client = Primary;
         if (client == null || _eventSubscription != null || _eventsStarting) return;
         _eventsStarting = true;
         var server = client.ServerName;
@@ -263,7 +263,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
             _eventServer = server;
             var subscription = await client.SubscribeEventsAsync(e => _inbox.Enqueue((e, server)));
             // Closed or disconnected while the server answered: no one would end it.
-            if (_released || !ReferenceEquals(_client, client))
+            if (_released || !Connected(client))
             {
                 await subscription.DisposeAsync();
                 return;
@@ -331,7 +331,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
             SetStatus(L.T("The alarm has changed; select it again."));
             return;
         }
-        var client = _client;
+        var client = Primary;
         if (client == null) return;
         var shown = row.Event;
         try

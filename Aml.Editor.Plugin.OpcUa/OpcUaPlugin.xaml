@@ -567,6 +567,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -613,6 +614,11 @@
                                         <TextBlock x:Name="ConnectText" Text="{l:T 'Connect'}" Style="{StaticResource Label}"/>
                                     </StackPanel>
                                 </Button>
+                                <Button x:Name="AddServerButton" Click="AddServerButton_Click" Margin="6,0,0,0" Padding="4,1" Visibility="Collapsed"
+                                        AutomationProperties.Name="{l:T 'Connect one more server…'}"
+                                        ToolTip="{l:T 'Connect one more server: the ones connected stay, each gets a node of its own in the address space.'}">
+                                    <TextBlock Style="{StaticResource IconText}" Text="&#xE710;" Foreground="{DynamicResource Exchange}" Margin="0"/>
+                                </Button>
                                 <Button x:Name="PracticePlantButton" Click="PracticePlantButton_Click" Margin="6,0,0,0" Padding="4,1"
                                         ToolTip="{l:T 'Start the MPS 500 learning factory of the Helmut Schmidt University as an OPC UA server on this computer, with simulated values, to connect to and practise on. Click again to stop it.'}">
                                     <StackPanel Orientation="Horizontal">
@@ -622,6 +628,8 @@
                                 </Button>
                                 <guide:HelpButton Topic="server.connection"/>
                             </StackPanel>
+                            <!-- From the second connection on: a dot for each server, a click selects it, the cross ends it. -->
+                            <WrapPanel x:Name="ConnectionsBar" Grid.Row="2" Grid.ColumnSpan="3" Visibility="Collapsed"/>
                         </Grid>
                     </Border>
 

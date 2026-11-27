@@ -1,0 +1,278 @@
+// Several servers at once: a line has a PLC for each station, a model binds values
+// to all of them. The plugin holds a list of connections in the order they were made.
+// Commands on a node act on the server of that node (the current connection); the
+// value commands (live values, watching, checking, limits, events) stay with the
+// first server for now. One connection looks as before; from the second on, the
+// connection band shows a dot for each and the address space a node for each.
+
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Aml.Editor.Plugin.OpcUa.Diagnostics;
+using Aml.Editor.Plugin.OpcUa.Localization;
+using OpcUaAml.Server;
+
+namespace Aml.Editor.Plugin.OpcUa;
+
+/// <summary>A connection to a server: the client, the address it was reached at, and the name it shows by.</summary>
+internal sealed class ServerConnection(UaClient client, string url, string name)
+{
+    public UaClient Client { get; } = client;
+    public string Url { get; } = url;
+    public string Name { get; } = name;
+}
+
+public partial class OpcUaPlugin
+{
+    /// <summary>The connections, in the order they were made; the first is the one the value commands use.</summary>
+    private readonly List<ServerConnection> _connections = new();
+
+    internal IReadOnlyList<ServerConnection> Connections => _connections;
+
+    /// <summary>The server of the node selected in the address space, else the first: the one a command acts on.</summary>
+    private UaClient? _client => CurrentConnection?.Client;
+
+    /// <summary>For tests: the client a command acts on now.</summary>
+    internal UaClient? CurrentClient => _client;
+
+    private ServerConnection? CurrentConnection => ConnectionOf(AddressTree?.SelectedItem as DependencyObject);
+
+    /// <summary>The first connection: live values, watching, checking, limits and events use it.</summary>
+    private UaClient? Primary => _connections.Count > 0 ? _connections[0].Client : null;
+
+    /// <summary>Whether <paramref name="client"/> is still one of the connections.</summary>
+    private bool Connected(UaClient? client) => client != null && _connections.Any(c => ReferenceEquals(c.Client, client));
+
+    /// <summary>For tests: where the plugin's client keeps its certificates; the usual place when null.</summary>
+    internal string? ClientPkiRoot { get; set; }
+
+    /// <summary>For tests: answers the window of Add server; true connects.</summary>
+    internal Func<AddServerWindow, bool>? ShowAddServer { get; set; }
+
+    /// <summary>The connection a tree item belongs to: the server node above it, else the first connection.</summary>
+    private ServerConnection? ConnectionOf(DependencyObject? item)
+    {
+        for (var o = item; o != null; o = (o as FrameworkElement)?.Parent)
+            if (o is TreeViewItem { Tag: ServerConnection c }) return c;
+        return _connections.FirstOrDefault();
+    }
+
+    /// <summary>Whether two clients are connected to the same server: the same ApplicationUri, or the same address.</summary>
+    private static bool SameServer(UaClient a, string urlA, UaClient b, string urlB) =>
+        (a.ServerUri != null && b.ServerUri != null && OwnApplicationUris.Same(a.ServerUri, b.ServerUri))
+        || string.Equals(urlA.TrimEnd('/'), urlB.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The name of a new connection: the server's own, with its address where another connection has it already.</summary>
+    private string NameOf(UaClient client, string url)
+    {
+        var name = client.ServerName;
+        if (_connections.All(c => c.Name != name)) return name;
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) ? $"{name} ({uri.Host}:{uri.Port})" : $"{name} ({url})";
+    }
+
+    private void AddServerButton_Click(object sender, RoutedEventArgs e) => _ = AddServerAsync();
+
+    /// <summary>Add server…: connects one more server, with the address, security and user its window gives.</summary>
+    internal async Task AddServerAsync()
+    {
+        if (_busy) return;
+        var window = new AddServerWindow(_settings.RecentEndpoints, _settings.UseSecurity) { Owner = Window.GetWindow(this) };
+        var ok = ShowAddServer != null ? ShowAddServer(window) : window.ShowDialog() == true;
+        var url = window.Address.Text.Trim();
+        if (!ok || url.Length == 0) return;
+        SetBusy(true, L.T("Connecting to {0} …", url));
+        var token = BeginCancellable();
+        try
+        {
+            var options = Options(url, window.Secure.IsChecked == true, window.User.Text, window.Password.Password);
+            var connected = await UntilCancelled(ConnectWithTrustPromptAsync(options, token), token, c => c.DisposeAsync().AsTask());
+            if (_released)
+            {
+                await connected.DisposeAsync();
+                return;
+            }
+            await AttachClientAsync(connected, url);
+        }
+        catch (Exception) when (token.IsCancellationRequested && !_released)
+        {
+            PluginLog.Info($"Connecting to {url} cancelled.");
+            SetStatus(L.T("Connecting to {0} cancelled.", url));
+        }
+        catch (Exception ex)
+        {
+            var (text, isError) = DescribeConnectFailure(ex, url, Options(url, false, "", "").PkiRoot);
+            if (!isError) PluginLog.Info(text);
+            else if (ex is UaConnectionException or ClientRefusedException) PluginLog.Error(text);
+            else PluginLog.Error($"Connecting to {url} failed", ex);
+            SetStatus(text);
+        }
+        finally
+        {
+            EndCancellable();
+            SetBusy(false, null);
+            UpdateServerState();
+        }
+    }
+
+    /// <summary>How to connect to <paramref name="url"/>: secured or not, as a user or anonymous.</summary>
+    private UaConnectOptions Options(string url, bool secure, string user, string password)
+    {
+        var options = new UaConnectOptions
+        {
+            EndpointUrl = url,
+            UseSecurity = secure,
+            UserName = string.IsNullOrWhiteSpace(user) ? null : user.Trim(),
+            Password = password,
+        };
+        return ClientPkiRoot == null ? options : new UaConnectOptions
+        {
+            EndpointUrl = url, UseSecurity = secure, UserName = options.UserName, Password = password, PkiRoot = ClientPkiRoot,
+        };
+    }
+
+    /// <summary>
+    /// Ends the connection to one server; the others stay. Ending the first ends what the
+    /// value commands do with it (live values, watching, checking, limits, events).
+    /// </summary>
+    internal async Task DisconnectAsync(UaClient client)
+    {
+        var connection = _connections.FirstOrDefault(c => ReferenceEquals(c.Client, client));
+        if (connection == null) return;
+        if (_connections.Count == 1)
+        {
+            await DisconnectAsync();
+            return;
+        }
+        var primary = ReferenceEquals(Primary, client);
+        _connections.Remove(connection);
+        SetBusy(true, L.T("Disconnecting …"));
+        try
+        {
+            if (primary) await StopValueCommandsAsync();
+            await client.DisposeAsync();
+        }
+        finally
+        {
+            SetBusy(false, null);
+        }
+        RefreshConnectionsBar();
+        await LoadRootAsync();
+        UpdateServerState();
+        if (primary && _document != null) await StartLimitWatchAsync();
+        PluginLog.Info($"Disconnected from {connection.Name} ({connection.Url}).");
+        SetStatus(L.T("Disconnected from {0}; {1} server(s) still connected.", connection.Name, _connections.Count));
+    }
+
+    /// <summary>Ends what the value commands do with the first server.</summary>
+    private async Task StopValueCommandsAsync()
+    {
+        await StopLiveAsync();
+        await StopEventsAsync();
+        if (_watch != null) { await _watch.DisposeAsync(); _watch = null; }
+        _watchRows.Clear();
+        await StopBindingCheckAsync();
+        await StopLimitWatchAsync();
+        UpdateLiveTabs();
+    }
+
+    /// <summary>The dots of the connections, from the second on: name, address, whether it answers, and a cross to end it.</summary>
+    private void RefreshConnectionsBar()
+    {
+        ConnectionsBar.Children.Clear();
+        ConnectionsBar.Visibility = _connections.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (_connections.Count < 2) return;
+        var palette = ThemePalette.Current(this);
+        foreach (var c in _connections)
+        {
+            var reachable = c.Client.Reachable;
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new Ellipse
+            {
+                Width = 8, Height = 8, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center,
+                Fill = new SolidColorBrush(reachable ? Color.FromRgb(0x2E, 0x9E, 0x4F) : Color.FromRgb(0xD1, 0x34, 0x38)),
+            });
+            row.Children.Add(new TextBlock { Text = c.Name, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock
+            {
+                Text = reachable ? c.Url : L.T("{0} (not answering)", c.Url), FontSize = 11, Margin = new Thickness(6, 0, 0, 0),
+                Foreground = DialogKit.Muted, VerticalAlignment = VerticalAlignment.Center,
+            });
+            var close = new Button
+            {
+                Content = new TextBlock { Style = (Style)FindResource("IconText"), Text = "", FontSize = 9, Margin = new Thickness(0) },
+                Padding = new Thickness(3, 1, 3, 1), Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T("Disconnect from {0}", c.Name),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(close, L.T("Disconnect from {0}", c.Name));
+            var client = c.Client;
+            close.Click += async (_, _) => await DisconnectAsync(client);
+            row.Children.Add(close);
+            var chip = new Border
+            {
+                Child = row, CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 4, 2), Margin = new Thickness(0, 4, 6, 0),
+                Background = palette.PillOn, ToolTip = $"{c.Name}\n{c.Url}\n{c.Client.ServerUri}\n{SecurityText(c.Client.SecurityMode)}",
+            };
+            System.Windows.Automation.AutomationProperties.SetName(chip, c.Name);
+            // A click on the dot selects the server in the address space.
+            chip.MouseLeftButtonUp += (_, _) =>
+            {
+                if (AddressTree.Items.OfType<TreeViewItem>().FirstOrDefault(i => ReferenceEquals(i.Tag, c)) is { } item) item.IsSelected = true;
+            };
+            ConnectionsBar.Children.Add(chip);
+        }
+    }
+
+    /// <summary>The node of a server in the address space, from the second connection on.</summary>
+    private TreeViewItem ServerItem(ServerConnection c)
+    {
+        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        header.Children.Add(new Ellipse
+        {
+            Width = 8, Height = 8, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
+            Fill = new SolidColorBrush(c.Client.Reachable ? Color.FromRgb(0x2E, 0x9E, 0x4F) : Color.FromRgb(0xD1, 0x34, 0x38)),
+        });
+        header.Children.Add(new TextBlock { Text = c.Name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        header.Children.Add(new TextBlock { Text = c.Url, Foreground = DialogKit.Muted, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        var item = new TreeViewItem { Header = header, Tag = c, IsExpanded = true, ToolTip = $"{c.Url}\n{c.Client.ServerUri}" };
+        System.Windows.Automation.AutomationProperties.SetName(item, c.Name);
+        return item;
+    }
+}
+
+/// <summary>Add server…: the address, security and user of one more server to connect.</summary>
+public sealed class AddServerWindow : Window
+{
+    internal ComboBox Address { get; } = new() { IsEditable = true, Width = 380, HorizontalAlignment = HorizontalAlignment.Left };
+    internal CheckBox Secure { get; } = new() { Margin = new Thickness(0, 10, 0, 0) };
+    internal TextBox User { get; } = new() { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
+    internal PasswordBox Password { get; } = new() { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
+
+    public AddServerWindow(IEnumerable<string> recent, bool secure)
+    {
+        Width = 460;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        foreach (var url in recent) Address.Items.Add(url);
+        Secure.Content = L.T("Secure");
+        Secure.IsChecked = secure;
+        System.Windows.Automation.AutomationProperties.SetName(Address, L.T("Endpoint URL"));
+        System.Windows.Automation.AutomationProperties.SetName(User, L.T("User name"));
+        System.Windows.Automation.AutomationProperties.SetName(Password, L.T("Password"));
+
+        var body = new StackPanel();
+        body.Children.Add(DialogKit.Label(L.T("Endpoint URL"), 0));
+        body.Children.Add(Address);
+        body.Children.Add(Secure);
+        body.Children.Add(DialogKit.Label(L.T("User name (empty for anonymous)")));
+        body.Children.Add(User);
+        body.Children.Add(DialogKit.Label(L.T("Password")));
+        body.Children.Add(Password);
+
+        var ok = DialogKit.Action(L.T("Connect"), primary: true);
+        ok.Click += (_, _) => DialogResult = true;
+        DialogKit.Frame(this, "", DialogKit.Exchange, L.T("Connect one more server"),
+            L.T("The servers connected already stay; the new one gets a node of its own in the address space."),
+            body, null, ok, DialogKit.Action(L.T("Cancel"), cancel: true));
+        Loaded += (_, _) => Address.Focus();
+    }
+}

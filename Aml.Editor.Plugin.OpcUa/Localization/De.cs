@@ -1449,5 +1449,16 @@ internal static class De
         ["alarm {0} above {1}"] = "Alarm {0} über {1}",
         ["alarm {0} below {1}"] = "Alarm {0} unter {1}",
         ["alarm {0} when not {1}"] = "Alarm {0}, wenn nicht {1}",
+        ["Already connected to {0} ({1})."] = "Mit {0} ({1}) bist du schon verbunden.",
+        ["Connect one more server"] = "Weiteren Server verbinden",
+        ["Connect one more server: the ones connected stay, each gets a node of its own in the address space."] = "Einen weiteren Server verbinden: die verbundenen bleiben, jeder bekommt im Adressraum einen eigenen Knoten.",
+        ["Connect one more server…"] = "Weiteren Server verbinden…",
+        ["Connected to {0} as well; {1} servers now."] = "Auch mit {0} verbunden; jetzt {1} Server.",
+        ["Connected to {0} servers"] = "Verbunden mit {0} Servern",
+        ["Connected to {0} servers  ·  {1} not answering"] = "Verbunden mit {0} Servern  ·  {1} antworten nicht",
+        ["Disconnect from {0}"] = "Von {0} trennen",
+        ["Disconnected from {0}; {1} server(s) still connected."] = "Von {0} getrennt; {1} Server weiter verbunden.",
+        ["The servers connected already stay; the new one gets a node of its own in the address space."] = "Die schon verbundenen Server bleiben; der neue bekommt im Adressraum einen eigenen Knoten.",
+        ["{0} (not answering)"] = "{0} (antwortet nicht)",
     };
 }

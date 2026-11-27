@@ -379,9 +379,12 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         try { _eventSubscription?.DisposeAsync().AsTask().Wait(2000); }
         catch { /* shutting down */ }
         _eventSubscription = null;
-        try { _client?.DisposeAsync().AsTask().Wait(3000); }
-        catch { /* shutting down */ }
-        _client = null;
+        foreach (var c in _connections.ToList())
+        {
+            try { c.Client.DisposeAsync().AsTask().Wait(3000); }
+            catch { /* shutting down */ }
+        }
+        _connections.Clear();
         try { _hostFollow?.Dispose(); _host?.DisposeAsync().AsTask().Wait(3000); }
         catch { /* shutting down */ }
         _host = null;

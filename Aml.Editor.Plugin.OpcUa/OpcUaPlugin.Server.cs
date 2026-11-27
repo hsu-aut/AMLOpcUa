@@ -25,7 +25,6 @@ namespace Aml.Editor.Plugin.OpcUa;
 
 public partial class OpcUaPlugin : ISupportsSelection
 {
-    private UaClient? _client;
     private IAsyncDisposable? _watch;
     private LiveValues? _live;
     /// <summary>While values are kept live: looks every two seconds whether the bindings changed.</summary>
@@ -153,8 +152,8 @@ public partial class OpcUaPlugin : ISupportsSelection
         ConnectButton_Click(sender, e);
     }
 
-    /// <summary>Keeps an endpoint at the top of the recently used ones.</summary>
-    private void RememberEndpoint(string url)
+    /// <summary>Keeps an endpoint at the top of the recently used ones; <paramref name="show"/> puts it into the box.</summary>
+    private void RememberEndpoint(string url, bool show = true)
     {
         _settings.RecentEndpoints.RemoveAll(u => string.Equals(u, url, StringComparison.OrdinalIgnoreCase));
         _settings.RecentEndpoints.Insert(0, url);
@@ -162,7 +161,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         _settings.Save();
         EndpointBox.ItemsSource = null;
         EndpointBox.ItemsSource = _settings.RecentEndpoints;
-        EndpointBox.Text = url;
+        if (show) EndpointBox.Text = url;
     }
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
@@ -216,21 +215,34 @@ public partial class OpcUaPlugin : ISupportsSelection
     /// <summary>Takes a connected client: follows whether it answers, remembers the endpoint, shows the address space.</summary>
     internal async Task AttachClientAsync(UaClient client, string url)
     {
-        _client = client;
+        // A server connected already is not connected twice: its values would come twice.
+        if (_connections.FirstOrDefault(c => SameServer(c.Client, c.Url, client, url)) is { } existing)
+        {
+            await client.DisposeAsync();
+            PluginLog.Info($"Already connected to {existing.Name} at {existing.Url}; {url} not connected again.");
+            SetStatus(L.T("Already connected to {0} ({1}).", existing.Name, existing.Url));
+            return;
+        }
+        var first = _connections.Count == 0;
+        _connections.Add(new ServerConnection(client, url, NameOf(client, url)));
         client.ReachableChanged += reachable => Dispatcher.BeginInvoke(() =>
         {
-            if (!ReferenceEquals(_client, client)) return;
+            if (!Connected(client)) return;
             if (reachable) PluginLog.Info($"{url} answers again.");
             else PluginLog.Warn($"{url} does not answer any more.");
             SetStatus(reachable ? L.T("{0} answers again.", url) : L.T("{0} does not answer any more. Disconnect, and connect again once it is back.", url));
+            RefreshConnectionsBar();
             UpdateServerState();
         });
         PluginLog.Info($"Connected to {url} ({client.SecurityMode}); {client.NamespaceTable.Count} namespaces.");
-        SetStatus(L.T("Connected to {0}.", url));
-        RememberEndpoint(url);
+        SetStatus(first ? L.T("Connected to {0}.", url) : L.T("Connected to {0} as well; {1} servers now.", url, _connections.Count));
+        RememberEndpoint(url, show: first);
+        RefreshConnectionsBar();
+        UpdateServerState();
         await LoadRootAsync();
         // The history says which server its rows came from; it stays across connections.
         AddConnectedRow(client);
+        if (!first) return;
         // Hidden events are not received: their list could not be seen.
         if (_settings.ReceiveEvents && Shown(PluginFeature.Events)) await StartEventsAsync();
         // The limits the document sets are watched from now on; without any, nothing is subscribed.
@@ -281,15 +293,12 @@ public partial class OpcUaPlugin : ISupportsSelection
     /// instead of trusting silently. Trusted, exactly that certificate is kept,
     /// so the next connection checks it again: a different one is asked about.
     /// </summary>
-    private async Task<UaClient> ConnectWithTrustPromptAsync(string url, CancellationToken ct)
+    private Task<UaClient> ConnectWithTrustPromptAsync(string url, CancellationToken ct) =>
+        ConnectWithTrustPromptAsync(Options(url, _settings.UseSecurity, UserBox.Text, PasswordBox.Password), ct);
+
+    private async Task<UaClient> ConnectWithTrustPromptAsync(UaConnectOptions options, CancellationToken ct)
     {
-        var options = new UaConnectOptions
-        {
-            EndpointUrl = url,
-            UseSecurity = _settings.UseSecurity,
-            UserName = string.IsNullOrWhiteSpace(UserBox.Text) ? null : UserBox.Text.Trim(),
-            Password = PasswordBox.Password,
-        };
+        var url = options.EndpointUrl;
         try
         {
             return await UaClient.ConnectAsync(options, ct);
@@ -380,14 +389,14 @@ public partial class OpcUaPlugin : ISupportsSelection
     private async void WatchButton_Click(object sender, RoutedEventArgs e)
     {
         var node = SelectedNode;
-        if (node == null || _client == null || node.NodeClass != "Variable") return;
+        if (node == null || Primary == null || !ReferenceEquals(_client, Primary) || node.NodeClass != "Variable") return;
         if (_watchRows.Any(r => r.Address == node.Address)) return;
         var row = new WatchRow { Address = node.Address, Node = node.DisplayName };
         // Its unit, where the server states one, before the first value arrives, so the
         // recording has it from the start; read once, a unit does not move.
         try
         {
-            if (_client is { } client && await client.ReadEngineeringUnitsAsync(node.Address) is { } unit) row.SetUnit(unit.DisplayName);
+            if (Primary is { } client && await client.ReadEngineeringUnitsAsync(node.Address) is { } unit) row.SetUnit(unit.DisplayName);
         }
         catch (Exception ex) { PluginLog.Info($"No unit read for {node.Address}: {ex.Message}"); }
         if (_released || _watchRows.Any(r => r.Address == node.Address)) return;
@@ -462,7 +471,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             if (_watch != null) { await _watch.DisposeAsync(); _watch = null; }
             WatchList.ItemsSource = _watchRows;
             UpdateLiveTabs();
-            var client = _client;
+            var client = Primary;
             if (client == null || _watchRows.Count == 0) return;
             var rows = _watchRows.ToDictionary(r => r.Address);
             // The server sends every watched value once more; the recording keeps it once.
@@ -473,7 +482,7 @@ public partial class OpcUaPlugin : ISupportsSelection
                     if (rows.TryGetValue(r.Address, out var row)) RecordWatchValue(row, r);
                 }));
             // Closed or disconnected while the server answered: no one would end this subscription.
-            if (_released || !ReferenceEquals(_client, client))
+            if (_released || !Connected(client))
             {
                 await watch.DisposeAsync();
                 return;
@@ -646,20 +655,15 @@ public partial class OpcUaPlugin : ISupportsSelection
         // The commands go first: ending the subscriptions of a server that is gone
         // takes as long as the stack waits, and meanwhile nothing may use the session
         // or start a second disconnect.
-        var client = _client;
-        _client = null;
+        var clients = _connections.Select(c => c.Client).ToList();
+        _connections.Clear();
         AddressTree.Items.Clear();
+        RefreshConnectionsBar();
         SetBusy(true, L.T("Disconnecting …"));
         try
         {
-            await StopLiveAsync();
-            await StopEventsAsync();
-            if (_watch != null) { await _watch.DisposeAsync(); _watch = null; }
-            _watchRows.Clear();
-            await StopBindingCheckAsync();
-            await StopLimitWatchAsync();
-            UpdateLiveTabs();
-            if (client != null) await client.DisposeAsync();
+            await StopValueCommandsAsync();
+            foreach (var client in clients) await client.DisposeAsync();
         }
         finally
         {
@@ -888,7 +892,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             SetBusy(false, null);
         }
         // Closed or disconnected while reading: the files are written, and nothing more is done with them.
-        if (_released || !ReferenceEquals(_client, client)) return;
+        if (_released || !Connected(client)) return;
 
         try
         {
@@ -1049,7 +1053,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             return;
         }
         finally { SetBusy(false, null); }
-        if (_released || !ReferenceEquals(_client, client)) return;
+        if (_released || !Connected(client)) return;
         if (!info.Writable)
         {
             SetStatus(L.T("The server lets '{0}' only be read.", node.DisplayName));
@@ -1100,7 +1104,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             return;
         }
         finally { SetBusy(false, null); }
-        if (_released || !ReferenceEquals(_client, client)) return;
+        if (_released || !Connected(client)) return;
         var window = new CallMethodWindow(method.DisplayName, target.DisplayName, info, async inputs =>
         {
             var answer = await client.CallAsync(target.Address, method.Address, inputs);
@@ -1160,7 +1164,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         }
         // Another document opened, the plugin closed or the server left while reading:
         // the models are those of a document no longer open.
-        if (_released || !ReferenceEquals(_document, document) || !ReferenceEquals(_client, client)) return;
+        if (_released || !ReferenceEquals(_document, document) || !Connected(client)) return;
         if (found.Variables.Count == 0)
         {
             SetStatus(start == null ? L.T("The server has no variables to bind.") : L.T("The server has no variables below {0}.", start.DisplayName));
@@ -1285,16 +1289,17 @@ public partial class OpcUaPlugin : ISupportsSelection
     private async void SnapshotButton_Click(object sender, RoutedEventArgs e)
     {
         var document = _document;
-        if (document == null || _client == null) return;
+        var primary = Primary;
+        if (document == null || primary == null) return;
         SetBusy(true, L.T("Reading current values …"));
         var token = BeginCancellable();
         try
         {
             // All values are read before any is written: cancelled while reading, the document is as it was.
-            var result = await ValueSnapshot.ApplyAsync(document, _client, token);
+            var result = await ValueSnapshot.ApplyAsync(document, primary, token);
             foreach (var p in result.Problems) PluginLog.Warn(p);
-            PluginLog.Info($"Snapshot from {_client.EndpointUrl}: {result}.");
-            SetStatus(Summaries.Snapshot(result, _client.EndpointUrl));
+            PluginLog.Info($"Snapshot from {primary.EndpointUrl}: {result}.");
+            SetStatus(Summaries.Snapshot(result, primary.EndpointUrl));
         }
         catch (Exception) when (token.IsCancellationRequested)
         {
@@ -1347,7 +1352,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             EndCancellable();
             SetBusy(false, null);
         }
-        if (_released || !ReferenceEquals(_document, document) || !ReferenceEquals(_client, client)) return;
+        if (_released || !ReferenceEquals(_document, document) || !Connected(client)) return;
         if (rows.Count == 0)
         {
             SetStatus(under == null ? L.T("No value of the document is bound to this server.") : L.T("No value below '{0}' is bound to this server.", under.Name));
@@ -1382,7 +1387,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             return;
         }
         var document = _document;
-        if (document == null || _client == null || _liveStarting) return;
+        if (document == null || Primary == null || _liveStarting) return;
         // A second click while the subscription is set up would start a second one.
         _liveStarting = true;
         UpdateServerState();
@@ -1391,7 +1396,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             // Writes run on the UI thread, and only while the same document is open.
             var token = new object();
             _liveToken = token;
-            var client = _client;
+            var client = Primary!;
             var live = await LiveValues.FollowAsync(document, client,
                 write => Dispatcher.BeginInvoke(() => { if (ReferenceEquals(_document, document) && ReferenceEquals(_liveToken, token)) write(); }),
                 update =>
@@ -1402,14 +1407,14 @@ public partial class OpcUaPlugin : ISupportsSelection
                 });
             // Closed, disconnected or another document opened meanwhile: the subscription
             // would stay with nothing to stop it.
-            if (_released || !ReferenceEquals(_document, document) || !ReferenceEquals(_client, client))
+            if (_released || !ReferenceEquals(_document, document) || !ReferenceEquals(Primary, client))
             {
                 await live.DisposeAsync();
                 return;
             }
             _live = live;
             foreach (var p in _live.Problems) PluginLog.Warn(p);
-            var message = LiveStartText(_live.Count, _live.Skipped, _live.NotOnServer, _client.EndpointUrl);
+            var message = LiveStartText(_live.Count, _live.Skipped, _live.NotOnServer, client.EndpointUrl);
             PluginLog.Info(message);
             SetStatus(message);
             if (_live.Count == 0) await StopLiveAsync();
@@ -1565,7 +1570,9 @@ public partial class OpcUaPlugin : ISupportsSelection
         LiveButton.IsEnabled = !_liveStarting && (_live != null || (connected && _document != null && !_busy));
         LiveText.Text = _live != null ? L.T("Stop keeping values live") : L.T("Keep document values live");
         LiveGlyph.Text = _live != null ? "\uE71A" : "\uE9D9";
-        WatchButton.IsEnabled = connected && SelectedNode?.NodeClass == "Variable";
+        WatchButton.IsEnabled = connected && SelectedNode?.NodeClass == "Variable" && ReferenceEquals(_client, Primary);
+        AddServerButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+        AddServerButton.IsEnabled = !_busy;
         WriteButton.IsEnabled = connected && !_busy && SelectedNode?.NodeClass == "Variable";
         CallButton.IsEnabled = connected && !_busy && SelectedNode?.NodeClass == "Method";
         UnwatchButton.IsEnabled = connected && _watchRows.Count > 0;
@@ -1580,13 +1587,16 @@ public partial class OpcUaPlugin : ISupportsSelection
         ServeSimulateBox.IsEnabled = _host == null;
         ServeTypesBox.IsEnabled = _host == null;
         UpdatePracticePlantButton();
-        var lost = connected && !_client!.Reachable;
-        ServerStateText.Text = (lost ? L.T("Connection lost") : connected ? L.T("Connected  ·  {0}", SecurityText(_client!.SecurityMode)) : L.T("Not connected"))
-                               + (_host != null ? L.T("  ·  serving at {0}", _host.EndpointUrl) : "");
+        var lostCount = _connections.Count(c => !c.Client.Reachable);
+        var lost = connected && lostCount > 0;
+        var state = !connected ? L.T("Not connected")
+            : _connections.Count > 1 ? (lost ? L.T("Connected to {0} servers  ·  {1} not answering", _connections.Count, lostCount) : L.T("Connected to {0} servers", _connections.Count))
+            : lost ? L.T("Connection lost") : L.T("Connected  ·  {0}", SecurityText(_client!.SecurityMode));
+        ServerStateText.Text = state + (_host != null ? L.T("  ·  serving at {0}", _host.EndpointUrl) : "");
         ConnectionDot.Fill = new SolidColorBrush(lost ? Color.FromRgb(0xD1, 0x34, 0x38) : connected ? Color.FromRgb(0x2E, 0x9E, 0x4F) : Color.FromRgb(0x9A, 0xA0, 0xA6));
         var palette = ThemePalette.Current(this);
         ConnectionPill.Background = connected ? palette.PillOn : palette.PillIdle;
-        ConnectionPill.ToolTip = connected ? _client!.EndpointUrl : null;
+        ConnectionPill.ToolTip = connected ? string.Join("\n", _connections.Select(c => c.Url)) : null;
     }
 
     /// <summary>

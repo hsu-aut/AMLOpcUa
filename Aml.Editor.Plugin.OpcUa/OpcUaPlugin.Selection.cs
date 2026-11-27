@@ -351,41 +351,57 @@ public partial class OpcUaPlugin
     /// <summary>Counts the loads of the tree; a load overtaken by a newer one drops what it read.</summary>
     private int _rootLoads;
 
-    /// <summary>Fills the tree from the Objects folder; false, with the reason in the status, when the server did not answer.</summary>
+    /// <summary>
+    /// Fills the tree from the Objects folder; from the second connection on, a node for each
+    /// server holds its own. False, with the reason in the status, when a server did not answer.
+    /// </summary>
     internal async Task<bool> LoadRootAsync()
     {
         var load = ++_rootLoads;
         AddressTree.Items.Clear();
         _showChecks.Clear();
-        if (_client == null) return false;
+        if (_connections.Count == 0) return false;
         RefreshInDocument();
         var filter = CurrentFilter();
-        IReadOnlyList<UaBrowseItem> roots;
-        try
+        var all = true;
+        foreach (var connection in _connections.ToList())
         {
-            roots = await _client.BrowseAsync();
-        }
-        catch (Exception ex)
-        {
+            var client = connection.Client;
+            ItemsControl into = AddressTree;
+            if (_connections.Count > 1)
+            {
+                var server = ServerItem(connection);
+                AddressTree.Items.Add(server);
+                into = server;
+            }
+            IReadOnlyList<UaBrowseItem> roots;
+            try
+            {
+                roots = await client.BrowseAsync();
+            }
+            catch (Exception ex)
+            {
+                if (load != _rootLoads) return false;
+                PluginLog.Error($"Browsing the Objects folder of {connection.Url} failed", ex);
+                SetStatus(L.T("The server did not answer: {0} Disconnect and connect again if it restarted.", ex.Message));
+                all = false;
+                continue;
+            }
+            // Two filter boxes clicked quickly, or F5 twice: only the last load fills the tree.
             if (load != _rootLoads) return false;
-            PluginLog.Error("Browsing the Objects folder failed", ex);
-            SetStatus(L.T("The server did not answer: {0} Disconnect and connect again if it restarted.", ex.Message));
-            return false;
+            foreach (var item in roots)
+                if (filter.Shows(item)) into.Items.Add(NodeItem(item, null));
+            await LoadViewsAsync(load, client, into);
+            if (load != _rootLoads) return false;
         }
-        // Two filter boxes clicked quickly, or F5 twice: only the last load fills the tree.
-        if (load != _rootLoads) return false;
-        foreach (var item in roots)
-            if (filter.Shows(item)) AddressTree.Items.Add(NodeItem(item, null));
-        await LoadViewsAsync(load);
-        return true;
+        return all;
     }
 
-    private async Task LoadViewsAsync(int load)
+    private async Task LoadViewsAsync(int load, UaClient client, ItemsControl into)
     {
-        if (_client == null) return;
         try
         {
-            var views = await _client.ViewsAsync();
+            var views = await client.ViewsAsync();
             if (views.Count == 0 || load != _rootLoads) return;
             var folderHeader = new StackPanel { Orientation = Orientation.Horizontal };
             folderHeader.Children.Add(new TextBlock { FontFamily = new FontFamily("Segoe MDL2 Assets"), Text = "\uE890", Margin = new Thickness(18, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = DialogKit.Relate });
@@ -393,7 +409,7 @@ public partial class OpcUaPlugin
             var folder = new TreeViewItem { Header = folderHeader, ToolTip = L.T("The Views the server defines: parts of its address space for a purpose.") };
             System.Windows.Automation.AutomationProperties.SetName(folder, L.T("Views ({0})", views.Count));
             foreach (var v in views) folder.Items.Add(NodeItem(v, v.Address));
-            AddressTree.Items.Add(folder);
+            into.Items.Add(folder);
         }
         catch (Exception ex)
         {
@@ -503,7 +519,8 @@ public partial class OpcUaPlugin
 
         item.Expanded += async (s, e) =>
         {
-            if (e.OriginalSource != item || _client == null) return;
+            // The server of this node, not the one selected: expanding does not select.
+            if (e.OriginalSource != item || ConnectionOf(item)?.Client is not { } client) return;
             if (item.Items.Count != 1 || item.Items[0] as string != Pending) return;
             item.Items.Clear();
             try
@@ -511,7 +528,7 @@ public partial class OpcUaPlugin
                 // A View organizes its nodes by its own references; below them, browsing keeps to the View.
                 var isView = node.NodeClass == "View";
                 var filter = CurrentFilter();
-                foreach (var child in await _client.BrowseAsync(node.Address, isView ? null : view))
+                foreach (var child in await client.BrowseAsync(node.Address, isView ? null : view))
                     if (filter.Shows(child)) item.Items.Add(NodeItem(child, view));
             }
             catch (Exception ex)

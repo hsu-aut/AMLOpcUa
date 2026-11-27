@@ -127,7 +127,7 @@ public partial class OpcUaPlugin
         var run = _limitRun;
         await stopping;
         var document = _document;
-        var client = _client;
+        var client = Primary;
         if (run != _limitRun || document == null || client == null || _released || !Shown(PluginFeature.Watch)) return;
         _limitDocument = document;
         _limitClient = client;

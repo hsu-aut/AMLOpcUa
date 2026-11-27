@@ -40,7 +40,7 @@ public partial class OpcUaPlugin
             SetStatus(L.T("Reading the history failed: {0}", ex.Message));
             return;
         }
-        if (_released || !ReferenceEquals(_client, client)) return;
+        if (_released || !Connected(client)) return;
         if (!keeps)
         {
             SetStatus(L.T("The server keeps no history for '{0}'.", node.DisplayName));

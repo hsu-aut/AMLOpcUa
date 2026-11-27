@@ -79,7 +79,7 @@ public partial class OpcUaPlugin
     internal async Task StartBindingCheckAsync()
     {
         var document = _document;
-        var client = _client;
+        var client = Primary;
         if (document == null || client == null) return;
         var under = ElementSelectedInEditor(document);
         await StopBindingCheckAsync();
