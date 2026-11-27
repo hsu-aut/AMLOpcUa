@@ -774,6 +774,26 @@ known clients may need its administrator to trust that certificate before
 the connection succeeds; which file to hand over is said in
 [Connect an existing plant model to a PLC](#connect-an-existing-plant-model-to-a-plc).
 
+### Several servers at once
+
+A line often has a PLC for each station, and its model binds values to all of
+them. While connected, the button **+** beside **Disconnect** (**Connect one
+more server…**) asks for the address, **Secure**, the user and the password
+of one more server and connects it as well; the servers connected stay. A
+server connected already is not connected twice.
+
+From the second server on, the connection band shows a dot for each server,
+with its name and address: green while it answers, red when it does not. A
+click on a dot selects the server in the address space, its cross disconnects
+that server alone. **Disconnect** ends every connection. The address space
+holds a node for each server, with that server's Objects folder and Views
+below it. A node shows and acts on its own server: its details and value,
+**Write value…**, **Call method…**, **History…**, binding and taking it.
+
+In this version the values kept live, watched, checked and watched for
+limits, and the events, come from the first server connected. **Watch** is
+offered for its nodes only.
+
 ### Browse the address space
 
 The tree on the left starts at the server's Objects folder; the server's

@@ -9,6 +9,15 @@ minor versions.
 
 ### Added
 
+- **Several servers at once**: **+** beside **Disconnect** connects one more
+  server (address, Secure, user and password in a small window); the servers
+  connected stay. From the second on, the connection band shows a dot for
+  each (green, red when it does not answer; a click selects it, its cross
+  disconnects it alone), and the address space a node for each, with its
+  Objects folder below. A node shows and acts on its own server. Values kept
+  live, watched, checked, watched for limits and events still come from the
+  first server. A server connected already is refused.
+
 - **The plant's value after binding**: binding a variable (with **Bind to
   element…** or by dragging) reads it once, and the status line says what the
   plant has beside what the model holds; the model's value stays as it is.
