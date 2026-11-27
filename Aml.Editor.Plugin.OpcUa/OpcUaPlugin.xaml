@@ -689,6 +689,14 @@
                                               ToolTip="{l:T 'Propose a variable of the server for each value of a model of your own, check the proposals and bind them at once; the selected part of the address space narrows the search.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE71B;" Foreground="{DynamicResource Relate}"/></MenuItem.Icon>
                                     </MenuItem>
+                                    <MenuItem x:Name="BindListButton" Header="{l:T 'Bind from signal list…'}" Click="BindListButton_Click"
+                                              ToolTip="{l:T 'Bind the elements a spreadsheet names (xlsx or CSV, any layout) to the variables it names: NodeId, path or name. Each row says what it found; ticked rows are bound.'}">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE9F9;" Foreground="{DynamicResource Relate}"/></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem x:Name="SaveBindingsButton" Header="{l:T 'Save bindings as table…'}" Click="SaveBindingsButton_Click"
+                                              ToolTip="{l:T 'Save every binding to this server as a CSV file: element, attribute, NodeId, path on the server, data type and unit. Read back with Bind from signal list….'}">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE74E;" Foreground="{DynamicResource Plain}"/></MenuItem.Icon>
+                                    </MenuItem>
                                     <Separator/>
                                     <MenuItem x:Name="SnapshotButton" Header="{l:T 'Read values into document'}" Click="SnapshotButton_Click"
                                               ToolTip="{l:T 'Read the value of every element bound to this server into the document, once.'}">

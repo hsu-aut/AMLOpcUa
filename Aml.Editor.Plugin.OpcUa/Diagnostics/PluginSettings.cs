@@ -56,6 +56,10 @@ public sealed class PluginSettings
     /// <summary>The features hidden, by name (PluginFeatures); a feature not named is shown.</summary>
     public List<string> HiddenFeatures { get; set; } = new();
 
+    /// <summary>The columns of the last signal list bound from: their heading, or "#" and their place.</summary>
+    public string? SignalListElement { get; set; }
+    public string? SignalListVariable { get; set; }
+
     /// <summary>
     /// Where the file lies: %APPDATA%\AMLOpcUa. Tests point it elsewhere, or
     /// every plugin they create overwrites the user's settings.

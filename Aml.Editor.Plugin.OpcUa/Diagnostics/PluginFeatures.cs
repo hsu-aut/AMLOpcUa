@@ -40,7 +40,7 @@ public static class PluginFeatures
         [PluginFeature.LiveValues] = ["LiveButton", "SnapshotButton"],
         [PluginFeature.Watch] = ["WatchButton", "UnwatchButton", "SaveWatchButton", "CheckBindingsButton", "WatchTab"],
         [PluginFeature.Events] = ["ReceiveEventsItem", "ReceiveEventsToggle", "EventsTab"],
-        [PluginFeature.BindModel] = ["BindModelButton"],
+        [PluginFeature.BindModel] = ["BindModelButton", "BindListButton", "SaveBindingsButton"],
         [PluginFeature.WriteModel] = ["WriteModelButton"],
         [PluginFeature.WriteCall] = ["WriteButton", "CallButton"],
         [PluginFeature.Namespaces] = ["ImportButton", "ExportButton", "InstanceButton", "CloudButton", "OpcfButton", "NamespaceArea", "LogSplitter"],

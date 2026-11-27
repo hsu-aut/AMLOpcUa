@@ -1553,6 +1553,8 @@ public partial class OpcUaPlugin : ISupportsSelection
         ClearSelectionButton.IsEnabled = _items.Count > 0 || _excluded.Count > 0;
         BindButton.IsEnabled = hasNode;
         BindModelButton.IsEnabled = connected && _document != null && !_busy;
+        BindListButton.IsEnabled = connected && _document != null && !_busy;
+        SaveBindingsButton.IsEnabled = connected && _document != null && !_busy;
         SnapshotButton.IsEnabled = connected && _document != null && !_busy;
         WriteModelButton.IsEnabled = connected && _document != null && !_busy;
         CheckBindingsButton.IsEnabled = connected && _document != null && !_busy;
