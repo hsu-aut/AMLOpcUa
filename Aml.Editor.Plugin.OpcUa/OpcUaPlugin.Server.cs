@@ -126,6 +126,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         MirrorMaxNodesBox.Text = _settings.MirrorMaxNodes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         InitSelection();
         InitBindingCheck();
+        InitLimitWatch();
         UpdateServerState();
     }
 
@@ -232,6 +233,8 @@ public partial class OpcUaPlugin : ISupportsSelection
         AddConnectedRow(client);
         // Hidden events are not received: their list could not be seen.
         if (_settings.ReceiveEvents && Shown(PluginFeature.Events)) await StartEventsAsync();
+        // The limits the document sets are watched from now on; without any, nothing is subscribed.
+        await StartLimitWatchAsync();
     }
 
     /// <summary>The width the endpoint URL keeps at least before user, password and Secure leave its line.</summary>
@@ -654,6 +657,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             if (_watch != null) { await _watch.DisposeAsync(); _watch = null; }
             _watchRows.Clear();
             await StopBindingCheckAsync();
+            await StopLimitWatchAsync();
             UpdateLiveTabs();
             if (client != null) await client.DisposeAsync();
         }

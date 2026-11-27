@@ -1084,6 +1084,68 @@
                                 </ListView>
                             </DockPanel>
                         </TabItem>
+                        <TabItem x:Name="LimitsTab" Header="{l:T 'Limits'}" HeaderTemplate="{StaticResource SmallTabHeader}" Visibility="Collapsed">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                    <Button x:Name="SaveLimitsButton" Click="SaveLimitsButton_Click"
+                                            ToolTip="{l:T 'Save the limits that were out, with the server and the time, as a CSV file to open in a spreadsheet.'}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource IconText}" Text="&#xE74E;" Foreground="{DynamicResource Plain}"/>
+                                            <TextBlock Text="{l:T 'Save…'}" Style="{StaticResource Label}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock x:Name="LimitsSummary" Margin="12,0,0,0" VerticalAlignment="Center"
+                                               ToolTip="{l:T 'The limits the document sets for bound values: minimum and maximum or the values allowed (constraints), and alarms made with Create alarm. Nothing is written into the plant.'}"/>
+                                </WrapPanel>
+                                <ListView x:Name="LimitList" MaxHeight="220" BorderThickness="0" SelectionMode="Single" SelectionChanged="LimitList_SelectionChanged">
+                                    <ListView.View>
+                                        <GridView>
+                                            <GridViewColumn Header="{l:T 'Since'}" Width="70" DisplayMemberBinding="{Binding Since, StringFormat=HH:mm:ss}"/>
+                                            <GridViewColumn Header="{l:T 'Element'}" Width="220">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Element}" ToolTip="{Binding Element}"/>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:T 'Value'}" Width="100">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock x:Name="Value" Text="{Binding Value}" FontFamily="Consolas"/>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding Out}" Value="True">
+                                                                <Setter TargetName="Value" Property="Foreground" Value="#C03030"/>
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:T 'Limit'}" Width="200">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Rule}" ToolTip="{Binding Message}"/>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:T 'State'}" Width="150">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock x:Name="State" Text="{Binding State}"/>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding Out}" Value="True">
+                                                                <Setter TargetName="State" Property="Foreground" Value="#C03030"/>
+                                                                <Setter TargetName="State" Property="FontWeight" Value="SemiBold"/>
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{l:T 'Times'}" Width="50" DisplayMemberBinding="{Binding Times}"/>
+                                        </GridView>
+                                    </ListView.View>
+                                </ListView>
+                            </DockPanel>
+                        </TabItem>
                     </TabControl>
                 </Grid>
             </TabItem>

@@ -1,0 +1,307 @@
+// Watch limits: while connected, the values bound to this server are checked
+// against the limits the document sets for them (constraints of their
+// attributes, alarms made with Create alarm…). A value out of its limit puts
+// its row first in the list Limits beside Watched, Events and Bindings and
+// says so in the status line; a value back inside says when. It starts by
+// itself and does nothing for a document without limits; it follows bindings
+// and limits changed meanwhile. Nothing is written into the document or the plant.
+
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using Aml.Editor.Plugin.Contracts;
+using Aml.Editor.Plugin.OpcUa.Diagnostics;
+using Aml.Editor.Plugin.OpcUa.Localization;
+using Aml.Engine.CAEX;
+using Microsoft.Win32;
+using OpcUaAml.Server;
+
+namespace Aml.Editor.Plugin.OpcUa;
+
+/// <summary>A row of the list Limits: a limit that went out, in the plugin's language.</summary>
+internal sealed class LimitListItem : INotifyPropertyChanged
+{
+    public LimitListItem(LimitRow row)
+    {
+        Row = row;
+        Rule = OpcUaPlugin.RuleText(row.Limit);
+        row.PropertyChanged += Forward;
+    }
+
+    public LimitRow Row { get; }
+    public DateTime? Since => Row.Since;
+    public string Element => Row.Limit.Element;
+    public string Value => Row.Value;
+    public string Rule { get; }
+    public string Message => Row.Limit.Message;
+    public bool Out => Row.Out;
+    public int Times => Row.Times;
+    public string State => Row.Out ? L.T("out") : L.T("back at {0}", Row.Back?.ToString("HH:mm:ss") ?? "");
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public void Detach() => Row.PropertyChanged -= Forward;
+
+    private void Forward(object? sender, PropertyChangedEventArgs e) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+
+    /// <summary>What a screen reader says of the row.</summary>
+    public override string ToString() => $"{Element}: {Value}, {Rule}, {State}";
+}
+
+public partial class OpcUaPlugin
+{
+    /// <summary>The limits that went out since the watch began, the one that went out last first.</summary>
+    private readonly ObservableCollection<LimitListItem> _limitItems = new();
+
+    /// <summary>Every limit watched, out or not.</summary>
+    private List<LimitRow> _limitAll = new();
+
+    private readonly SemaphoreSlim _limitGate = new(1, 1);
+    private IAsyncDisposable? _limitWatch;
+    private UaClient? _limitClient;
+    private CAEXDocument? _limitDocument;
+    private BindingSet? _limitBindings;
+    private string? _limitDefinitions;
+    private DispatcherTimer? _limitFollow;
+    private bool _limitFollowing, _movingLimitRow;
+
+    /// <summary>The subscription whose values count, the one being set up (0 for none), and how many were made.</summary>
+    private int _limitVersion, _limitPending, _limitVersions;
+
+    /// <summary>Raised when the watch ends, so what was under way for it stops.</summary>
+    private int _limitRun;
+
+    /// <summary>For tests: the rows of the list Limits, the one that went out last first.</summary>
+    internal IReadOnlyList<LimitRow> LimitRows => _limitItems.Select(i => i.Row).ToList();
+
+    /// <summary>For tests: whether values are watched for their limits.</summary>
+    internal bool WatchingLimits => _limitWatch != null;
+
+    /// <summary>A limit's rule as part of a sentence in the plugin's language: "allowed 0 to 3000".</summary>
+    internal static string RuleText(Limit limit) => L.T(limit.RuleParts.Format, limit.RuleParts.Args);
+
+    private void InitLimitWatch() => LimitList.ItemsSource = _limitItems;
+
+    /// <summary>
+    /// Watches the limits of the document's values bound to this server, and goes on looking
+    /// for limits and bindings changed meanwhile. Nothing while watching is turned off.
+    /// </summary>
+    internal async Task StartLimitWatchAsync()
+    {
+        var document = _document;
+        var client = _client;
+        await StopLimitWatchAsync();
+        if (document == null || client == null || _released || !Shown(PluginFeature.Watch)) return;
+        var run = _limitRun;
+        _limitDocument = document;
+        _limitClient = client;
+        await LoadLimitsAsync();
+        if (run != _limitRun) return;
+        _limitFollow = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
+        _limitFollow.Tick += async (_, _) => await FollowLimitsAsync();
+        _limitFollow.Start();
+    }
+
+    /// <summary>Ends the watch and closes the list.</summary>
+    internal async Task StopLimitWatchAsync()
+    {
+        _limitRun++;
+        _limitVersion = _limitPending = 0;
+        _limitFollow?.Stop();
+        _limitFollow = null;
+        _limitClient = null;
+        _limitDocument = null;
+        _limitBindings = null;
+        _limitDefinitions = null;
+        var watch = _limitWatch;
+        _limitWatch = null;
+        foreach (var item in _limitItems) item.Detach();
+        _limitItems.Clear();
+        _limitAll = new();
+        UpdateLiveTabs();
+        UpdateLimitSummary();
+        if (watch != null) await watch.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Reads the limits and watches their values. A limit that stays keeps what it heard; one
+    /// that changed comes new. The subscription before goes on until the new one exists; when
+    /// that fails, the limits before stay with it. False when it failed or the watch ended meanwhile.
+    /// </summary>
+    private async Task<bool> LoadLimitsAsync()
+    {
+        var document = _limitDocument;
+        var client = _limitClient;
+        if (document == null || client == null) return false;
+        var run = _limitRun;
+        await _limitGate.WaitAsync();
+        string? definitions = null;
+        BindingSet? bindings = null;
+        try
+        {
+            if (run != _limitRun) return false;
+            definitions = LimitWatch.Definitions(document);
+            bindings = BindingSet.Of(document);
+            var limits = await LimitWatch.LimitsAsync(document, client);
+            if (run != _limitRun) return false;
+            var before = _limitAll;
+            var kept = new HashSet<LimitRow>();
+            var rows = limits.Select(l => before.FirstOrDefault(b => !kept.Contains(b) && Same(b.Limit, l)) is { } old && kept.Add(old) ? old : new LimitRow(l)).ToList();
+            var version = ++_limitVersions;
+            // The rows first: the new subscription's first values arrive while it is set up.
+            _limitPending = version;
+            ShowLimits(rows);
+            IAsyncDisposable? watch = null;
+            var addresses = rows.Select(r => r.Limit.Address).Distinct().ToList();
+            if (addresses.Count > 0)
+            {
+                try { watch = await client.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeLimitValue(version, r))); }
+                catch
+                {
+                    if (run == _limitRun) ShowLimits(before);
+                    throw;
+                }
+            }
+            // Ended, disconnected or begun again while the server answered: no one would end this one.
+            if (_released || run != _limitRun)
+            {
+                if (watch != null) await watch.DisposeAsync();
+                return false;
+            }
+            var previous = _limitWatch;
+            _limitWatch = watch;
+            _limitVersion = version;
+            _limitPending = 0;
+            _limitBindings = bindings;
+            _limitDefinitions = definitions;
+            if (previous != null) await previous.DisposeAsync();
+            return true;
+        }
+        catch (Exception) when (_released || run != _limitRun) { return false; }
+        catch (Exception ex)
+        {
+            _limitPending = 0;
+            // Not tried again every two seconds; the next change of limits or bindings tries again.
+            _limitBindings = bindings;
+            _limitDefinitions = definitions;
+            PluginLog.Error("Watching the limits failed", ex);
+            SetStatus(L.T("Watching the limits failed: {0}", ex.Message));
+            return false;
+        }
+        finally
+        {
+            _limitGate.Release();
+        }
+    }
+
+    private static bool Same(Limit a, Limit b) =>
+        a.Owner.Node == b.Owner.Node && a.Element == b.Element && a.Address == b.Address && a.Kind == b.Kind && a.Rule == b.Rule && a.Message == b.Message;
+
+    /// <summary>The limits watched now; the list keeps the rows of those that stay.</summary>
+    private void ShowLimits(List<LimitRow> rows)
+    {
+        _limitAll = rows;
+        var keep = rows.ToHashSet();
+        foreach (var item in _limitItems.Where(i => !keep.Contains(i.Row)).ToList())
+        {
+            item.Detach();
+            _limitItems.Remove(item);
+        }
+        UpdateLiveTabs();
+        UpdateLimitSummary();
+    }
+
+    /// <summary>A value the watch received: a limit it went out of comes first and is named in the status line.</summary>
+    internal void TakeLimitValue(int version, UaReadResult read)
+    {
+        if (version == 0 || (version != _limitVersion && version != _limitPending)) return;
+        var now = DateTime.Now;
+        var changed = false;
+        foreach (var row in _limitAll.Where(r => r.Limit.Address == read.Address).ToList())
+        {
+            var change = row.Take(read, now);
+            if (change == LimitChange.None) continue;
+            changed = true;
+            if (change == LimitChange.Back)
+            {
+                PluginLog.Info($"Limit back: {row.Limit.Element} = {row.Value}, {row.Limit.Rule}.");
+                continue;
+            }
+            var item = _limitItems.FirstOrDefault(i => i.Row == row);
+            if (item == null) _limitItems.Insert(0, new LimitListItem(row));
+            else if (_limitItems.IndexOf(item) is var at and > 0)
+            {
+                _movingLimitRow = true;
+                try { _limitItems.Move(at, 0); }
+                finally { _movingLimitRow = false; }
+            }
+            PluginLog.Warn($"Limit out: {row.Limit.Element} = {row.Value}, {row.Limit.Rule}.");
+            SetStatus(L.T("Limit out: {0} = {1}, {2}.", row.Limit.Element, row.Value, RuleText(row.Limit)));
+        }
+        if (!changed) return;
+        UpdateLiveTabs();
+        UpdateLimitSummary();
+    }
+
+    /// <summary>Limits or bindings changed while watching (in the plugin or in the editor): the watch follows.</summary>
+    internal async Task FollowLimitsAsync()
+    {
+        if (_limitFollowing || _limitDocument is not { } document || _limitClient == null) return;
+        try
+        {
+            if (_limitBindings != null && _limitDefinitions != null
+                && BindingSet.Of(document).SameAs(_limitBindings) && LimitWatch.Definitions(document) == _limitDefinitions) return;
+        }
+        // Runs from a timer: what fails here must not reach the editor.
+        catch (Exception ex)
+        {
+            PluginLog.Warn($"Looking for changed limits failed: {ex.Message}");
+            return;
+        }
+        _limitFollowing = true;
+        try { await LoadLimitsAsync(); }
+        finally { _limitFollowing = false; }
+    }
+
+    private void UpdateLimitSummary()
+    {
+        var outNow = _limitAll.Count(r => r.Out);
+        LimitsSummary.Text = _limitItems.Count == 0
+            ? L.T("{0} limit(s) watched, none out so far.", _limitAll.Count)
+            : L.T("{0} limit(s) watched, {1} out now.", _limitAll.Count, outNow);
+    }
+
+    /// <summary>A row selects its element in the editor.</summary>
+    private void LimitList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_movingLimitRow || LimitList.SelectedItem is not LimitListItem item) return;
+        Selected?.Invoke(this, new SelectionEventArgs(item.Row.Limit.Owner));
+    }
+
+    private void SaveLimitsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_limitClient is not { } client || _limitItems.Count == 0) return;
+        var dialog = new SaveFileDialog
+        {
+            Title = L.T("Save the limits"),
+            Filter = L.T("CSV, semicolons (*.csv)|*.csv"),
+            FileName = $"limits-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            File.WriteAllText(dialog.FileName, LimitWatch.ToCsv(_limitItems.Select(i => i.Row), client.EndpointUrl, DateTime.Now), new System.Text.UTF8Encoding(true));
+            var text = L.T("Saved {0} limit(s) that were out to {1}.", _limitItems.Count, dialog.FileName);
+            PluginLog.Info(text);
+            SetStatus(text);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error($"Saving the limits to {dialog.FileName} failed", ex);
+            SetStatus(L.T("Saving the limits failed: {0}", ex.Message));
+        }
+    }
+}

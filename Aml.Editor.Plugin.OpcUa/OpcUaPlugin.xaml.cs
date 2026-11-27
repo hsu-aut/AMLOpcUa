@@ -254,6 +254,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         RefreshInDocument();
         _ = StopLiveAsync();
         _ = StopBindingCheckAsync();
+        _ = StopLimitWatchAsync();
         // A closed document is not served on.
         _ = StopServingAsync(L.T("the document was closed"));
         UpdateState();
@@ -291,6 +292,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         AddressTree.Items.Clear();
         _watchRows.Clear();
         _ = StopBindingCheckAsync();
+        _ = StopLimitWatchAsync();
         UpdateLiveTabs();
         _document = null;
         Watch(null);
@@ -369,6 +371,10 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         try { _checkWatch?.DisposeAsync().AsTask().Wait(2000); }
         catch { /* shutting down */ }
         _checkWatch = null;
+        _limitFollow?.Stop();
+        try { _limitWatch?.DisposeAsync().AsTask().Wait(2000); }
+        catch { /* shutting down */ }
+        _limitWatch = null;
         _eventFlush?.Stop();
         try { _eventSubscription?.DisposeAsync().AsTask().Wait(2000); }
         catch { /* shutting down */ }
@@ -410,6 +416,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             _edition = edition;
             _ = StopLiveAsync();
             _ = StopBindingCheckAsync();
+            _ = StopLimitWatchAsync();
             _ = StopServingAsync(L.T("a document of another AutomationML edition was opened"));
             UpdateState();
             UpdateServerState();
@@ -421,6 +428,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         {
             _ = StopLiveAsync();
             _ = StopBindingCheckAsync();
+            _ = StopLimitWatchAsync();
             _ = StopServingAsync(L.T("another document was opened"));
             Watch(document);
             // The path of the document before is not this one's: the editor sends a file's
@@ -436,6 +444,8 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         UpdateState();
         // Serve, Take and the value commands depend on the document too.
         UpdateServerState();
+        // Connected while another document opens: its limits are watched.
+        if (_client != null && !ReferenceEquals(_limitDocument, document)) _ = StartLimitWatchAsync();
     }
 
     // ── commands ────────────────────────────────────────────────────────────

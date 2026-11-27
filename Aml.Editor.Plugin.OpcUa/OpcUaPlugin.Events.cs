@@ -477,13 +477,19 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         var watch = Shown(PluginFeature.Watch);
         // Hidden while checking, the check ends: no one would see or end it.
         if (!watch && _checkClient != null) _ = StopBindingCheckAsync();
+        if (!watch && _limitClient != null) _ = StopLimitWatchAsync();
         var checking = watch && _checkRows.Count > 0;
-        var any = (watch && _watchRows.Count > 0) || checking || (Shown(PluginFeature.Events) && (ReceivingEvents || _events.Count > 0));
+        var limits = watch && _limitAll.Count > 0;
+        var any = (watch && _watchRows.Count > 0) || checking || limits || (Shown(PluginFeature.Events) && (ReceivingEvents || _events.Count > 0));
         LiveTabs.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         WatchTab.Header = _watchRows.Count == 0 ? L.T("Watched") : L.T("Watched ({0})", _watchRows.Count);
         // Watched shows with watching; it stays empty without a watched value, the check's list goes with the check.
         BindingsTab.Visibility = checking ? Visibility.Visible : Visibility.Collapsed;
         BindingsTab.Header = L.T("Bindings ({0})", _checkRows.Count);
+        // The limits watched show while there are any; the header counts those out now.
+        LimitsTab.Visibility = limits ? Visibility.Visible : Visibility.Collapsed;
+        var outNow = _limitAll.Count(r => r.Out);
+        LimitsTab.Header = outNow == 0 ? L.T("Limits") : L.T("Limits ({0})", outNow);
         if (LiveTabs.SelectedItem is TabItem { Visibility: not Visibility.Visible })
             LiveTabs.SelectedItem = LiveTabs.Items.OfType<TabItem>().FirstOrDefault(t => t.Visibility == Visibility.Visible);
     }

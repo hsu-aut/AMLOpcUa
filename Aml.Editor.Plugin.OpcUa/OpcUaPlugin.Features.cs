@@ -108,6 +108,8 @@ public partial class OpcUaPlugin
 
         UpdateEventCommands(_client != null);
         UpdateLiveTabs();
+        // Watching turned on again while connected: the limits are watched again.
+        if (Shown(PluginFeature.Watch) && _client != null && _document != null && _limitDocument == null) _ = StartLimitWatchAsync();
         Tidy(((Panel)ImportButton.Parent).Children.Cast<object>());
         Tidy(((Panel)BindButton.Parent).Children.Cast<object>());
 
