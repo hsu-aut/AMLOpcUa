@@ -43,15 +43,25 @@ internal sealed class LiveSet(IReadOnlyDictionary<UaClient, LiveValues> lives) :
     /// Bindings changed since: each server's live values follow them. Null when nothing changed;
     /// else the set now, the subscriptions made anew (the ones before are ended) and the names.
     /// </summary>
-    public async Task<(LiveSet Set, List<LiveValues> Fresh, List<string> Added, List<string> Removed)?> FollowChangesAsync()
+    public async Task<(LiveSet Set, List<LiveValues> Fresh, List<string> Added, List<string> Removed)?> FollowChangesAsync(
+        Func<UaClient, LiveValues, Task<LiveChange?>>? follow = null)
     {
+        follow ??= (_, live) => live.FollowChangesAsync();
         Dictionary<UaClient, LiveValues>? next = null;
         var fresh = new List<LiveValues>();
         var added = new List<string>();
         var removed = new List<string>();
         foreach (var (client, live) in Lives)
         {
-            if (await live.FollowChangesAsync() is not { } change) continue;
+            LiveChange? change;
+            try { change = await follow(client, live); }
+            // A server not answering keeps its subscription; the others follow, and it is tried again next time.
+            catch (Exception ex)
+            {
+                PluginLog.Warn($"Following changed bindings on {client.EndpointUrl} failed: {ex.Message}");
+                continue;
+            }
+            if (change == null) continue;
             next ??= new Dictionary<UaClient, LiveValues>(Lives);
             next[client] = change.Live;
             fresh.Add(change.Live);
@@ -82,6 +92,15 @@ internal sealed class Subscriptions(IReadOnlyList<IAsyncDisposable> parts) : IAs
 
 public partial class OpcUaPlugin
 {
+    /// <summary>A server came or went while live values started: they start anew once started.</summary>
+    private bool _liveRestartPending;
+
+    /// <summary>For tests: runs while live values start, after the first server's.</summary>
+    internal Func<Task>? DuringLiveStart { get; set; }
+
+    /// <summary>For tests: runs before a server's watched values are subscribed.</summary>
+    internal Func<UaClient, Task>? BeforeWatchSubscribe { get; set; }
+
     /// <summary>For tests: the watched values.</summary>
     internal IReadOnlyList<WatchRow> WatchRows => _watchRows;
 
@@ -96,6 +115,8 @@ public partial class OpcUaPlugin
     {
         RefreshServerColumns();
         if (_live != null) await RestartLiveAsync();
+        // Starting now: what started takes the servers of before; started anew at the end.
+        else if (_liveStarting) _liveRestartPending = true;
         if (_checkClient != null)
         {
             _checkClient = Primary;

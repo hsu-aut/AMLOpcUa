@@ -1463,5 +1463,6 @@ internal static class De
         ["The parts checked on {0} were let go: checked parts belong to one server."] = "Die auf {0} angehakten Teile wurden abgewählt: angehakte Teile gehören zu einem Server.",
         ["This alarm came from {0}, whose events are no longer received."] = "Dieser Alarm kam von {0}; dessen Ereignisse werden nicht mehr empfangen.",
         ["{0} servers"] = "{0} Servern",
+        ["Watching on {0} failed: {1}"] = "Beobachten auf {0} fehlgeschlagen: {1}",
     };
 }

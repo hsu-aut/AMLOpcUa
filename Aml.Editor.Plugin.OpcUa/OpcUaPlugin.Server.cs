@@ -487,25 +487,26 @@ public partial class OpcUaPlugin : ISupportsSelection
             // The server sends every watched value once more; the recording keeps it once.
             _recording.Restarted();
             var parts = new List<IAsyncDisposable>();
-            try
+            // One subscription for each server's rows; a server failing leaves the others watched.
+            foreach (var group in _watchRows.Where(r => r.Client != null).GroupBy(r => r.Client!).ToList())
             {
-                // One subscription for each server's rows.
-                foreach (var group in _watchRows.Where(r => r.Client != null).GroupBy(r => r.Client!).ToList())
+                var client = group.Key;
+                if (!Connected(client)) continue;
+                var rows = group.ToDictionary(r => r.Address);
+                try
                 {
-                    var client = group.Key;
-                    if (!Connected(client)) continue;
-                    var rows = group.ToDictionary(r => r.Address);
+                    if (BeforeWatchSubscribe is { } hook) await hook(client);
                     parts.Add(await client.WatchAsync(rows.Keys.ToList(), r =>
                         Dispatcher.BeginInvoke(() =>
                         {
                             if (rows.TryGetValue(r.Address, out var row)) RecordWatchValue(row, r);
                         })));
                 }
-            }
-            catch
-            {
-                await new Subscriptions(parts).DisposeAsync();
-                throw;
+                catch (Exception ex) when (!_released)
+                {
+                    PluginLog.Error($"Watching on {client.EndpointUrl} failed", ex);
+                    SetStatus(L.T("Watching on {0} failed: {1}", NameOfServer(client), ex.Message));
+                }
             }
             var watch = new Subscriptions(parts);
             // Closed while the servers answered: no one would end these subscriptions.
@@ -1438,6 +1439,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         _liveStarting = true;
         UpdateServerState();
         var lives = new Dictionary<UaClient, LiveValues>();
+        Exception? failed = null;
         try
         {
             // Writes run on the UI thread, and only while the same document is open.
@@ -1456,12 +1458,20 @@ public partial class OpcUaPlugin : ISupportsSelection
                             ShowStatus(L.T("Live: {0} = {1}  ·  {2} value(s) written.", update.What, update.Value, _live?.Updates ?? update.Updates));
                         });
                 }
-                catch (Exception ex) when (!_released && _connections.Count > 1)
+                catch (Exception ex) when (!_released)
                 {
-                    // One server failing leaves the others live.
+                    // One server failing (or disconnected meanwhile) leaves the others live.
                     PluginLog.Error($"Live values of {client.EndpointUrl} failed", ex);
+                    failed = ex;
+                }
+                if (DuringLiveStart is { } during)
+                {
+                    DuringLiveStart = null;
+                    await during();
                 }
             }
+            // No server live at all: why, as with one server before.
+            if (lives.Count == 0 && failed != null) throw failed;
             var live = new LiveSet(lives);
             // Closed or another document opened meanwhile: the subscriptions would stay with nothing to stop them.
             if (_released || !ReferenceEquals(_document, document) || !ReferenceEquals(_liveToken, token))
@@ -1495,6 +1505,11 @@ public partial class OpcUaPlugin : ISupportsSelection
             _liveStarting = false;
             // Also when it ended early (another document opened meanwhile): the command is offered again.
             UpdateServerState();
+        }
+        if (_liveRestartPending)
+        {
+            _liveRestartPending = false;
+            if (_live != null) await RestartLiveAsync();
         }
     }
 

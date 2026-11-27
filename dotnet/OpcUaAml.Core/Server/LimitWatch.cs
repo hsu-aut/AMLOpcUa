@@ -145,6 +145,9 @@ public sealed class LimitRow(Limit limit) : INotifyPropertyChanged
 {
     public Limit Limit { get; } = limit;
 
+    /// <summary>The server's name where several are watched at once; it follows when a server comes or goes.</summary>
+    public string Server { get; set; } = limit.Server;
+
     /// <summary>The last good value, as AML writes it.</summary>
     public string Value { get; private set; } = "";
 

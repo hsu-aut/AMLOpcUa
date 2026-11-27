@@ -144,6 +144,8 @@ public class EventHistoryTests
         var history = new EventHistory();
         history.AddConnected("Plant A", new DateTimeOffset(T0));
         var before = history.Add(Alarm(Spindle, active: true, acked: false, retain: true, T0.AddSeconds(1)), "Plant A")!;
+        // Since several servers may be connected at once, the history is told that one left (2026-11-27).
+        history.Left("Plant A");
         history.AddConnected("Plant B", new DateTimeOffset(T0.AddSeconds(2)));
         var now = history.Add(Alarm(Magazine, active: true, acked: false, retain: true, T0.AddSeconds(3)), "Plant B")!;
 
@@ -206,5 +208,33 @@ public class EventHistoryTests
         var lines = history.ToCsv(new CultureInfo("de-DE")).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
 
         Assert.Contains(";\"a;b\";", lines[1]);
+    }
+
+    // Review 2026-11-27: connecting a second server hid the open alarms of the first.
+    [Fact]
+    public void A_connection_to_another_server_keeps_the_open_alarms_of_the_first()
+    {
+        var history = new EventHistory();
+        history.AddConnected("ST10", T0);
+        var alarm = history.Add(Alarm(Spindle, active: true, acked: false, retain: true, T0.AddSeconds(1)), "ST10")!;
+        history.AddConnected("ST20", T0.AddSeconds(2));
+
+        Assert.Equal([alarm], history.Filter(onlyOpen: true, minSeverity: 0));
+        Assert.True(history.CanAcknowledge(alarm));
+    }
+
+    // Review 2026-11-27: two identical PLCs have the same ConditionIds; one's alarm is not the other's.
+    [Fact]
+    public void The_same_condition_on_two_servers_is_two_alarms()
+    {
+        var history = new EventHistory();
+        history.AddConnected("ST10", T0);
+        history.AddConnected("ST20", T0);
+        var first = history.Add(Alarm(Spindle, active: true, acked: false, retain: true, T0.AddSeconds(1)), "ST10")!;
+        var second = history.Add(Alarm(Spindle, active: true, acked: false, retain: true, T0.AddSeconds(2)), "ST20")!;
+
+        Assert.Equal([second, first], history.Filter(onlyOpen: true, minSeverity: 0));
+        Assert.True(history.CanAcknowledge(first));
+        Assert.Same(first, history.LatestOf(Spindle, "ST10"));
     }
 }

@@ -175,12 +175,25 @@ public partial class OpcUaPlugin
                 if (run != _checkRun) return false;
             }
             // A binding of no server connected (unresolved on every one) is listed once.
-            found = found.Where(r => r.Address != null || found.First(o => o.Address == null && o.Element == r.Element && o.Problem == r.Problem) == r).ToList();
+            found = found.Where(r => r.Address != null
+                || found.First(o => o.Address == null && o.Element == r.Element && o.Problem == r.Problem && o.Owner?.Node == r.Owner?.Node) == r).ToList();
+            // It belongs to none of them.
+            foreach (var r in found.Where(r => r.Address == null)) r.Server = "";
             if (run != _checkRun) return false;
             var before = _checkRows.ToList();
             var kept = new HashSet<BindingCheckRow>();
-            var rows = found.Select(r => before.FirstOrDefault(b => !kept.Contains(b) && Same(b, r)) is { } old && kept.Add(old) ? old : r).ToList();
             var previousClients = _checkClientOf;
+            // A row of the same binding on the same server stays, with its tick and count, even when
+            // the servers' names appear or go with a second server.
+            var rows = found.Select(r =>
+            {
+                var old = before.FirstOrDefault(b => !kept.Contains(b) && Same(b, r)
+                    && (r.Address == null || (previousClients.TryGetValue(b, out var was) && ReferenceEquals(was, clientOf[r]))));
+                if (old == null) return r;
+                kept.Add(old);
+                old.Server = r.Server;
+                return old;
+            }).ToList();
             var rowClients = new Dictionary<BindingCheckRow, UaClient>();
             for (var i = 0; i < rows.Count; i++) rowClients[rows[i]] = clientOf[found[i]];
             if (restart) foreach (var row in rows) row.Restart();
@@ -255,7 +268,7 @@ public partial class OpcUaPlugin
     }
 
     private static bool Same(BindingCheckRow a, BindingCheckRow b) =>
-        a.Address == b.Address && a.Element == b.Element && a.Problem == b.Problem && a.Owner?.Node == b.Owner?.Node && a.Server == b.Server;
+        a.Address == b.Address && a.Element == b.Element && a.Problem == b.Problem && a.Owner?.Node == b.Owner?.Node;
 
     /// <summary>A value the check received: a change lights its row and, unless it changes all the time, puts it first.</summary>
     internal void TakeCheckValue(int version, UaClient server, UaReadResult read)

@@ -24,7 +24,7 @@ public class SeveralServersValuesTests
         public UaClient? SecondClient { get; set; }
     }
 
-    private static void Run(Func<Plant, Task> body, bool both = true)
+    private static void Run(Func<Plant, Task> body, bool both = true, string? secondName = null)
     {
         ProvideConverter();
         var pki = Directory.CreateTempSubdirectory("opcuaaml-severalvalues-pki-").FullName;
@@ -44,7 +44,7 @@ public class SeveralServersValuesTests
                     plugin.DocumentLoaded(document);
                     await plugin.StartPracticePlantAsync(FreePort(), Path.Combine(pki, "server"));
                     second = await NodeSetServerHost.StartAsync(new[] { PlantNodeSet() },
-                        new NodeSetServerOptions { Port = FreePort(), PkiRoot = Path.Combine(pki, "second"), Instance = "ST20" });
+                        new NodeSetServerOptions { Port = FreePort(), PkiRoot = Path.Combine(pki, "second"), Instance = "ST20", ApplicationName = secondName });
                     var url = plugin.PracticePlant!.EndpointUrl;
                     var first = await UaClient.ConnectAsync(new UaConnectOptions { EndpointUrl = url, UseSecurity = false, PkiRoot = Path.Combine(pki, "client") });
                     // The speed holds still once a client wrote it.
@@ -201,7 +201,7 @@ public class SeveralServersValuesTests
             await Until(() => p.Plugin.WatchingLimits, 10);
             Assert.True((await p.SecondClient!.WriteValueAsync(SwivelSpeed, "3000")).Good);
             await Until(() => p.Plugin.LimitRows.Count == 1 && p.Plugin.LimitRows[0].Out, 10);
-            seen = (p.Plugin.LimitRows.Count, p.Plugin.LimitRows[0].Out, p.Plugin.LimitRows[0].Limit.Server);
+            seen = (p.Plugin.LimitRows.Count, p.Plugin.LimitRows[0].Out, p.Plugin.LimitRows[0].Server);
         });
 
         Assert.Equal((1, true, "AMLOpcUa ST20"), seen);
@@ -258,5 +258,144 @@ public class SeveralServersValuesTests
 
         Assert.Equal((false, true), watch);
         Assert.Equal((false, true), check);
+    }
+
+    private static InternalElementType Broken(Plant p)
+    {
+        var element = p.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement.Append("Broken");
+        element.Attribute.Append(AnnexANodeId.AttributeName).Attribute.Append("RootNodeId");
+        element.Attribute.Append("Value");
+        return element;
+    }
+
+    // Review 2026-11-27: one server failing to follow changed bindings left the others' new subscriptions running unseen.
+    [Fact]
+    public void Live_values_follow_changed_bindings_on_the_servers_that_answer()
+    {
+        (bool Kept, bool Followed, int Fresh) after = default;
+        Run(async p =>
+        {
+            Speed(p, "ST10Speed", second: false);
+            Speed(p, "ST20Speed", second: true);
+            var lives = new Dictionary<UaClient, LiveValues>();
+            foreach (var c in new[] { p.First, p.SecondClient! })
+                lives[c] = await LiveValues.FollowAsync(p.Document, c, write => write());
+            var set = new LiveSet(lives);
+            Speed(p, "ST10Other", second: false);
+            var change = await set.FollowChangesAsync((client, live) =>
+                ReferenceEquals(client, p.SecondClient) ? throw new InvalidOperationException("not answering") : live.FollowChangesAsync());
+            after = (ReferenceEquals(change!.Value.Set.Lives[p.SecondClient!], lives[p.SecondClient!]),
+                !ReferenceEquals(change.Value.Set.Lives[p.First], lives[p.First]), change.Value.Fresh.Count);
+            await change.Value.Set.DisposeAsync();
+        });
+
+        Assert.Equal((true, true, 1), after);
+    }
+
+    // Review 2026-11-27: adding the second server made every row new: the ticks of the check and the counts of the limits were lost.
+    [Fact]
+    public void Ticks_of_the_check_and_limits_out_stay_when_a_server_is_added()
+    {
+        (bool Ticked, int Times, bool Out) after = default;
+        Run(async p =>
+        {
+            var a = Speed(p, "ST10Speed", second: false);
+            Speed(p, "ST20Speed", second: true);
+            var constraint = a.Attribute["Value"]!.Constraint.Append();
+            constraint.Name = "Range";
+            constraint.New_OrdinalType().RequiredMaxValue = "1000";
+            await p.Plugin.FollowLimitsAsync();
+            await Until(() => p.Plugin.LimitRows.Count == 1, 10);
+            await p.Plugin.StartBindingCheckAsync();
+            await Until(() => p.Plugin.CheckRows.Count == 1 && p.Plugin.CheckRows[0].Good, 20);
+            p.Plugin.CheckRows[0].Checked = true;
+            await AddSecondAsync(p);
+            await Until(() => p.Plugin.CheckRows.Count == 2, 20);
+            var row = p.Plugin.CheckRows.Single(r => r.Element == "Plant/ST10Speed");
+            var limit = p.Plugin.LimitRows.Single();
+            after = (row.Checked, limit.Times, limit.Out);
+        }, both: false);
+
+        Assert.Equal((true, 1, true), after);
+    }
+
+    // Review 2026-11-27: two PLCs of one type name themselves alike; the events must name the connection, and acknowledge go to it.
+    [Fact]
+    public void Events_name_the_connection_where_two_servers_name_themselves_alike()
+    {
+        string[] connected = [];
+        string second = "";
+        Run(async p =>
+        {
+            await Until(() => p.Plugin.EventServers.Count == 2, 10);
+            second = p.Plugin.Connections[1].Name;
+            connected = p.Plugin.Events.Rows.Where(r => r.Event == null).Select(r => r.Server).ToArray();
+        }, secondName: "AMLOpcUa NodeSet server");
+
+        Assert.Contains("(", second);
+        Assert.Contains(second, connected);
+    }
+
+    // Review 2026-11-27: a server added while live values were starting was never followed.
+    [Fact]
+    public void A_server_added_while_live_values_start_is_followed()
+    {
+        string? second = null;
+        Run(async p =>
+        {
+            Speed(p, "ST10Speed", second: false);
+            var b = Speed(p, "ST20Speed", second: true);
+            p.Plugin.DuringLiveStart = () => AddSecondAsync(p);
+            Click(p.Plugin.LiveButton);
+            await Until(() => ValueOf(b) == "2222", 20);
+            second = ValueOf(b);
+        }, both: false);
+
+        Assert.Equal("2222", second);
+    }
+
+    // Review 2026-11-27: one server failing stopped watching on every server.
+    [Fact]
+    public void One_server_failing_leaves_watching_on_the_others()
+    {
+        string? value = null;
+        Run(async p =>
+        {
+            foreach (var server in new[] { 0, 1 })
+            {
+                (await SpeedNode(p.Plugin, server)).IsSelected = true;
+                Click(p.Plugin.WatchButton);
+                await Until(() => p.Plugin.WatchRows.Count == server + 1, 10);
+            }
+            p.Plugin.BeforeWatchSubscribe = c => ReferenceEquals(c, p.SecondClient) ? throw new InvalidOperationException("not answering") : Task.CompletedTask;
+            var station = await Child(await Child(ServerNode(p.Plugin, 0), "MPS500"), "ST10_Distributing");
+            (await Child(station, "StationNumber")).IsSelected = true;
+            Click(p.Plugin.WatchButton);
+            await Until(() => p.Plugin.WatchRows.Count == 3, 10);
+            await Task.Delay(500);
+            Assert.True((await p.First.WriteValueAsync(SwivelSpeed, "4444")).Good);
+            await Until(() => p.Plugin.WatchRows[0].Value == "4444", 10);
+            value = p.Plugin.WatchRows[0].Value;
+        });
+
+        Assert.Equal("4444", value);
+    }
+
+    // Review 2026-11-27: two unresolved bindings of the same path and reason were merged, with one server too.
+    [Fact]
+    public void Two_unresolved_bindings_are_two_rows()
+    {
+        int rows = 0;
+        Run(async p =>
+        {
+            Broken(p);
+            Broken(p);
+            await p.Plugin.StartBindingCheckAsync();
+            await Until(() => p.Plugin.CheckRows.Count > 0, 10);
+            await Task.Delay(300);
+            rows = p.Plugin.CheckRows.Count;
+        }, both: false);
+
+        Assert.Equal(2, rows);
     }
 }

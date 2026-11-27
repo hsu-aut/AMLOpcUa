@@ -37,7 +37,7 @@ internal sealed class LimitListItem : INotifyPropertyChanged
     public string Value => Row.Value;
     public string Rule { get; }
     public string Message => Row.Limit.Message;
-    public string Server => Row.Limit.Server;
+    public string Server => Row.Server;
     public bool Out => Row.Out;
     public int Times => Row.Times;
     public string State => Row.Out ? L.T("out") : L.T("back at {0}", Row.Back?.ToString("HH:mm:ss") ?? "");
@@ -196,10 +196,20 @@ public partial class OpcUaPlugin
             }
             var before = _limitAll;
             var kept = new HashSet<LimitRow>();
-            var rows = limits.Select(l => before.FirstOrDefault(b => !kept.Contains(b) && Same(b.Limit, l.Limit)) is { } old && kept.Add(old) ? old : new LimitRow(l.Limit)).ToList();
+            var previousClients = _limitClientOf;
+            // A limit of the same value on the same server stays, out or not, even when the servers'
+            // names appear or go with a second server.
+            var rows = limits.Select(l =>
+            {
+                var old = before.FirstOrDefault(b => !kept.Contains(b) && Same(b.Limit, l.Limit)
+                    && previousClients.TryGetValue(b, out var was) && ReferenceEquals(was, l.Client));
+                if (old == null) return new LimitRow(l.Limit);
+                kept.Add(old);
+                old.Server = l.Limit.Server;
+                return old;
+            }).ToList();
             var rowClients = new Dictionary<LimitRow, UaClient>();
             for (var i = 0; i < rows.Count; i++) rowClients[rows[i]] = limits[i].Client;
-            var previousClients = _limitClientOf;
             var version = ++_limitVersions;
             // The rows first: the new subscription's first values arrive while it is set up. The
             // list keeps those of the limits before until it exists.
@@ -263,7 +273,7 @@ public partial class OpcUaPlugin
     }
 
     private static bool Same(Limit a, Limit b) =>
-        a.Owner.Node == b.Owner.Node && a.Element == b.Element && a.Address == b.Address && a.Kind == b.Kind && a.Rule == b.Rule && a.Message == b.Message && a.Server == b.Server;
+        a.Owner.Node == b.Owner.Node && a.Element == b.Element && a.Address == b.Address && a.Kind == b.Kind && a.Rule == b.Rule && a.Message == b.Message;
 
     /// <summary>The limits watched now; the list keeps the rows of those that stay.</summary>
     private void ShowLimits(List<LimitRow> rows)

@@ -82,7 +82,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     internal bool ReceivingEvents => _eventSubscriptions.Count > 0;
 
     /// <summary>For tests: the servers whose events are received.</summary>
-    internal IReadOnlyList<string> EventServers => _eventSubscriptions.Keys.Select(c => c.ServerName).ToList();
+    internal IReadOnlyList<string> EventServers => _eventSubscriptions.Keys.Select(NameOfServer).ToList();
 
     /// <summary>Every event received, and a row for each connection.</summary>
     internal EventHistory Events => _events;
@@ -250,7 +250,8 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     /// <summary>The row of a connection, with the server's application name.</summary>
     private void AddConnectedRow(UaClient client)
     {
-        _events.AddConnected(client.ServerName, DateTimeOffset.Now);
+        // By the connection's name: two PLCs of one type name themselves alike.
+        _events.AddConnected(NameOfServer(client), DateTimeOffset.Now);
         ShowEvents();
     }
 
@@ -273,7 +274,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
 
     private async Task StartEventsOfAsync(UaClient client)
     {
-        var server = client.ServerName;
+        var server = NameOfServer(client);
         try
         {
             // Set before the first events, which come with the subscription.
@@ -316,10 +317,12 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     /// <summary>Ends the event subscription of one server; the list stays.</summary>
     private async Task StopEventsAsync(UaClient client)
     {
+        // Its alarms' states are not known any more.
+        _events.Left(NameOfServer(client));
         if (!_eventSubscriptions.Remove(client, out var subscription)) return;
         try { await subscription.DisposeAsync(); }
         catch (Exception ex) { PluginLog.Debug($"Ending the event subscription: {ex.Message}"); }
-        if (_eventSubscriptions.Count > 0) _eventServer = _eventSubscriptions.Keys.First().ServerName;
+        if (_eventSubscriptions.Count > 0) _eventServer = NameOfServer(_eventSubscriptions.Keys.First());
         UpdateLiveTabs();
     }
 
@@ -343,13 +346,13 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         if (row.Event?.ConditionId is not { } condition) return;
         // The state the dialog showed, and only while it is the newest: one that came
         // while the dialog was open was not seen, and is not acknowledged in its stead.
-        if (!ReferenceEquals(_events.LatestOf(condition), row))
+        if (!ReferenceEquals(_events.LatestOf(condition, row.Server), row))
         {
             SetStatus(L.T("The alarm has changed; select it again."));
             return;
         }
         // Acknowledged at the server it came from; one no longer heard is not sent to another.
-        var client = _eventSubscriptions.Keys.FirstOrDefault(c => c.ServerName == row.Server);
+        var client = _eventSubscriptions.Keys.FirstOrDefault(c => NameOfServer(c) == row.Server);
         if (client == null)
         {
             SetStatus(L.T("This alarm came from {0}, whose events are no longer received.", row.Server));
