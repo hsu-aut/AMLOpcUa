@@ -50,6 +50,15 @@ minor versions.
   again** counts from zero and keeps the ticks, a binding changed meanwhile
   is followed and loses its tick, **Save…** writes CSV with the server and
   the time. Nothing is written into the document.
+- **Watch limits**: while connected, every bound value is checked against
+  the limits the model sets for it, the constraints of its attribute
+  (minimum and maximum, or the values allowed) and the alarms made with
+  **Create alarm…**, so these alarms tell something against a PLC too. A
+  value out of its limit shows first in a list Limits beside Watched and in
+  the status line, red until it is back; the header counts those out now.
+  It starts by itself, follows limits and bindings changed meanwhile, a row
+  selects its element, **Save…** writes CSV. Nothing is written into the
+  document or the plant.
 - **Features** in the status bar: show or hide groups of commands by task
   (reading and watching, binding, writing to the plant, modelling, checking,
   showing, services). **Simple** shows reading and watching, **All**

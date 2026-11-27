@@ -1222,6 +1222,35 @@ disconnecting or opening another document ends it too.
 Nothing is written into the document. The check belongs to the feature
 Watch.
 
+### Watch limits
+
+A model may say what a value is allowed to be: an attribute's constraint
+gives a minimum and a maximum (OrdinalScaledType, both included, or one
+required value) or the values allowed (NominalScaledType), and **Create
+alarm…** writes a limit or state alarm on a value. While the plugin is
+connected, it checks every value bound to the server against these limits,
+by itself; a document without limits subscribes nothing. A constraint of
+free text (UnknownType) is not checked, nor is an alarm the servers could
+not raise.
+
+The list **Limits** below the address space shows once limits are watched;
+its header counts the limits out now. A value out of its limit puts its row
+first and the status line says so: "Limit out: Plant/ST30/Spindle/Speed =
+3150, allowed 0 to 3000." The columns are the time it went out, the
+element, the value now (red while out), the limit, the state ("out", or
+"back at" and the time) and how often it went out since the watch began.
+Only limits that were out are listed; the line above says how many are
+watched. A value out already when the watch begins went out then. A bad
+value, or one that cannot tell (a text for a range), changes nothing.
+
+Clicking a row selects its element in the editor. **Save…** writes the
+rows as CSV with the server and the time. Limits and bindings changed in
+the plugin or the editor are followed within two seconds. Disconnecting or
+opening another document ends the watch. Nothing is written into the
+document or the plant: an alarm made with **Create alarm…** is raised only
+where the plugin serves the document itself; against a PLC it shows here.
+The watch belongs to the feature Watch.
+
 ### Write a value, call a method
 
 Both act on the running server at once: a PLC may move the plant. Use them
