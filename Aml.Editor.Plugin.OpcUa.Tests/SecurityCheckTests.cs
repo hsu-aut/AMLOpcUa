@@ -147,4 +147,24 @@ public class SecurityCheckTests
         Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, Visibility.Visible), (seen.Again, seen.Upgrade, seen.Report));
         Assert.Equal((Visibility.Visible, Visibility.Collapsed), (seen.AgainLater, seen.ReportLater));
     }
+
+    // Editor run 2026-11-28 (second): in the editor's narrow pane the summary took all the room
+    // left and the findings were not to be seen; the summary keeps a few lines and scrolls.
+    [Fact]
+    public void In_a_narrow_pane_the_findings_keep_room_beside_a_long_summary()
+    {
+        double listHeight = 0, summaryHeight = 0;
+        Run(async (plugin, url, _) =>
+        {
+            var window = Window.GetWindow(plugin);
+            window.Width = 520;
+            window.Height = 420;
+            await plugin.CheckSecurityAsync();
+            plugin.CheckSummary.Text += string.Concat(Enumerable.Repeat(" A long summary that wraps over many lines.", 30));
+            window.UpdateLayout();
+            (listHeight, summaryHeight) = (plugin.FindingList.ActualHeight, plugin.CheckSummary.ActualHeight);
+        }, connect: true);
+
+        Assert.True(listHeight >= 60, $"the findings got {listHeight:0} px, the summary {summaryHeight:0} px");
+    }
 }

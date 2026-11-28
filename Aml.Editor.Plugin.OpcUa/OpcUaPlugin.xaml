@@ -537,8 +537,11 @@
                         </Button>
                         <guide:HelpButton Topic="check"/>
                     </WrapPanel>
-                    <TextBlock x:Name="CheckSummary" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="6,6,6,4"
-                               Text="{l:T 'Click Check on the Namespaces tab, or Check again above, to verify the instances against their UA types. Double click a finding to select its element.'}"/>
+                    <!-- A few lines, then it scrolls: in a narrow pane a long summary left the findings no room. -->
+                    <ScrollViewer DockPanel.Dock="Top" MaxHeight="84" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <TextBlock x:Name="CheckSummary" TextWrapping="Wrap" Margin="6,6,6,4"
+                                   Text="{l:T 'Click Check on the Namespaces tab, or Check again above, to verify the instances against their UA types. Double click a finding to select its element.'}"/>
+                    </ScrollViewer>
                     <ListView x:Name="FindingList" Margin="6,0,6,6" MouseDoubleClick="FindingList_DoubleClick" KeyDown="FindingList_KeyDown" AutomationProperties.Name="{l:T 'Findings; Enter selects the element'}">
                         <ListView.View>
                             <GridView>
