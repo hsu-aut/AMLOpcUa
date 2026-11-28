@@ -34,8 +34,9 @@ public partial class OpcUaPlugin
     internal async Task BindSignalListAsync()
     {
         var document = _document;
-        var client = _client;
-        if (document == null || client == null || _busy) return;
+        if (document == null || _busy) return;
+        var client = ClientFor(L.T("Bind from signal list"));
+        if (client == null) return;
         var path = ChooseSignalList != null ? ChooseSignalList() : AskSignalList();
         if (path == null) return;
         SignalWorkbook book;
@@ -91,7 +92,7 @@ public partial class OpcUaPlugin
         if (_released || !ReferenceEquals(_document, document) || !Connected(client)) return;
 
         var file = Path.GetFileName(path);
-        var window = new SignalListWindow(book, file, client.EndpointUrl, start?.DisplayName ?? L.T("the whole server"),
+        var window = new SignalListWindow(book, file, client.EndpointUrl, start?.DisplayName ?? WholeServer(client),
             (table, columns) => SignalList.Propose(document, table, columns, variables, client.NamespaceTable, resolved), RememberedColumns,
             rows => SignalList.Judge(rows, resolved), note)
         { Owner = Window.GetWindow(this) };
@@ -163,8 +164,9 @@ public partial class OpcUaPlugin
     internal async Task SaveBindingTableAsync()
     {
         var document = _document;
-        var client = _client;
-        if (document == null || client == null || _busy) return;
+        if (document == null || _busy) return;
+        var client = ClientFor(L.T("Save bindings as table"));
+        if (client == null) return;
         string csv;
         SetBusy(true, L.T("Reading the bindings …"));
         try { csv = await BindingTable.ToCsvAsync(document, client); }
@@ -178,7 +180,7 @@ public partial class OpcUaPlugin
         var count = csv.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Length - 1;
         if (count == 0)
         {
-            SetStatus(L.T("No value of the document is bound to this server."));
+            SetStatus(NothingBoundTo(client));
             return;
         }
         var path = ChooseBindingTable != null ? ChooseBindingTable() : AskBindingTable();

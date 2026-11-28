@@ -1489,5 +1489,12 @@ internal static class De
         ["Did not answer: {0}; nothing was chosen where it might have the variable."] = "Nicht geantwortet: {0}; wo er die Variable haben könnte, ist nichts gewählt.",
         ["not known: a server did not answer"] = "unbekannt: ein Server hat nicht geantwortet",
         ["{0} data variable(s) belong to no server while several are connected: their data source has no address. Give the data source an EndpointURL."] = "{0} Datenvariable(n) gehören zu keinem Server, solange mehrere verbunden sind, denn ihre Datenquelle hat keine Adresse. Gib der Datenquelle eine EndpointURL.",
+        ["Bind model"] = "Modell binden",
+        ["No value below '{0}' is bound to {1}."] = "Kein Wert unter '{0}' ist an {1} gebunden.",
+        ["No value of the document is bound to {0}."] = "Kein Wert des Dokuments ist an {0} gebunden.",
+        ["Servers"] = "Server",
+        ["Which server?"] = "Welcher Server?",
+        ["the whole of {0}"] = "{0}, ganz",
+        ["{0} acts on one server. Several are connected and no node is selected; choose the server."] = "{0} wirkt auf einen Server. Es sind mehrere verbunden und kein Knoten ist gewählt; wähle den Server.",
     };
 }

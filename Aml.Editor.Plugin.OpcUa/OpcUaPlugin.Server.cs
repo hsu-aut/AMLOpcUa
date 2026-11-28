@@ -359,7 +359,8 @@ public partial class OpcUaPlugin : ISupportsSelection
     /// <summary>Check server: the instances below the selected node, or of the whole server, against their types.</summary>
     private async void CheckServerButton_Click(object sender, RoutedEventArgs e)
     {
-        var client = _client;
+        if (_busy) return;
+        var client = ClientFor(L.T("Check server"));
         if (client == null) return;
         var start = SelectedNode is { NodeClass: "Object" or "Variable" } node ? node : null;
         SetBusy(true, start == null ? L.T("Checking the server against its types …") : L.T("Checking {0} against its types …", start.DisplayName));
@@ -864,7 +865,8 @@ public partial class OpcUaPlugin : ISupportsSelection
 
     private async void ServerTypesButton_Click(object sender, RoutedEventArgs e)
     {
-        var client = _client;
+        if (_busy) return;
+        var client = ClientFor(L.T("Types of the server"));
         if (client == null || _busy) return;
         IReadOnlyList<ServerNamespace> namespaces;
         SetBusy(true, L.T("Reading the server's namespaces …"));
@@ -1158,8 +1160,9 @@ public partial class OpcUaPlugin : ISupportsSelection
     private async void BindModelButton_Click(object sender, RoutedEventArgs e)
     {
         var document = _document;
-        var client = _client;
-        if (document == null || client == null) return;
+        if (document == null || _busy) return;
+        var client = ClientFor(L.T("Bind model"));
+        if (client == null) return;
         var models = ModelBindRows.Models(document).ToList();
         // An element of one's own selected in the editor, of this document, is the model first offered.
         if (_editorSelection is InternalElementType selected && ReferenceEquals(selected.CAEXDocument, document)
@@ -1211,7 +1214,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             SetStatus(L.T("{0} node(s) of the server could not be browsed; the proposals may lack what is below them.", found.Unbrowsed));
         }
 
-        var window = new ModelBindWindow(models, models[0], found, start?.DisplayName ?? L.T("the whole server"), resolved) { Owner = Window.GetWindow(this) };
+        var window = new ModelBindWindow(models, models[0], found, start?.DisplayName ?? WholeServer(client), resolved) { Owner = Window.GetWindow(this) };
         if (window.ShowDialog() != true) return;
         int bound;
         try { bound = ModelBinder.Apply(window.Kept, client.ServerUri); }
@@ -1371,8 +1374,9 @@ public partial class OpcUaPlugin : ISupportsSelection
     internal async Task WriteModelValuesAsync()
     {
         var document = _document;
-        var client = _client;
-        if (document == null || client == null || _busy) return;
+        if (document == null || _busy) return;
+        var client = ClientFor(L.T("Write model values to the plant"));
+        if (client == null) return;
         var under = ElementSelectedInEditor(document);
         SetBusy(true, L.T("Comparing the model's values with the plant …"));
         var token = BeginCancellable();
@@ -1397,7 +1401,9 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (_released || !ReferenceEquals(_document, document) || !Connected(client)) return;
         if (rows.Count == 0)
         {
-            SetStatus(under == null ? L.T("No value of the document is bound to this server.") : L.T("No value below '{0}' is bound to this server.", under.Name));
+            SetStatus(under == null ? NothingBoundTo(client) : _connections.Count > 1
+                ? L.T("No value below '{0}' is bound to {1}.", under.Name, NameOfServer(client))
+                : L.T("No value below '{0}' is bound to this server.", under.Name));
             return;
         }
         var scope = under == null ? L.T("all bound values") : L.T("below '{0}'", ElementPath(under));
