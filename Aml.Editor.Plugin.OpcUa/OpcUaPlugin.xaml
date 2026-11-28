@@ -574,7 +574,7 @@
 
             <!-- ── Server: a running OPC UA server ──────────────────────────── -->
             <TabItem Header="{l:T 'Server'}" x:Name="ServerTab">
-                <Grid>
+                <Grid x:Name="ServerGrid" SizeChanged="ServerGrid_SizeChanged" LayoutUpdated="ServerGrid_LayoutUpdated">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>

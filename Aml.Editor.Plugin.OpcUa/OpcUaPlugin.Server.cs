@@ -121,6 +121,31 @@ public partial class OpcUaPlugin : ISupportsSelection
         return (ex is UaConnectionException ? ex.Message : L.T("Connecting to {0} failed: {1}", url, ex.Message), true);
     }
 
+    /// <summary>What the address space keeps at least, whatever the lists below it hold.</summary>
+    internal const double AddressRoom = 170;
+
+    private void ServerGrid_SizeChanged(object sender, SizeChangedEventArgs e) => KeepAddressRoom();
+
+    private void ServerGrid_LayoutUpdated(object? sender, EventArgs e) => KeepAddressRoom();
+
+    /// <summary>
+    /// The lists below the address space (watched values, events, bindings, limits) give way
+    /// before it does: in the editor, with its taller controls, they left the address space a
+    /// strip of one line, in a smaller editor window none at all (editor campaign 2026-11-29).
+    /// The toolbars above wrap with the width, so the room left is worked out from what they take.
+    /// </summary>
+    private void KeepAddressRoom()
+    {
+        if (!ServerGrid.IsLoaded || ServerGrid.RowDefinitions.Count < 6) return;
+        var above = 0.0;
+        for (var i = 0; i < 4; i++) above += ServerGrid.RowDefinitions[i].ActualHeight;
+        // The address space's own margins and hint line.
+        var free = ServerGrid.ActualHeight - above - 40;
+        var max = Math.Max(90, free - AddressRoom);
+        if (double.IsNaN(max) || Math.Abs(LiveTabs.MaxHeight - max) < 2) return;
+        LiveTabs.MaxHeight = max;
+    }
+
     private void InitServerTab()
     {
         EndpointBox.ItemsSource = _settings.RecentEndpoints;
