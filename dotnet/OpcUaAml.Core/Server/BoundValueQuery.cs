@@ -97,24 +97,29 @@ public sealed class BoundValueAnswer
 public static class BoundValueQuery
 {
     /// <summary>
-    /// Reads the bound values below <paramref name="element"/> (all without one) from the servers
-    /// connected, each binding from the server it names. Runs where the document may be read.
+    /// Reads the bound values below <paramref name="element"/> (an element or a whole instance hierarchy; all without one)
+    /// from the servers connected, each binding from the server it names. Runs where the document may be read.
+    /// <paramref name="ct"/> is the deadline: a server not done by then is named in the problems, and what was read is answered.
     /// </summary>
     public static async Task<BoundValueAnswer> ReadAsync(CAEXDocument doc, IReadOnlyList<(UaClient Client, string Name)> servers,
         BoundValueElement? element, int limit, Func<DateTimeOffset> now, CancellationToken ct = default)
     {
-        InternalElementType? under = null;
+        XElement? under = null;
         if (element != null && (under = Find(doc, element)) == null)
-            return BoundValueAnswer.Refuse("element", $"'{element.Path ?? element.Id}' is not in the document the editor shows.");
+            return BoundValueAnswer.Refuse("element", $"'{element.Path ?? element.Id}' is not in an instance hierarchy of the document the editor shows.");
+        bool Within(XElement node) => under == null || node == under || node.Ancestors().Contains(under);
 
         // Document order, so the answer reads as the tree does.
-        var order = BindingSet.Of(doc).Keys
-            .Where(k => under == null || k == under.Node || k.Ancestors().Contains(under.Node))
-            .Select((k, i) => (k, i)).ToDictionary(p => p.k, p => p.i);
+        var order = BindingSet.Of(doc).Keys.Where(Within).Select((k, i) => (k, i)).ToDictionary(p => p.k, p => p.i);
         var rows = new List<(BoundValueRow Row, XElement? Key)>();
         var problems = new List<string>();
         foreach (var (client, name) in servers)
         {
+            if (ct.IsCancellationRequested)
+            {
+                problems.Add($"{name} did not answer in time.");
+                continue;
+            }
             if (!client.Reachable)
             {
                 problems.Add($"{name} does not answer.");
@@ -123,22 +128,30 @@ public static class BoundValueQuery
             try
             {
                 var unresolved = new List<ValueSnapshot.Unresolved>();
-                var (all, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, unresolved, ct);
-                var targets = ValueSnapshot.Below(all, under);
-                foreach (var u in unresolved.Where(u => under == null || u.Owner.Node == under.Node || u.Owner.Node.Ancestors().Contains(under.Node)))
-                    problems.Add($"{u.What}: {u.Reason}");
+                // Only what is asked for is resolved: an indirect NodeId costs the server a request each.
+                var (targets, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, unresolved, ie => Within(ie.Node), ct);
+                foreach (var u in unresolved) problems.Add($"{u.What}: {u.Reason}");
                 if (targets.Count == 0) continue;
-                var results = await client.ReadManyAsync(targets.Select(t => t.Address).ToList(), ct);
-                for (var i = 0; i < targets.Count; i++)
+                // What the document says is taken before the server is asked: meanwhile the editor may change it.
+                var described = targets.Select(t =>
                 {
-                    var t = targets[i];
-                    var r = results[i];
                     var attribute = t.Attribute();
-                    rows.Add((new BoundValueRow(t.Owner.ID, DocumentServers.PathOf(t.Owner), attribute?.Name ?? "Value", name,
-                        t.Address.ToString(), r.Good ? r.ValueText : null, string.IsNullOrEmpty(attribute?.Unit) ? null : attribute.Unit, r.Status), t.Key));
+                    return (t.Key, Id: t.Owner.ID, Path: DocumentServers.PathOf(t.Owner), Attribute: attribute?.Name ?? "Value",
+                        Unit: string.IsNullOrEmpty(attribute?.Unit) ? null : attribute.Unit, Node: t.Address.ToString());
+                }).ToList();
+                var results = await client.ReadManyAsync(targets.Select(t => t.Address).ToList(), ct);
+                for (var i = 0; i < described.Count; i++)
+                {
+                    var d = described[i];
+                    var r = results[i];
+                    rows.Add((new BoundValueRow(d.Id, d.Path, d.Attribute, name, d.Node, r.Good ? r.ValueText : null, d.Unit, r.Status), d.Key));
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                problems.Add($"{name} did not answer in time.");
+            }
+            catch (Exception ex)
             {
                 problems.Add($"{name}: {ex.Message}");
             }
@@ -152,27 +165,40 @@ public static class BoundValueQuery
             Servers = servers.Select(s => new BoundValueServer(s.Name, s.Client.EndpointUrl)).ToList(),
             Values = sorted.Take(limit).Select(r => r.Row).ToList(),
             NotRead = Math.Max(0, order.Count - read),
-            Problems = problems,
+            // What the document holds wrong is the same for every server: named once.
+            Problems = problems.Distinct().ToList(),
             Truncated = sorted.Count > limit,
         };
     }
 
-    /// <summary>The element by its ID, else by its path; null when the document has neither.</summary>
-    private static InternalElementType? Find(CAEXDocument doc, BoundValueElement element)
+    /// <summary>
+    /// The element or instance hierarchy asked for: by its ID, else by its path (a hierarchy's name alone is the
+    /// hierarchy). Null when the document has neither, or when it lies outside the instance hierarchies (a class's template).
+    /// </summary>
+    private static XElement? Find(CAEXDocument doc, BoundValueElement element)
     {
-        if (!string.IsNullOrWhiteSpace(element.Id) && doc.FindByID(element.Id, true, null) is InternalElementType byId) return byId;
+        if (!string.IsNullOrWhiteSpace(element.Id) && doc.FindByID(element.Id, true, null) is CAEXObject found
+            && found is InternalElementType or InstanceHierarchyType && InHierarchy(found.Node))
+            return found.Node;
+        // A hierarchy is not always among what FindByID knows.
+        if (!string.IsNullOrWhiteSpace(element.Id) && doc.CAEXFile.InstanceHierarchy.FirstOrDefault(h => h.ID == element.Id) is { } byId)
+            return byId.Node;
         if (string.IsNullOrWhiteSpace(element.Path)) return null;
         var names = element.Path.Split('/');
         var ih = doc.CAEXFile.InstanceHierarchy.FirstOrDefault(h => h.Name == names[0]);
-        if (ih == null || names.Length < 2) return null;
+        if (ih == null) return null;
         IInternalElementContainer container = ih;
-        InternalElementType? found = null;
+        XElement node = ih.Node;
         foreach (var name in names.Skip(1))
         {
-            found = container.InternalElement.FirstOrDefault(e => e.Name == name);
-            if (found == null) return null;
-            container = found;
+            var next = container.InternalElement.FirstOrDefault(e => e.Name == name);
+            if (next == null) return null;
+            container = next;
+            node = next.Node;
         }
-        return found;
+        return node;
     }
+
+    private static bool InHierarchy(XElement node) =>
+        node.Name.LocalName == "InstanceHierarchy" || node.Ancestors().Any(a => a.Name.LocalName == "InstanceHierarchy");
 }

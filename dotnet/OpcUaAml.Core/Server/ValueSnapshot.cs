@@ -104,11 +104,18 @@ public static class ValueSnapshot
     /// <see cref="ResolvedTargetsAsync(CAEXDocument, UaClient, CancellationToken)"/>, with each binding that
     /// could not be resolved also named with its element in <paramref name="unresolved"/>.
     /// </summary>
+    internal static Task<(List<Target> Targets, List<string> Problems, int Skipped)> ResolvedTargetsAsync(
+        CAEXDocument doc, UaClient client, List<Unresolved>? unresolved, CancellationToken ct) => ResolvedTargetsAsync(doc, client, unresolved, null, ct);
+
+    /// <summary>
+    /// <see cref="ResolvedTargetsAsync(CAEXDocument, UaClient, List{Unresolved}, CancellationToken)"/> for the elements
+    /// <paramref name="within"/> takes only: the others are neither read nor resolved, which asks the server once per indirect NodeId.
+    /// </summary>
     internal static async Task<(List<Target> Targets, List<string> Problems, int Skipped)> ResolvedTargetsAsync(
-        CAEXDocument doc, UaClient client, List<Unresolved>? unresolved, CancellationToken ct)
+        CAEXDocument doc, UaClient client, List<Unresolved>? unresolved, Func<InternalElementType, bool>? within, CancellationToken ct)
     {
         var indirect = new List<(InternalElementType Element, IndirectNodeId Id)>();
-        var (targets, problems, skipped) = Targets(doc, client, indirect, unresolved);
+        var (targets, problems, skipped) = Targets(doc, client, indirect, unresolved, within);
         foreach (var (ie, id) in indirect)
         {
             if (OtherServer(id.ServerUri, client)) { skipped++; continue; }
@@ -127,7 +134,7 @@ public static class ValueSnapshot
     }
 
     private static (List<Target> Targets, List<string> Problems, int Skipped) Targets(CAEXDocument doc, UaClient client,
-        List<(InternalElementType Element, IndirectNodeId Id)> indirect, List<Unresolved>? unresolved)
+        List<(InternalElementType Element, IndirectNodeId Id)> indirect, List<Unresolved>? unresolved, Func<InternalElementType, bool>? within = null)
     {
         var targets = new List<Target>();
         var problems = new List<string>();
@@ -135,6 +142,7 @@ public static class ValueSnapshot
 
         foreach (var ie in doc.CAEXFile.InstanceHierarchy.SelectMany(ih => ih.Descendants<InternalElementType>()))
         {
+            if (within != null && !within(ie)) continue;
             UaNodeAddress? address = null;
             try
             {

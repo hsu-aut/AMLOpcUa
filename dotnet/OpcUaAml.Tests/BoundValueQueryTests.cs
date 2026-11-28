@@ -186,4 +186,89 @@ public class BoundValueQueryTests
         Assert.Equal("BadNodeIdUnknown", row.Status);
         Assert.Null(row.Value);
     }
+    // Review 2026-11-28 (6): a hierarchy is asked for by its name or ID, its counts are its own.
+    [Fact]
+    public async Task A_hierarchy_is_asked_for_by_its_name_or_its_id()
+    {
+        var (doc, station) = NewDocument();
+        Bound(station, "Speed", Node(1074));
+        var other = doc.CAEXFile.InstanceHierarchy.Append("Other");
+        other.ID = "ih-other";
+        Bound(other.InternalElement.Append("ST20"), "Speed", Node(1074));
+        Bound(other.InternalElement.Append("ST30"), "Elsewhere", Node(1074) with { ServerUri = "urn:plc:somewhere" });
+        (BoundValueAnswer ByName, BoundValueAnswer ById) seen = default;
+
+        await Served(async client => seen = (
+            await BoundValueQuery.ReadAsync(doc, [(client, "ST10")], new BoundValueElement(null, "Other"), 200, () => DateTimeOffset.Now),
+            await BoundValueQuery.ReadAsync(doc, [(client, "ST10")], new BoundValueElement(other.ID, null), 200, () => DateTimeOffset.Now)));
+
+        Assert.Equal("Other/ST20/Speed", Assert.Single(seen.ByName.Values).Path);
+        Assert.Equal(1, seen.ByName.NotRead);
+        Assert.Equal("Other/ST20/Speed", Assert.Single(seen.ById.Values).Path);
+    }
+
+    // Review 2026-11-28 (10): an element of a class library holds no bound values of the plant.
+    [Fact]
+    public async Task An_element_outside_the_instance_hierarchies_is_refused()
+    {
+        var (doc, station) = NewDocument();
+        Bound(station, "Speed", Node(1074));
+        var template = doc.CAEXFile.SystemUnitClassLib.Append("Lib").SystemUnitClass.Append("Station").InternalElement.Append("Speed");
+        BoundValueAnswer answer = null!;
+
+        await Served(async client =>
+            answer = await BoundValueQuery.ReadAsync(doc, [(client, "ST10")], new BoundValueElement(template.ID, null), 200, () => DateTimeOffset.Now));
+
+        Assert.Equal("element", answer.Refused);
+    }
+
+    // Review 2026-11-28 (1, 3): past the deadline the answer says which server did not answer in time, it does not throw.
+    [Fact]
+    public async Task A_server_not_answering_in_time_is_named_in_the_answer()
+    {
+        var (doc, station) = NewDocument();
+        Bound(station, "Speed", Node(1074));
+        BoundValueAnswer answer = null!;
+        using var passed = new CancellationTokenSource();
+        passed.Cancel();
+
+        await Served(async client =>
+            answer = await BoundValueQuery.ReadAsync(doc, [(client, "ST10")], null, 200, () => DateTimeOffset.Now, passed.Token));
+
+        Assert.Null(answer.Refused);
+        Assert.Contains("ST10 did not answer in time.", answer.Problems);
+    }
+
+    // Review 2026-11-28 (9): what does not depend on the server is named once, with several servers.
+    [Fact]
+    public async Task A_problem_of_the_document_is_named_once_with_several_servers()
+    {
+        var (doc, station) = NewDocument();
+        var broken = station.InternalElement.Append("Broken");
+        broken.Attribute.Append("Value");
+        broken.Attribute.Append(AnnexANodeId.AttributeName).Attribute.Append("RootNodeId");
+        BoundValueAnswer answer = null!;
+
+        await Served(async client =>
+            answer = await BoundValueQuery.ReadAsync(doc, [(client, "ST10"), (client, "ST10 again")], null, 200, () => DateTimeOffset.Now));
+
+        Assert.Single(answer.Problems);
+    }
+
+    // Review 2026-11-28 (5): a question about one element resolves the indirect NodeIds below it only.
+    [Fact]
+    public async Task Only_the_bindings_within_are_resolved()
+    {
+        var (doc, station) = NewDocument();
+        Bound(station, "Speed", Node(1074));
+        var elsewhere = doc.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement.Append("ST20").InternalElement.Append("Aliased");
+        elsewhere.Attribute.Append("Value");
+        elsewhere.Attribute.Append(AnnexANodeId.AttributeName).Attribute.Append("Alias").Attribute.Append("AliasName").Value = "NoSuchAlias";
+        var unresolved = new List<ValueSnapshot.Unresolved>();
+
+        await Served(async client =>
+            await ValueSnapshot.ResolvedTargetsAsync(doc, client, unresolved, e => e.Node == station.Node || e.Node.Ancestors().Contains(station.Node), CancellationToken.None));
+
+        Assert.Empty(unresolved);
+    }
 }

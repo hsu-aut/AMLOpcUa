@@ -2057,7 +2057,10 @@ not changed. Without the plugin, or while it is not connected, the tool lists th
 bindings from the file with the value last saved, and says so.
 
 - Only the editor that has this very file open answers, and only to your own Windows
-  user. A document never saved, or opened from an AMLX container, cannot be asked.
+  user. With the same file open in two editors, the one that opened it first answers.
+  A document never saved, or opened from an AMLX container, cannot be asked.
+- A server that has not answered after 8 seconds is named in the answer; what the other
+  servers gave comes all the same.
 - Each question is in the log; the status line says "An assistant read 6 bound value(s)."
 - **Settings ▾** › **Let assistants read bound values (AML MCP server)** switches it
   off; it is on from the start. Off, the assistant hears that no editor answers.

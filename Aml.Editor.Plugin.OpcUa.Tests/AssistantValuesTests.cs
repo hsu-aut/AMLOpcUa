@@ -20,7 +20,7 @@ public class AssistantValuesTests
 
     private sealed record Plant(OpcUaPlugin Plugin, CAEXDocument Document, string Path);
 
-    private static void Run(Func<Plant, Task> body, bool connect = true)
+    private static void Run(Func<Plant, Task> body, bool connect = true, bool pathFromViewModel = false)
     {
         ProvideConverter();
         var pki = Directory.CreateTempSubdirectory("opcuaaml-assistant-pki-").FullName;
@@ -39,9 +39,11 @@ public class AssistantValuesTests
                     var speed = station.InternalElement.Append("Speed");
                     AnnexANodeId.Write(speed, SwivelSpeed with { ServerUri = OwnApplicationUris.NodeSetServer });
                     speed.Attribute.Append("Value").AttributeDataType = "xs:double";
-                    plugin.DocumentLoaded(document);
                     var path = Path.Combine(pki, "Plant.aml");
-                    plugin.ChangeAMLFilePath(path);
+                    // Activated after the file was opened, the plugin hears of no path; the editor's view model has it.
+                    if (pathFromViewModel) plugin.EditorFilePath = () => path;
+                    plugin.DocumentLoaded(document);
+                    if (!pathFromViewModel) plugin.ChangeAMLFilePath(path);
                     if (connect)
                     {
                         await plugin.StartPracticePlantAsync(FreePort(), Path.Combine(pki, "server"));
@@ -171,5 +173,70 @@ public class AssistantValuesTests
         Run(async p => seen = await AskAsync(p.Path, "hello"));
 
         Assert.Equal("error", seen?.Refused);
+    }
+    // Review 2026-11-28 (4): opened before the plugin, the file's path comes from the editor's view model.
+    [Fact]
+    public void The_pipe_opens_for_a_file_the_editor_opened_before_the_plugin()
+    {
+        BoundValueAnswer? seen = null;
+        Run(async p => seen = await AskAsync(p.Path), pathFromViewModel: true);
+
+        Assert.NotNull(seen);
+        Assert.Single(seen.Values);
+    }
+
+    // Review 2026-11-28 (1): a client that never asks does not end the pipe.
+    [Fact]
+    public void A_question_that_never_comes_does_not_close_the_pipe()
+    {
+        BoundValueAnswer? seen = null;
+        Run(async p =>
+        {
+            p.Plugin.AssistantQuestionTimeout = TimeSpan.FromSeconds(1);
+            using (var silent = new NamedPipeClientStream(".", BoundValuePipe.NameFor(p.Path), PipeDirection.InOut, PipeOptions.Asynchronous))
+            {
+                await silent.ConnectAsync(1000);
+                await Task.Delay(2000);
+            }
+            seen = await AskAsync(p.Path);
+        });
+
+        Assert.NotNull(seen);
+        Assert.Single(seen.Values);
+    }
+
+    // Review 2026-11-28 (2): a question too long is answered with an error, and the next one is answered.
+    [Fact]
+    public void A_question_too_long_is_refused_and_the_pipe_stays()
+    {
+        (BoundValueAnswer? Long, BoundValueAnswer? Next) seen = default;
+        Run(async p => seen = (await AskAsync(p.Path, new string('x', 70 * 1024)), await AskAsync(p.Path)));
+
+        Assert.Equal("error", seen.Long?.Refused);
+        Assert.NotNull(seen.Next);
+    }
+
+    // Review 2026-11-28 (3): a second question while the first is answered is not taken for "no editor".
+    [Fact]
+    public void Two_questions_at_the_same_time_are_both_answered()
+    {
+        (BoundValueAnswer? First, BoundValueAnswer? Second) seen = default;
+        Run(async p =>
+        {
+            var slow = true;
+            p.Plugin.DuringAssistantAnswer = async () =>
+            {
+                if (!slow) return;
+                slow = false;
+                await Task.Delay(2500);
+            };
+            var first = AskAsync(p.Path);
+            await Task.Delay(300);
+            var second = AskAsync(p.Path);
+            seen = (await first, await second);
+        });
+
+        Assert.NotNull(seen.First);
+        Assert.NotNull(seen.Second);
     }
 }

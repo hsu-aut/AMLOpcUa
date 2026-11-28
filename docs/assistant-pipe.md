@@ -18,7 +18,9 @@ document's full path, with `/` turned into `\`, no `\` at the end, in upper case
 |---|---|
 | `C:\Models\Plant.aml` | `AMLOpcUa.BoundValues.00a18e28d8a231f4` |
 
-The plugin opens the pipe while the editor shows a document that has a file, the setting
+The plugin creates the pipe itself (`FirstPipeInstance`): a pipe of that name that exists already,
+made by another program or by a second editor with the same file, is not joined, and the plugin
+logs it. The plugin opens the pipe while the editor shows a document that has a file, the setting
 **Let assistants read bound values** is on, and the plugin is not closed. It moves the pipe
 when the document is saved under another name. No pipe means no editor answers for that file.
 A pipe that closes while it is reached is the same as none.
@@ -26,7 +28,10 @@ A pipe that closes while it is reached is the same as none.
 ## Question and answer
 
 The client connects, writes one line of JSON (UTF-8, `\n` at the end, at most 64 KB), and reads
-one line back. Then both close. One question per connection.
+one line back. Then both close. One question per connection; several connections are answered side
+by side. The plugin waits 5 s for the question and answers within 8 s: a server not done by then
+is named in `problems` ("... did not answer in time.") and the rest is answered. A client should
+wait about 10 s.
 
 Question:
 
@@ -35,7 +40,9 @@ Question:
 ```
 
 `element` is optional: without it, every bound value of the document. The plugin looks for the
-ID first, then for the path (instance hierarchy, then elements, separated by `/`). `limit` is
+ID first, then for the path (instance hierarchy, then elements, separated by `/`); a path of one
+part is the instance hierarchy of that name. An element outside the instance hierarchies (in a
+class library) is refused with `element`. `limit` is
 optional, 200 by default, at most 1000.
 
 Answer:
