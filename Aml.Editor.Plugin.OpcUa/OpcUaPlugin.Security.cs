@@ -1,0 +1,112 @@
+// Server › More ▾ › Check security (idea 22, 2026-11-28): how a server is secured, from the
+// endpoints it lists (OpcUaAml.Checks.SecurityChecker). Works on the server connected (with
+// several, the one chosen as for the other commands) or, without a connection, at the address
+// typed: GetEndpoints needs no session, so a server can be checked before it is trusted. The
+// findings go to the Check tab; Save security report… writes the Markdown report.
+
+using System.IO;
+using System.Windows;
+using Aml.Editor.Plugin.OpcUa.Diagnostics;
+using Aml.Editor.Plugin.OpcUa.Localization;
+using Microsoft.Win32;
+using OpcUaAml.Checks;
+
+namespace Aml.Editor.Plugin.OpcUa;
+
+public partial class OpcUaPlugin
+{
+    private SecurityCheckResult? _securityResult;
+
+    /// <summary>For tests: where the report goes; null cancels.</summary>
+    internal Func<string?>? ChooseSecurityReport { get; set; }
+
+    private async void CheckSecurityButton_Click(object sender, RoutedEventArgs e) => await CheckSecurityAsync();
+
+    internal async Task CheckSecurityAsync()
+    {
+        if (_busy) return;
+        string? url;
+        if (_connections.Count == 0) url = EndpointBox.Text?.Trim();
+        else if (ClientFor(L.T("Check security")) is { } client) url = client.EndpointUrl;
+        else return;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            SetStatus(L.T("Type the address of a server, or connect to one, to check its security."));
+            return;
+        }
+        SetBusy(true, L.T("Asking {0} how it is secured …", url));
+        var token = BeginCancellable();
+        try
+        {
+            var result = await SecurityChecker.CheckAsync(url, ClientPkiRoot, token);
+            _securityResult = result;
+            var findings = result.Findings;
+            var errors = findings.Count(f => f.Severity == Severity.Error);
+            TrustSignerButton.Visibility = Visibility.Collapsed;
+            SaveSecurityReportButton.Visibility = Visibility.Visible;
+            FindingList.ItemsSource = findings.Select(f => new FindingRow(f)).ToList();
+            CheckTab.Header = findings.Count == 0 ? L.T("Check") : L.T("Check ({0})", findings.Count);
+            var summary = L.T("Security of {0}: {1} error(s), {2} warning(s).", url, errors, findings.Count - errors) + " "
+                + L.T("{0} endpoint(s): {1}.", result.Endpoints.Count, string.Join(", ", result.Endpoints.Select(p => $"{p.SecurityMode} {p.SecurityPolicy}").Distinct()));
+            if (result.Certificate is { } c)
+                summary += " " + (c.SelfSigned
+                    ? L.T("Certificate valid until {0}, self-signed: every client has to trust it on its own.", c.NotAfter.ToString("yyyy-MM-dd"))
+                    : L.T("Certificate valid until {0}, issued by {1}.", c.NotAfter.ToString("yyyy-MM-dd"), c.Issuer));
+            if (findings.Count > 0)
+                summary += " " + L.T("Rules: ") + string.Join("; ", findings.Select(f => f.Rule).Distinct().OrderBy(r => r)
+                    .Select(r => $"{r} {L.T(Rules.Descriptions[r])}"));
+            CheckSummary.Text = summary;
+            Tabs.SelectedItem = CheckTab;
+            PluginLog.Info($"Security check of {url}: {result.Endpoints.Count} endpoint(s), {errors} error(s), {findings.Count - errors} warning(s).");
+            foreach (var f in findings) PluginLog.Info("  " + f);
+            SetStatus(L.T("Security check: {0} error(s), {1} warning(s).", errors, findings.Count - errors));
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            SetStatus(L.T("Checking the security cancelled."));
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("Checking the security failed", ex);
+            SetStatus(L.T("Checking the security failed: {0}", ex.Message));
+        }
+        finally
+        {
+            EndCancellable();
+            SetBusy(false, null);
+        }
+    }
+
+    private void SaveSecurityReportButton_Click(object sender, RoutedEventArgs e) => SaveSecurityReport();
+
+    internal void SaveSecurityReport()
+    {
+        if (_securityResult is not { } result) return;
+        string? path;
+        if (ChooseSecurityReport != null) path = ChooseSecurityReport();
+        else
+        {
+            var host = Uri.TryCreate(result.Url, UriKind.Absolute, out var u) ? u.Host : "server";
+            var dialog = new SaveFileDialog
+            {
+                Title = L.T("Save the security report"),
+                Filter = L.T("Markdown (*.md)|*.md"),
+                FileName = $"security-{host}-{DateTime.Now:yyyyMMdd}.md",
+            };
+            path = dialog.ShowDialog(Window.GetWindow(this)) == true ? dialog.FileName : null;
+        }
+        if (path == null) return;
+        try
+        {
+            File.WriteAllText(path, SecurityChecker.Report(result, DateTime.UtcNow), new System.Text.UTF8Encoding(false));
+            var text = L.T("Saved the security report to {0}.", path);
+            PluginLog.Info(text);
+            SetStatus(text);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error($"Saving the security report to {path} failed", ex);
+            SetStatus(L.T("Saving the security report failed: {0}", ex.Message));
+        }
+    }
+}

@@ -118,6 +118,7 @@ public partial class OpcUaPlugin
         var findings = report.Findings;
         var errors = findings.Count(f => f.Severity == Severity.Error);
         FindingList.ItemsSource = findings.Select(f => new FindingRow(f)).ToList();
+        SaveSecurityReportButton.Visibility = Visibility.Collapsed;
         CheckTab.Header = findings.Count == 0 ? L.T("Check") : L.T("Check ({0})", findings.Count);
         var summary = Path.GetFileName(path) + ": " + DescriptorSummary.Of(report) + " "
                       + L.T("{0} error(s), {1} warning(s).", errors, findings.Count - errors);

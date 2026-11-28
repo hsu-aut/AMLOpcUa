@@ -734,6 +734,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         {
             var findings = AnnexAChecker.Check(document);
             FindingList.ItemsSource = findings.Select(f => new FindingRow(f)).ToList();
+            SaveSecurityReportButton.Visibility = Visibility.Collapsed;
             TrustSignerButton.Visibility = Visibility.Collapsed;
             var errors = findings.Count(f => f.Severity == Severity.Error);
             CheckTab.Header = findings.Count == 0 ? L.T("Check") : L.T("Check ({0})", findings.Count);

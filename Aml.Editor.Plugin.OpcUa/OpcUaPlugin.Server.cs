@@ -369,8 +369,9 @@ public partial class OpcUaPlugin : ISupportsSelection
         {
             var result = await OpcUaAml.Checks.ServerChecker.CheckAsync(client, start?.Address, ct: token);
             var findings = result.Findings;
-            // The Check tab shows the server now: Trust signer… was for a Descriptor checked before.
+            // The Check tab shows the server now: Trust signer… was for a Descriptor checked before, the report for a security check.
             TrustSignerButton.Visibility = Visibility.Collapsed;
+            SaveSecurityReportButton.Visibility = Visibility.Collapsed;
             var errors = findings.Count(f => f.Severity == OpcUaAml.Checks.Severity.Error);
             FindingList.ItemsSource = findings.Select(f => new FindingRow(f)).ToList();
             CheckTab.Header = findings.Count == 0 ? L.T("Check") : L.T("Check ({0})", findings.Count);
@@ -1650,6 +1651,8 @@ public partial class OpcUaPlugin : ISupportsSelection
         LoadSelectionButton.IsEnabled = connected && _document != null && !_busy;
         PreviewButton.IsEnabled = connected && !_busy && (_items.Count > 0 || SelectedNode is { NodeClass: not "Method" });
         CheckServerButton.IsEnabled = connected && !_busy;
+        // Without a connection too: it asks the address typed for its endpoints.
+        CheckSecurityButton.IsEnabled = !_busy;
         NamespacesButton.IsEnabled = connected && !_busy;
         RemoveSelectionButton.IsEnabled = SelectionList.SelectedItem != null;
         ClearSelectionButton.IsEnabled = _items.Count > 0 || _excluded.Count > 0;
