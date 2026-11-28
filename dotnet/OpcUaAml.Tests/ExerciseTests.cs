@@ -123,4 +123,40 @@ public class ExerciseTests
         Assert.False(outcomes[1].Passed);
         Assert.Contains("i=6099", outcomes[1].Detail);
     }
+
+    // A lecturer may write a text per language; the plugin's language is taken, else English, else the first.
+    [Fact]
+    public void Texts_may_be_given_per_language()
+    {
+        const string json = """
+            {
+              "title": { "en": "Set the spindle", "de": "Spindel einstellen" },
+              "text": { "fr": "Réglez la broche", "en": "Set the spindle to 1200" },
+              "checks": [ { "kind": "element", "path": "A", "text": { "de": "A ist da" }, "hint": "Take it" } ]
+            }
+            """;
+
+        var de = ExerciseFile.Parse(json, language: "de");
+        var es = ExerciseFile.Parse(json, language: "es");
+
+        Assert.Equal(("Spindel einstellen", "Set the spindle to 1200", "A ist da", "Take it"), (de.Title, de.Text, de.Checks[0].Text, de.Checks[0].Hint));
+        Assert.Equal(("Set the spindle", "Set the spindle to 1200", "A ist da"), (es.Title, es.Text, es.Checks[0].Text));
+    }
+
+    // What a student hands in: the exercise, the document, when, each point with what was found.
+    [Fact]
+    public async Task The_result_is_written_as_a_report_to_hand_in()
+    {
+        var exercise = ExerciseFile.Parse(Json, "spindle.json");
+        var outcomes = await ExerciseChecker.CheckAsync(exercise, Document(speed: "900"), null);
+
+        var report = ExerciseReport.Markdown(exercise, outcomes, @"C:\Students\plant.aml", new DateTime(2026, 11, 28, 14, 30, 0, DateTimeKind.Utc));
+
+        Assert.StartsWith("# Set the spindle", report);
+        Assert.Contains("plant.aml", report);
+        Assert.Contains("2026-11-28 14:30 UTC", report);
+        Assert.Contains("3 of 6", report);
+        Assert.Contains("| ✗ | the document says 1200 | is '900' |", report);
+        Assert.Contains("| ✓ | ST30 is in the document |", report);
+    }
 }

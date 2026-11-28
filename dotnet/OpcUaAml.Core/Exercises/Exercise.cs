@@ -61,9 +61,13 @@ public static class ExerciseFile
 {
     private static readonly JsonDocumentOptions Options = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
-    /// <summary>Reads an exercise from its JSON text.</summary>
-    public static Exercise Parse(string json, string? source = null)
+    /// <summary>
+    /// Reads an exercise from its JSON text. A text may be a string or one per language
+    /// (<c>{ "en": "…", "de": "…" }</c>): <paramref name="language"/> is taken, else English, else the first.
+    /// </summary>
+    public static Exercise Parse(string json, string? source = null, string? language = null)
     {
+        string? Text(JsonElement e, string name) => Localized(e, name, language);
         JsonDocument doc;
         try { doc = JsonDocument.Parse(json, Options); }
         catch (JsonException ex) { throw new ExerciseFormatException($"Not JSON: {ex.Message}"); }
@@ -109,10 +113,21 @@ public static class ExerciseFile
     }
 
     /// <summary>Reads an exercise file.</summary>
-    public static Exercise Load(string path) => Parse(File.ReadAllText(path), path);
+    public static Exercise Load(string path, string? language = null) => Parse(File.ReadAllText(path), path, language);
 
-    private static string? Text(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()!.Trim() : null;
+    private static string? Localized(JsonElement e, string name, string? language)
+    {
+        if (!e.TryGetProperty(name, out var v)) return null;
+        if (v.ValueKind == JsonValueKind.Object)
+        {
+            var texts = v.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(p.Value.GetString())).ToList();
+            var pick = texts.FirstOrDefault(p => string.Equals(p.Name, language, StringComparison.OrdinalIgnoreCase)).Value;
+            if (pick.ValueKind != JsonValueKind.String) pick = texts.FirstOrDefault(p => p.Name.Equals("en", StringComparison.OrdinalIgnoreCase)).Value;
+            if (pick.ValueKind != JsonValueKind.String && texts.Count > 0) pick = texts[0].Value;
+            return pick.ValueKind == JsonValueKind.String ? pick.GetString()!.Trim() : null;
+        }
+        return v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()!.Trim() : null;
+    }
 }
 
 public static class ExerciseChecker
@@ -230,4 +245,24 @@ public static class ExerciseChecker
     }
 
     private static string Show(string? value) => value == null ? "empty" : $"'{value}'";
+}
+
+/// <summary>The result of a check as Markdown, to hand in.</summary>
+public static class ExerciseReport
+{
+    public static string Markdown(Exercise exercise, IReadOnlyList<CheckOutcome> outcomes, string? document, DateTime checkedAtUtc)
+    {
+        static string Cell(string? text) => (text ?? "").Replace("|", "\\|").Replace("\r", " ").Replace("\n", " ");
+        var passed = outcomes.Count(o => o.Passed);
+        var w = new System.Text.StringBuilder();
+        w.AppendLine($"# {exercise.Title}").AppendLine();
+        w.AppendLine($"- Document: {(document == null ? "not saved" : Path.GetFileName(document))}");
+        w.AppendLine($"- Checked: {checkedAtUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC");
+        w.AppendLine($"- Result: {passed} of {outcomes.Count} point(s) met");
+        if (exercise.Source != null) w.AppendLine($"- Exercise: {Path.GetFileName(exercise.Source)}");
+        w.AppendLine().AppendLine(exercise.Text).AppendLine();
+        w.AppendLine("| | Point | Found |").AppendLine("|---|---|---|");
+        foreach (var o in outcomes) w.AppendLine($"| {(o.Passed ? "✓" : "✗")} | {Cell(o.Check.Text)} | {Cell(o.Detail)} |");
+        return w.ToString();
+    }
 }
