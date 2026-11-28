@@ -268,4 +268,21 @@ public sealed class ClientCertificatesTests : IDisposable
         Assert.Equal(CertificateState.NotYetValid, ClientCertificates.State(d, Now));
         Assert.Equal(CertificateState.NotYetValid, ClientCertificates.State(d, Now.ToLocalTime()));
     }
+
+    // Editor run 2026-11-28: servers on this computer differ only in their port, which no
+    // certificate names; matched by host, every local certificate named every local server.
+    [Fact]
+    public void Servers_on_this_computer_are_not_matched_by_host_and_the_certificate_says_it_runs_here()
+    {
+        Put("trusted", "local.der", Certificate("Local server", "localhost"));
+        Put("trusted", "plc1.der", Certificate("Plant PLC", "plc1"));
+        var all = ClientCertificates.List(_pki);
+        var local = all.Single(c => c.Info.Subject == "CN=Local server");
+        string[] urls = ["opc.tcp://127.0.0.1:4840/AMLOpcUa", "opc.tcp://localhost:48477/DiProbe", $"opc.tcp://{System.Net.Dns.GetHostName()}:4841", "opc.tcp://plc1:4840"];
+
+        Assert.Empty(ClientCertificates.ServersOf(local, urls));
+        Assert.True(ClientCertificates.RunsHere(local));
+        Assert.Equal(new[] { "opc.tcp://plc1:4840" }, ClientCertificates.ServersOf(all.Single(c => c.Info.Subject == "CN=Plant PLC"), urls));
+        Assert.False(ClientCertificates.RunsHere(all.Single(c => c.Info.Subject == "CN=Plant PLC")));
+    }
 }

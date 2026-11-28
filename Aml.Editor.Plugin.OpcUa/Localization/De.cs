@@ -1583,5 +1583,6 @@ internal static class De
         ["If its issuer {0} is not trusted as well, connecting still fails; its administrator has the issuer's certificate."] = "Wird seinem Aussteller {0} nicht auch vertraut, scheitert das Verbinden weiter; das Zertifikat des Ausstellers hat der Verwalter des Servers.",
         ["Could not be trusted: {0}"] = "Konnte nicht vertraut werden: {0}",
         ["{0} file(s) could not be read: {1}"] = "{0} Datei(en) ließen sich nicht lesen: {1}",
+        ["on this computer"] = "auf diesem Rechner",
     };
 }

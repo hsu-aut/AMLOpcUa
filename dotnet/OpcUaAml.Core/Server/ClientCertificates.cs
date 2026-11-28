@@ -125,10 +125,38 @@ public static class ClientCertificates
     private static string Fingerprint(byte[] der) =>
         string.Join(":", Convert.ToHexString(SHA256.HashData(der)).Chunk(2).Select(c => new string(c)));
 
-    /// <summary>The addresses among <paramref name="urls"/> whose host the certificate names.</summary>
+    /// <summary>
+    /// The addresses among <paramref name="urls"/> whose host the certificate names. Addresses on
+    /// this computer are left out: its servers differ only in their port, which no certificate
+    /// names, so every local certificate would name every local server (<see cref="RunsHere"/>).
+    /// </summary>
     public static IReadOnlyList<string> ServersOf(StoredCertificate certificate, IEnumerable<string> urls) =>
-        urls.Where(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Host.Length > 0 && SecurityChecker.Names(certificate.Info, uri.IdnHost))
+        urls.Where(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Host.Length > 0 && !IsThisComputer(uri.IdnHost)
+                        && SecurityChecker.Names(certificate.Info, uri.IdnHost))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Whether the certificate names this computer: a loopback address, localhost, or its name.</summary>
+    public static bool RunsHere(StoredCertificate certificate) =>
+        certificate.Info.DnsNames.Concat(certificate.Info.IpAddresses).Any(IsThisComputer);
+
+    private static readonly Lazy<HashSet<string>> LocalNames = new(() =>
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost" };
+        try
+        {
+            names.Add(System.Net.Dns.GetHostName());
+            names.Add(System.Net.Dns.GetHostEntry("").HostName);
+        }
+        catch (System.Net.Sockets.SocketException) { /* localhost and the loopback addresses stay */ }
+        return names;
+    });
+
+    private static bool IsThisComputer(string host)
+    {
+        host = host.Trim('[', ']');
+        if (System.Net.IPAddress.TryParse(host, out var ip)) return System.Net.IPAddress.IsLoopback(ip);
+        return LocalNames.Value.Contains(host) || LocalNames.Value.Contains(host.Split('.')[0]);
+    }
 
     /// <summary>
     /// Trusts a refused server certificate: it moves to the trusted ones, never over another

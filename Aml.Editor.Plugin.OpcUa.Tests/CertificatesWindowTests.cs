@@ -269,4 +269,30 @@ public class CertificatesWindowTests
         }
         finally { Delete(pki); }
     }
+
+    // Editor run 2026-11-28: a local server's certificate said every local address, and this
+    // computer's own certificate named servers at all.
+    [Fact]
+    public void A_local_server_says_it_runs_here_and_the_own_certificate_names_no_server()
+    {
+        var pki = Pki();
+        try
+        {
+            Add(pki, "trusted", "local.der", Certificate("Local server", "localhost"));
+            string local = "", own = "";
+            OnUiThread(() =>
+            {
+                var window = new CertificatesWindow(pki, ["opc.tcp://127.0.0.1:4840/AMLOpcUa", "opc.tcp://workstation:4840"]);
+                local = window.EntryName(window.Certificates.Single(c => c.Info.Subject == "CN=Local server"));
+                own = window.EntryName(window.Certificates.Single(c => c.Place == CertificatePlace.Own));
+                window.Close();
+                return Task.CompletedTask;
+            });
+
+            Assert.Contains("on this computer", local);
+            Assert.DoesNotContain("opc.tcp://", local);
+            Assert.DoesNotContain("opc.tcp://", own);
+        }
+        finally { Delete(pki); }
+    }
 }

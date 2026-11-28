@@ -101,7 +101,8 @@ public sealed class CertificatesWindow : Window
     {
         var unreadable = new List<string>();
         Certificates = ClientCertificates.List(_pkiRoot, unreadable);
-        _serversOf = Certificates.ToDictionary(c => c, c => ClientCertificates.ServersOf(c, _servers));
+        // This computer's own certificate is no server's; a local server is said to run here.
+        _serversOf = Certificates.ToDictionary(c => c, c => c.Place == CertificatePlace.Own ? [] : ClientCertificates.ServersOf(c, _servers));
         _list.Items.Clear();
         var now = DateTime.UtcNow;
         foreach (var place in new[] { CertificatePlace.Trusted, CertificatePlace.Rejected, CertificatePlace.Own })
@@ -124,7 +125,7 @@ public sealed class CertificatesWindow : Window
             foreach (var c in group)
             {
                 var servers = _serversOf[c];
-                var detail = string.Join("  ·  ", new[] { c.IsAuthority ? L.T("issuer (CA)") : "", StateText(c, now), servers.Count > 0 ? string.Join(", ", servers) : "" }.Where(s => s.Length > 0));
+                var detail = string.Join("  ·  ", new[] { c.IsAuthority ? L.T("issuer (CA)") : "", StateText(c, now), Where(c, servers) }.Where(s => s.Length > 0));
                 var (glyph, brush) = ClientCertificates.State(c, now) is CertificateState.Valid
                     ? (place == CertificatePlace.Rejected ? "" : "", place == CertificatePlace.Rejected ? DialogKit.Muted : DialogKit.Verify)
                     : ("", DialogKit.Danger);
@@ -164,6 +165,11 @@ public sealed class CertificatesWindow : Window
         _ => L.T("valid until {0}", Date(c.Info.NotAfter)),
     };
 
+    /// <summary>The known servers a certificate belongs to, or that it runs on this computer.</summary>
+    private static string Where(StoredCertificate c, IReadOnlyList<string> servers) =>
+        servers.Count > 0 ? string.Join(", ", servers)
+        : c.Place != CertificatePlace.Own && ClientCertificates.RunsHere(c) ? L.T("on this computer") : "";
+
     private static string Date(DateTime d) => d.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>A refused server certificate valid now; not an issuer, which would trust all it issued.</summary>
@@ -191,7 +197,8 @@ public sealed class CertificatesWindow : Window
             (L.T("Valid"), $"{Date(i.NotBefore)} … {Date(i.NotAfter)}  ({StateText(c, DateTime.UtcNow)})", false),
             (L.T("Application"), i.Uris.Count > 0 ? string.Join(", ", i.Uris) : "–", false),
             (L.T("Hosts"), i.DnsNames.Concat(i.IpAddresses).Any() ? string.Join(", ", i.DnsNames.Concat(i.IpAddresses)) : "–", false),
-            (L.T("Known servers"), servers.Count > 0 ? string.Join(", ", servers) : L.T("none of the servers known runs on a host it names"), false),
+            (L.T("Known servers"), Where(c, servers) is { Length: > 0 } where ? where
+                : c.Place == CertificatePlace.Own ? "–" : L.T("none of the servers known runs on a host it names"), false),
             (L.T("Key"), $"{i.KeyType} {i.KeyBits} bit, {i.SignatureAlgorithm}", false),
             (L.T("SHA-256"), c.Sha256, true),
             (L.T("File"), string.Join(Environment.NewLine, c.Files), true),
