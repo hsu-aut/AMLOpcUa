@@ -202,7 +202,7 @@ public static class SecurityChecker
     /// CertificateValidator.FindDomain): DNS names and IP addresses in one list, without case;
     /// loopback names and this computer's name alike; the first label of a full name.
     /// </summary>
-    private static bool Names(CertificateInfo c, string host)
+    internal static bool Names(CertificateInfo c, string host)
     {
         host = host.Trim('[', ']');
         var names = c.DnsNames.Concat(c.IpAddresses).ToList();
@@ -228,7 +228,7 @@ public static class SecurityChecker
     }
 
     /// <summary>The first certificate of the blob a server sends (one certificate, or a chain); null and why when it cannot be read.</summary>
-    private static (CertificateInfo? Certificate, string? Problem) Read(byte[] blob)
+    internal static (CertificateInfo? Certificate, string? Problem) Read(byte[] blob)
     {
         try
         {
