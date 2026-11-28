@@ -242,6 +242,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         PluginLog.Info($"Connected to {url} ({client.SecurityMode}); {client.NamespaceTable.Count} namespaces.");
         SetStatus(first ? L.T("Connected to {0}.", url) : L.T("Connected to {0} as well; {1} servers now.", url, _connections.Count));
         RememberEndpoint(url, show: first);
+        RememberServer(client, url);
         RefreshConnectionsBar();
         UpdateServerState();
         await LoadRootAsync();
@@ -251,12 +252,15 @@ public partial class OpcUaPlugin : ISupportsSelection
         {
             // Live values, the check, the limits and the events take the new server in.
             await FollowConnectionsAsync();
+            RefreshDocumentServers();
             return;
         }
         // Hidden events are not received: their list could not be seen.
         if (_settings.ReceiveEvents && Shown(PluginFeature.Events)) await StartEventsAsync();
         // The limits the document sets are watched from now on; without any, nothing is subscribed.
         await StartLimitWatchAsync();
+        // The servers the document names besides this one are offered.
+        RefreshDocumentServers();
     }
 
     /// <summary>The width the endpoint URL keeps at least before user, password and Secure leave its line.</summary>
@@ -699,6 +703,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             SetBusy(false, null);
             UpdateServerState();
         }
+        RefreshDocumentServers();
         PluginLog.Info("Disconnected.");
         SetStatus(L.T("Disconnected."));
     }

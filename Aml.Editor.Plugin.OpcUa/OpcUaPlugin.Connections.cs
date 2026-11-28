@@ -153,6 +153,8 @@ public partial class OpcUaPlugin
             SetBusy(false, null);
             UpdateServerState();
         }
+        // Bindings that name no server belong to none now: they are given one, once for a document.
+        await OfferAssignAsync();
     }
 
     /// <summary>How to connect to <paramref name="url"/>: secured or not, as a user or anonymous.</summary>
@@ -202,6 +204,7 @@ public partial class OpcUaPlugin
         await LoadRootAsync();
         UpdateServerState();
         await FollowConnectionsAsync();
+        RefreshDocumentServers();
         PluginLog.Info($"Disconnected from {connection.Name} ({connection.Url}).");
         SetStatus(L.T("Disconnected from {0}; {1} server(s) still connected.", connection.Name, _connections.Count));
     }

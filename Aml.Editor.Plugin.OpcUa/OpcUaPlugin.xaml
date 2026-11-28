@@ -140,6 +140,19 @@
                     <TextBlock Text="{l:T 'Cancel'}" TextDecorations="Underline"/>
                 </Button>
             </StatusBarItem>
+            <!-- The servers the document's bindings name and are not connected; the bindings naming none (OpcUaPlugin.FromDocument.cs). -->
+            <StatusBarItem DockPanel.Dock="Left">
+                <Button x:Name="DocumentServersLink" Click="DocumentServersLink_Click" Padding="4,0" Visibility="Collapsed"
+                        Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="{l:T 'Connect the servers the bindings of the document name'}">
+                    <TextBlock x:Name="DocumentServersText" TextDecorations="Underline" Foreground="{DynamicResource Exchange}"/>
+                </Button>
+            </StatusBarItem>
+            <StatusBarItem DockPanel.Dock="Left">
+                <Button x:Name="AssignLink" Click="AssignLink_Click" Padding="4,0" Visibility="Collapsed"
+                        Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="{l:T 'Give the bindings that name no server one of the servers connected'}">
+                    <TextBlock x:Name="AssignText" TextDecorations="Underline" Foreground="{DynamicResource Exchange}"/>
+                </Button>
+            </StatusBarItem>
             <!-- The log sits on the first tab; this reaches it from every tab and counts what it has not shown yet. -->
             <StatusBarItem DockPanel.Dock="Right">
                 <Button x:Name="TutorialLink" Click="TutorialButton_Click" Padding="6,0" ToolTip="{l:T 'Short lessons on the plugin, each a few minutes'}"

@@ -252,6 +252,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         _foreign = null;
         _edition = null;
         RefreshInDocument();
+        RefreshDocumentServers();
         _ = StopLiveAsync();
         _ = StopBindingCheckAsync();
         _ = StopLimitWatchAsync();
@@ -446,6 +447,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         _document = document;
         // The marks in the address space are this document's now.
         RefreshInDocument();
+        RefreshDocumentServers();
         PluginLog.Debug($"Document attached:{document.CAEXFile?.FileName} (CAEX {document.CAEXFile?.SchemaVersion}).");
         UpdateState();
         // Serve, Take and the value commands depend on the document too.

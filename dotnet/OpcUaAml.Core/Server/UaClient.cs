@@ -115,6 +115,12 @@ public sealed partial class UaClient : IAsyncDisposable
     public string EndpointUrl { get; }
     public string SecurityMode { get; }
 
+    /// <summary>The user the session was opened as; null for anonymous. The password is not kept.</summary>
+    public string? UserName { get; private init; }
+
+    /// <summary>Whether the connection is secured (signed, or signed and encrypted).</summary>
+    public bool Secured { get; private init; }
+
     /// <summary>More references of one node than any real server has: a server that sends more is not answered further.</summary>
     public const int MaxReferencesPerNode = 100000;
 
@@ -173,7 +179,11 @@ public sealed partial class UaClient : IAsyncDisposable
         {
             var session = await new DefaultSessionFactory().CreateAsync(config, configured, false, "AMLOpcUa",
                 60000, identity, null, ct).ConfigureAwait(false);
-            return new UaClient(session, options.EndpointUrl, $"{endpoint.SecurityMode} {SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri)}");
+            return new UaClient(session, options.EndpointUrl, $"{endpoint.SecurityMode} {SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri)}")
+            {
+                UserName = options.UserName,
+                Secured = endpoint.SecurityMode != MessageSecurityMode.None,
+            };
         }
         catch (ServiceResultException ex) when (ex.StatusCode == StatusCodes.BadCertificateUntrusted
                                                  || ex.StatusCode == StatusCodes.BadCertificateChainIncomplete)

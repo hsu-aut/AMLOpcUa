@@ -29,6 +29,12 @@ public sealed class PluginSettings
     /// <summary>Endpoints connected to recently, newest first.</summary>
     public List<string> RecentEndpoints { get; set; } = new();
 
+    /// <summary>
+    /// The servers connected before, by ApplicationUri: where each was reached, whether secured,
+    /// and as which user, for connecting the servers a document names. The password is never stored.
+    /// </summary>
+    public List<KnownServer> KnownServers { get; set; } = new();
+
     /// <summary>The Cloud Library account last used; the password is never stored.</summary>
     public string? CloudLibraryUser { get; set; }
 
@@ -100,6 +106,8 @@ public sealed class PluginSettings
     {
         NodeSetFolders ??= new();
         RecentEndpoints ??= new();
+        KnownServers ??= new();
+        KnownServers.RemoveAll(k => k == null || string.IsNullOrEmpty(k.ServerUri) || string.IsNullOrEmpty(k.Url));
         CompletedLessons ??= new();
         HiddenFeatures ??= new();
         if (MirrorMaxNodes <= 0) MirrorMaxNodes = OpcUaAml.Server.MirrorOptions.DefaultMaxNodes;
@@ -121,4 +129,13 @@ public sealed class PluginSettings
             PluginLog.Warn($"Settings could not be saved: {ex.Message}");
         }
     }
+}
+
+/// <summary>A server connected before: its ApplicationUri, the address, whether secured, the user (null for anonymous).</summary>
+public sealed class KnownServer
+{
+    public string ServerUri { get; set; } = "";
+    public string Url { get; set; } = "";
+    public bool Secure { get; set; }
+    public string? User { get; set; }
 }
