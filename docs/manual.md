@@ -812,13 +812,21 @@ others one window asks for address, **Secure**, user and password. An address
 left empty skips that server.
 
 With several servers connected, the status bar offers **Assign bindings…**
-for the bindings that name no server; after **+** it opens by itself once for
-a document. It shows those bindings in the tree of the model, each with a
-choice of server. The plugin asks every server first whether it has the
-variable: where exactly one has it, that one is chosen; where none or several
-have it, the binding is left open. A part of the model chooses for everything
+for the bindings that name no server; after **+** or **Connect all** has
+connected a server, it opens by itself once for a document. It shows those
+bindings in the tree of the model, each with a choice of server. The plugin
+asks every server first whether it has the variable: where exactly one has
+it and every other says it has not, that one is chosen; where none or several
+have it, or a server does not answer, the binding is left open. A part of the model chooses for everything
 below it at once. **Assign** writes the ServerInstanceUri into the bindings;
 Ctrl+Z in the editor does not undo it, as with every change of the plugin.
+A binding changed in the editor meanwhile is left as it is. Connect all does
+not take another server that answers at a remembered address for the one the
+document names; it says which server answers there.
+
+BPR data variables whose data source has no EndpointURL name no server
+either; the status line says how many belong to none while several servers
+are connected. Give their data source an address.
 
 ### Browse the address space
 

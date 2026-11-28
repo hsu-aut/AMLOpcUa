@@ -255,4 +255,103 @@ public class SeveralServersFromDocumentTests
 
         Assert.False(shown);
     }
+
+    // Review 2026-11-28 (C1): a server not answering made every binding "only on" the other one.
+    [Fact]
+    public void Assign_bindings_chooses_nothing_while_a_server_does_not_answer()
+    {
+        int? choice = -1;
+        Run(async p =>
+        {
+            var speed = Bound(p.Document, "ST10/Speed", SwivelSpeed);
+            await p.AddSecondAsync();
+            await p.Second.DisposeAsync();
+            p.Plugin.ShowAssignBindings = w => { choice = w.ChoiceOf(speed); return false; };
+            await p.Plugin.AssignBindingsAsync();
+        });
+
+        Assert.Null(choice);
+    }
+
+    // Review 2026-11-28 (I1): another server at a remembered address was connected as the one the document names.
+    [Fact]
+    public void Connect_all_does_not_take_another_server_at_a_remembered_address()
+    {
+        (int Connections, string Status) after = default;
+        Run(async p =>
+        {
+            p.Plugin.Settings.KnownServers.Add(new KnownServer { ServerUri = "urn:plc:ST30", Url = p.Second.EndpointUrl, Secure = false });
+            await p.Plugin.ConnectAllAsync();
+            after = (p.Plugin.Connections.Count, p.Plugin.StatusText.Text);
+        }, doc => Bound(doc, "ST30/Speed", SwivelSpeed with { ServerUri = "urn:plc:ST30" }));
+
+        Assert.Equal(1, after.Connections);
+        Assert.Contains("not urn:plc:ST30", after.Status);
+    }
+
+    // Review 2026-11-28 (I5): a server named by hand while the servers were asked was overwritten.
+    [Fact]
+    public void A_binding_named_by_hand_meanwhile_keeps_its_server()
+    {
+        string? uri = null;
+        Run(async p =>
+        {
+            var speed = Bound(p.Document, "ST10/Speed", SwivelSpeed);
+            await p.AddSecondAsync();
+            p.Plugin.ShowAssignBindings = w =>
+            {
+                AnnexANodeId.Write(speed, SwivelSpeed with { ServerUri = "urn:by:hand" });
+                return true;
+            };
+            await p.Plugin.AssignBindingsAsync();
+            uri = AnnexANodeId.Of(speed)!.ServerUri;
+        });
+
+        Assert.Equal("urn:by:hand", uri);
+    }
+
+    // Review 2026-11-28 (M3): Assign bindings opened right after adding a server failed.
+    [Fact]
+    public void Assign_bindings_does_not_open_after_adding_a_server_failed()
+    {
+        var opened = 0;
+        Run(async p =>
+        {
+            await p.AddSecondAsync();
+            Bound(p.Document, "ST10/Speed", SwivelSpeed);
+            p.Plugin.ShowAssignBindings = _ => { opened++; return false; };
+            p.Plugin.ShowAddServer = w =>
+            {
+                w.Address.Text = "opc.tcp://localhost:1";
+                w.Secure.IsChecked = false;
+                return true;
+            };
+            await p.Plugin.AddServerAsync();
+        });
+
+        Assert.Equal(0, opened);
+    }
+
+    // Review 2026-11-28 (I2): BPR data variables without an address dropped out with several servers, and nothing said so.
+    [Fact]
+    public void Data_variables_whose_source_has_no_address_are_named_with_several_servers()
+    {
+        string status = "";
+        Run(async p =>
+        {
+            await p.AddSecondAsync();
+            status = p.Plugin.StatusText.Text;
+        }, doc =>
+        {
+            var line = doc.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Line"]!;
+            var source = line.InternalElement.Append("PLC");
+            source.Attribute.Append("NameSpaceTable").Attribute.Append("1").Value = Mps500;
+            var motor = line.InternalElement.Append("Motor");
+            var dv = motor.Attribute.Append("Speed");
+            dv.Attribute.Append("NodeId").Value = "ns=1;i=1074";
+            dv.Attribute.Append("RefDataSource").Value = source.ID;
+        });
+
+        Assert.Contains("data source has no address", status);
+    }
 }

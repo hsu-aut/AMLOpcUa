@@ -121,6 +121,7 @@ public partial class OpcUaPlugin
         var ok = ShowAddServer != null ? ShowAddServer(window) : window.ShowDialog() == true;
         var url = window.Address.Text.Trim();
         if (!ok || url.Length == 0) return;
+        var before = _connections.Count;
         SetBusy(true, L.T("Connecting to {0} …", url));
         var token = BeginCancellable();
         try
@@ -154,7 +155,7 @@ public partial class OpcUaPlugin
             UpdateServerState();
         }
         // Bindings that name no server belong to none now: they are given one, once for a document.
-        await OfferAssignAsync();
+        if (_connections.Count > before) await OfferAssignAsync();
     }
 
     /// <summary>How to connect to <paramref name="url"/>: secured or not, as a user or anonymous.</summary>

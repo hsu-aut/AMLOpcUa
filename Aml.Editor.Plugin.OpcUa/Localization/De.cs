@@ -1485,5 +1485,9 @@ internal static class De
         ["{0} binding(s) now name their server; {1} still name none."] = "{0} Bindung(en) nennen jetzt ihren Server; {1} nennen noch keinen.",
         ["{0} binding(s), {1} left open: no server or several have the variable."] = "{0} Bindung(en), {1} offen: kein Server oder mehrere haben die Variable.",
         ["{0} server(s) of the document connected, {1} skipped, {2} failed."] = "{0} Server des Dokuments verbunden, {1} übersprungen, {2} gescheitert.",
+        ["At {0} answers {1}, not {2}."] = "Unter {0} antwortet {1}, nicht {2}.",
+        ["Did not answer: {0}; nothing was chosen where it might have the variable."] = "Nicht geantwortet: {0}; wo er die Variable haben könnte, ist nichts gewählt.",
+        ["not known: a server did not answer"] = "unbekannt: ein Server hat nicht geantwortet",
+        ["{0} data variable(s) belong to no server while several are connected: their data source has no address. Give the data source an EndpointURL."] = "{0} Datenvariable(n) gehören zu keinem Server, solange mehrere verbunden sind, denn ihre Datenquelle hat keine Adresse. Gib der Datenquelle eine EndpointURL.",
     };
 }

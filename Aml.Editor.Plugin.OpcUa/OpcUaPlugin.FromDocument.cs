@@ -44,11 +44,21 @@ public partial class OpcUaPlugin
     private void RememberServer(UaClient client, string url)
     {
         if (string.IsNullOrEmpty(client.ServerUri)) return;
-        _settings.KnownServers.RemoveAll(k => OwnApplicationUris.Same(k.ServerUri, client.ServerUri));
+        // One server for each URI, and one for each address: another answering there now replaces it.
+        _settings.KnownServers.RemoveAll(k => OwnApplicationUris.Same(k.ServerUri, client.ServerUri) || SameAddress(k.Url, url));
         _settings.KnownServers.Insert(0, new KnownServer { ServerUri = client.ServerUri, Url = url, Secure = client.Secured, User = client.UserName });
         if (_settings.KnownServers.Count > 64) _settings.KnownServers.RemoveRange(64, _settings.KnownServers.Count - 64);
         _settings.Save();
     }
+
+    private static bool SameAddress(string a, string b) =>
+        string.Equals(a.Trim().TrimEnd('/'), b.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>BPR data variables whose data source has no address: with several servers they belong to none.</summary>
+    private int _unnamedDataVariables;
+
+    /// <summary>The document the status line told of its data variables without address, and how many.</summary>
+    private (CAEXDocument? Document, int Count) _toldDataVariables;
 
     /// <summary>
     /// What the document's bindings name that is not connected: the servers, offered to Connect all,
@@ -57,24 +67,42 @@ public partial class OpcUaPlugin
     /// </summary>
     internal void RefreshDocumentServers()
     {
-        if (_document == null || _connections.Count == 0)
+        MissingServers = [];
+        _unnamed = [];
+        _unnamedDataVariables = 0;
+        if (_document != null && _connections.Count > 0)
         {
-            MissingServers = [];
-            _unnamed = [];
-        }
-        else
-        {
-            var found = DocumentServers.Of(_document);
-            MissingServers = found.Named.Where(n => !_connections.Any(c => DocumentServers.Serves(c.Client.ServerUri, c.Url, n))).ToList();
-            _unnamed = _connections.Count > 1 ? found.Unnamed : [];
+            try
+            {
+                var found = DocumentServers.Of(_document);
+                MissingServers = found.Named.Where(n => !_connections.Any(c => DocumentServers.Serves(c.Client.ServerUri, c.Url, n))).ToList();
+                if (_connections.Count > 1)
+                {
+                    _unnamed = found.Unnamed;
+                    _unnamedDataVariables = found.UnnamedDataVariables;
+                }
+            }
+            // Called from the editor's callbacks and after connecting: a document the engine cannot read through offers nothing.
+            catch (Exception ex)
+            {
+                PluginLog.Warn($"The servers the document names could not be listed: {ex.Message}");
+            }
         }
         DocumentServersLink.Visibility = MissingServers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         DocumentServersText.Text = L.T("Connect all ({0} more server(s) in the document)", MissingServers.Count);
         AssignLink.Visibility = _unnamed.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         AssignText.Text = L.T("Assign bindings… ({0} name no server)", _unnamed.Count);
+        var told = new List<string>();
         if (MissingServers.Count > 0 && _toldServers != (_document, MissingServers.Count))
-            SetStatus(L.T("The document has bindings to {0} more server(s). Connect all connects them.", MissingServers.Count));
+            told.Add(L.T("The document has bindings to {0} more server(s). Connect all connects them.", MissingServers.Count));
+        if (_unnamedDataVariables > 0 && _toldDataVariables != (_document, _unnamedDataVariables))
+        {
+            told.Add(L.T("{0} data variable(s) belong to no server while several are connected: their data source has no address. Give the data source an EndpointURL.", _unnamedDataVariables));
+            PluginLog.Warn($"{_unnamedDataVariables} BPR data variable(s) belong to no server: their data source has no EndpointURL.");
+        }
         _toldServers = (_document, MissingServers.Count);
+        _toldDataVariables = (_document, _unnamedDataVariables);
+        if (told.Count > 0) SetStatus(string.Join(" ", told));
     }
 
     private void DocumentServersLink_Click(object sender, RoutedEventArgs e) => _ = ConnectAllAsync();
@@ -121,7 +149,7 @@ public partial class OpcUaPlugin
         var token = BeginCancellable();
         try
         {
-            foreach (var (_, url, secure, user, password) in plan)
+            foreach (var (server, url, secure, user, password) in plan)
             {
                 if (token.IsCancellationRequested || _released) break;
                 SetStatus(L.T("Connecting to {0} …", url!));
@@ -130,9 +158,17 @@ public partial class OpcUaPlugin
                     var options = Options(url!, secure, user ?? "", password);
                     var client = await UntilCancelled(ConnectWithTrustPromptAsync(options, token), token, c => c.DisposeAsync().AsTask());
                     if (_released) { await client.DisposeAsync(); break; }
-                    var before = _connections.Count;
+                    // Another server may answer at a remembered address now: it is not taken for the one the document names.
+                    if (server.ServerUri != null && !DocumentServers.Serves(client.ServerUri, url!, server))
+                    {
+                        await client.DisposeAsync();
+                        var text = L.T("At {0} answers {1}, not {2}.", url!, client.ServerUri ?? "?", server.ServerUri);
+                        PluginLog.Warn(text);
+                        failures.Add(text);
+                        continue;
+                    }
                     await AttachClientAsync(client, url!);
-                    if (_connections.Count > before) connected++;
+                    if (_connections.Any(c => DocumentServers.Serves(c.Client.ServerUri, c.Url, server))) connected++;
                 }
                 catch (Exception) when (token.IsCancellationRequested && !_released)
                 {
@@ -156,7 +192,7 @@ public partial class OpcUaPlugin
         RefreshDocumentServers();
         var summary = L.T("{0} server(s) of the document connected, {1} skipped, {2} failed.", connected, skipped, failures.Count);
         SetStatus(failures.Count > 0 ? summary + " " + failures[0] : summary);
-        await OfferAssignAsync();
+        if (connected > 0) await OfferAssignAsync();
     }
 
     /// <summary>Assign bindings, by itself once for a document: when several servers are connected and bindings name none.</summary>
@@ -180,29 +216,35 @@ public partial class OpcUaPlugin
         var document = _document;
         var bindings = _unnamed;
         if (bindings.Count == 0) return;
+        // Only a server with a URI can be named; one without is asked all the same, as it may have the variable too.
         var connections = _connections.Where(c => !string.IsNullOrEmpty(c.Client.ServerUri)).ToList();
-        var on = new List<IReadOnlyList<bool>>();
+        var on = new List<IReadOnlyList<bool?>>();
+        var silent = new List<string>();
         SetBusy(true, L.T("Asking each server which of {0} binding(s) it has …", bindings.Count));
+        var token = BeginCancellable();
         try
         {
-            foreach (var c in connections)
+            foreach (var c in _connections.ToList())
             {
-                try { on.Add(await DocumentServers.OnServerAsync(bindings, c.Client, _closing.Token)); }
-                catch (Exception ex) when (!_released)
-                {
-                    PluginLog.Warn($"Asking {c.Name} for the bindings' variables failed: {ex.Message}");
-                    on.Add(new bool[bindings.Count]);
-                }
+                IReadOnlyList<bool?> answers;
+                try { answers = await DocumentServers.OnServerAsync(bindings, c.Client, token); }
+                catch (OperationCanceledException) { return; }
+                if (answers.Any(a => a == null)) silent.Add(c.Name);
+                if (connections.Contains(c)) on.Add(answers);
             }
         }
         finally
         {
+            EndCancellable();
             SetBusy(false, null);
         }
-        // Closed, or another document opened meanwhile.
-        if (_released || !ReferenceEquals(document, _document)) return;
+        // Closed, cancelled, or another document opened meanwhile.
+        if (_released || token.IsCancellationRequested || !ReferenceEquals(document, _document)) return;
+        foreach (var name in silent) PluginLog.Warn($"{name} did not answer whether it has the bindings' variables; nothing was chosen where it might have them.");
 
-        var window = new AssignBindingsWindow(bindings, connections.Select(c => c.Name).ToList(), on) { Owner = Window.GetWindow(this) };
+        // A server that was not asked, or did not answer, may have any of them: then nothing is chosen.
+        var othersUnknown = _connections.Count > connections.Count;
+        var window = new AssignBindingsWindow(bindings, connections.Select(c => c.Name).ToList(), on, othersUnknown, silent) { Owner = Window.GetWindow(this) };
         var ok = ShowAssignBindings != null ? ShowAssignBindings(window) : window.ShowDialog() == true;
         if (!ok) return;
         var named = 0;
@@ -211,6 +253,8 @@ public partial class OpcUaPlugin
             foreach (var b in bindings)
             {
                 if (window.ChoiceOf(b.Owner) is not { } choice) continue;
+                // Changed meanwhile in the editor: named by hand, bound elsewhere, or deleted.
+                if (!DocumentServers.StillUnnamed(b)) continue;
                 try
                 {
                     DocumentServers.Name(b, connections[choice].Client.ServerUri!);
@@ -225,7 +269,7 @@ public partial class OpcUaPlugin
         RefreshDocumentServers();
         PluginLog.Info($"{named} binding(s) given a server; {_unnamed.Count} still name none.");
         if (named > 0) await FollowConnectionsAsync();
-        SetStatus(L.T("{0} binding(s) now name their server; {1} still name none.", named, _unnamed.Count));
+        SetStatus(L.T("{0} binding(s) now name their server; {1} still name none.", named, _unnamed.Count) + (named > 0 ? L.T(" Press Ctrl+S to save.") : ""));
     }
 }
 
@@ -314,7 +358,8 @@ public sealed class AssignBindingsWindow : Window
     /// <summary>The choice for a part of the model, "Hierarchy/Element/…": open, then the servers.</summary>
     internal ComboBox PartBox(string path) => _parts[path];
 
-    public AssignBindingsWindow(IReadOnlyList<UnnamedBinding> bindings, IReadOnlyList<string> servers, IReadOnlyList<IReadOnlyList<bool>> on)
+    public AssignBindingsWindow(IReadOnlyList<UnnamedBinding> bindings, IReadOnlyList<string> servers, IReadOnlyList<IReadOnlyList<bool?>> on,
+        bool othersUnknown = false, IReadOnlyList<string>? silent = null)
     {
         Width = 720;
         Height = 560;
@@ -349,25 +394,31 @@ public sealed class AssignBindingsWindow : Window
                 }
                 parent = item;
             }
-            var having = Enumerable.Range(0, servers.Count).Where(s => on[s][i]).ToList();
+            var having = Enumerable.Range(0, servers.Count).Where(s => on[s][i] == true).ToList();
+            var unknown = othersUnknown || Enumerable.Range(0, servers.Count).Any(s => on[s][i] == null);
             var rowBox = Choices(servers, L.T("(open)"));
-            rowBox.SelectedIndex = having.Count == 1 ? having[0] + 1 : 0;
-            if (having.Count != 1) open++;
+            // Chosen only where one server has it and every other said it has not.
+            var chosen = having.Count == 1 && !unknown;
+            rowBox.SelectedIndex = chosen ? having[0] + 1 : 0;
+            if (!chosen) open++;
             System.Windows.Automation.AutomationProperties.SetName(rowBox, L.T("Server for {0}", names[^1]));
             _rows[b.Owner.Node] = rowBox;
             for (var k = 1; k < names.Length; k++) below[string.Join("/", names.Take(k))].Add(rowBox);
-            var where = having.Count switch
-            {
-                0 => L.T("on no server"),
-                1 => L.T("only on {0}", servers[having[0]]),
-                _ => L.T("on {0} servers", having.Count),
-            };
+            var where = unknown ? L.T("not known: a server did not answer")
+                : having.Count switch
+                {
+                    0 => L.T("on no server"),
+                    1 => L.T("only on {0}", servers[having[0]]),
+                    _ => L.T("on {0} servers", having.Count),
+                };
             var node = b.Address?.ToString() ?? b.Indirect?.ToString() ?? "";
             parent.Items.Add(new TreeViewItem { Header = Row(names[^1], $"{node} · {where}", rowBox, bold: false) });
         }
         var ok = DialogKit.Action(L.T("Assign"), primary: true);
         ok.Click += (_, _) => DialogResult = true;
-        var footer = new TextBlock { Text = L.T("{0} binding(s), {1} left open: no server or several have the variable.", bindings.Count, open), Foreground = DialogKit.Muted, TextWrapping = TextWrapping.Wrap };
+        var said = L.T("{0} binding(s), {1} left open: no server or several have the variable.", bindings.Count, open);
+        if (silent is { Count: > 0 }) said += " " + L.T("Did not answer: {0}; nothing was chosen where it might have the variable.", string.Join(", ", silent));
+        var footer = new TextBlock { Text = said, Foreground = DialogKit.Muted, TextWrapping = TextWrapping.Wrap };
         DialogKit.Frame(this, "", DialogKit.Exchange, L.T("Assign bindings to servers"),
             L.T("These bindings name no server. With several servers connected they belong to none until you choose one. The plugin asked each server whether it has the variable. Ctrl+Z in the editor does not undo this."),
             tree, footer, ok, DialogKit.Action(L.T("Cancel"), cancel: true));

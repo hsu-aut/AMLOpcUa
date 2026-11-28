@@ -421,6 +421,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             _document = null;
             _foreign = document;
             _edition = edition;
+            RefreshDocumentServers();
             _ = StopLiveAsync();
             _ = StopBindingCheckAsync();
             _ = StopLimitWatchAsync();

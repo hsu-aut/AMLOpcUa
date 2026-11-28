@@ -94,35 +94,71 @@ public static class DocumentServers
         AnnexANodeId.Set(server, "xs:anyURI", serverUri);
     }
 
-    /// <summary>For each binding, whether its variable is on the server of <paramref name="client"/>.</summary>
-    public static async Task<IReadOnlyList<bool>> OnServerAsync(IReadOnlyList<UnnamedBinding> bindings, UaClient client, CancellationToken ct = default)
+    /// <summary>
+    /// For each binding, whether its variable is on the server of <paramref name="client"/>: true, false,
+    /// or null when the server could not say (it does not answer, or a request failed). A server not
+    /// answering says nothing; taken as "not here", the other server would look like the only one.
+    /// </summary>
+    public static async Task<IReadOnlyList<bool?>> OnServerAsync(IReadOnlyList<UnnamedBinding> bindings, UaClient client, CancellationToken ct = default)
     {
-        var on = new bool[bindings.Count];
-        var direct = Enumerable.Range(0, bindings.Count).Where(i => bindings[i].Address != null).ToList();
-        if (direct.Count > 0)
-        {
-            var results = await client.ReadManyAsync(direct.Select(i => bindings[i].Address!).ToList(), ct);
-            for (var k = 0; k < direct.Count; k++) on[direct[k]] = Exists(results[k]);
-        }
+        var on = new bool?[bindings.Count];
+        if (!client.Reachable) return on;
+        var namespaces = new HashSet<string>(client.NamespaceTable, StringComparer.Ordinal);
+        var direct = new List<int>();
         for (var i = 0; i < bindings.Count; i++)
         {
-            if (bindings[i].Indirect is not { } id) continue;
-            try
-            {
-                await client.ResolveAsync(id with { ServerUri = null }, ct);
-                on[i] = true;
-            }
-            catch (Exception ex) when (ex is AddressingException or Opc.Ua.ServiceResultException) { }
+            if (bindings[i].Address is not { } address) continue;
+            // A namespace the server does not know: it has none of its nodes.
+            if (!namespaces.Contains(address.NamespaceUri)) on[i] = false;
+            else direct.Add(i);
         }
+        try
+        {
+            if (direct.Count > 0)
+            {
+                var results = await client.ReadManyAsync(direct.Select(i => bindings[i].Address!).ToList(), ct);
+                for (var k = 0; k < direct.Count; k++) on[direct[k]] = Exists(results[k]);
+            }
+            for (var i = 0; i < bindings.Count; i++)
+            {
+                if (bindings[i].Indirect is not { } id) continue;
+                try
+                {
+                    await client.ResolveAsync(id with { ServerUri = null }, ct);
+                    on[i] = true;
+                }
+                catch (AddressingException) { on[i] = false; }
+            }
+        }
+        // The request failed: what is not answered yet stays unknown, and the server is asked no further.
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { }
         return on;
     }
 
     /// <summary>
-    /// A node the server has: read well, or refused for another reason than not having it. A namespace
-    /// the server does not know fails before it is asked, with no "Bad" status.
+    /// A node the server has: any answer of the server but that it has no such node; an Uncertain
+    /// value, or one refused for another reason, is a variable it has. A NodeId the client could not
+    /// even send fails with its reason, no status of the server.
     /// </summary>
-    private static bool Exists(UaReadResult r) =>
-        r.Good || (r.Status.StartsWith("Bad", StringComparison.Ordinal) && r.Status is not ("BadNodeIdUnknown" or "BadNodeIdInvalid"));
+    internal static bool Exists(UaReadResult r) =>
+        (r.Good || r.Status.StartsWith("Bad", StringComparison.Ordinal) || r.Status.StartsWith("Uncertain", StringComparison.Ordinal))
+        && r.Status is not ("BadNodeIdUnknown" or "BadNodeIdInvalid");
+
+    /// <summary>
+    /// Whether a binding listed before still names no server and the same node: the element still
+    /// in its document, no ServerInstanceUri given meanwhile, its NodeId unchanged.
+    /// </summary>
+    public static bool StillUnnamed(UnnamedBinding binding)
+    {
+        if (binding.Owner.Node.Document == null || binding.Owner.Attribute["Value"] == null) return false;
+        try
+        {
+            if (binding.Indirect != null)
+                return AnnexANodeId.IndirectOf(binding.Owner) is { ServerUri: null } now && now.ToString() == binding.Indirect.ToString();
+            return AnnexANodeId.IndirectOf(binding.Owner) == null && AnnexANodeId.Of(binding.Owner) is { } address && address == binding.Address;
+        }
+        catch (AddressingException) { return false; }
+    }
 
     /// <summary>"Hierarchy/Element/Sub" as the editor's tree leads to it.</summary>
     private static string PathOf(InternalElementType ie)

@@ -148,6 +148,58 @@ public class DocumentServersTests
 
         var on = await DocumentServers.OnServerAsync(unnamed, client);
 
-        Assert.Equal(new[] { true, false, false }, on);
+        Assert.Equal(new bool?[] { true, false, false }, on);
+    }
+
+    // Review 2026-11-28 (I3): an Uncertain value is a variable the server has.
+    [Fact]
+    public void A_variable_read_uncertain_or_refused_is_on_the_server()
+    {
+        Assert.True(DocumentServers.Exists(new UaReadResult(Node(1074), null, null, false, "UncertainInitialValue")));
+        Assert.True(DocumentServers.Exists(new UaReadResult(Node(1074), null, null, false, "BadNotReadable")));
+        Assert.False(DocumentServers.Exists(new UaReadResult(Node(1074), null, null, false, "BadNodeIdUnknown")));
+    }
+
+    // Review 2026-11-28 (C1): a server that does not answer does not say "not here"; nobody knows.
+    [Fact]
+    public async Task A_server_that_does_not_answer_knows_nothing_of_the_variables()
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-docservers-gone-").FullName;
+        var host = await NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
+            new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server") });
+        await using var client = await UaClient.ConnectAsync(new UaConnectOptions
+        {
+            EndpointUrl = host.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true, PkiRoot = Path.Combine(pki, "client"),
+            OperationTimeoutMs = 3000,
+        });
+        var (doc, plant) = NewDocument();
+        Bound(plant, "Speed", Node(1074));
+        var speed = plant.InternalElement.Append("Aliased");
+        speed.Attribute.Append("Value");
+        speed.Attribute.Append(AnnexANodeId.AttributeName).Attribute.Append("Alias").Attribute.Append("AliasName").Value = "SwivelSpeed";
+        var unnamed = DocumentServers.Of(doc).Unnamed;
+        await host.DisposeAsync();
+
+        var on = await DocumentServers.OnServerAsync(unnamed, client);
+
+        Assert.Equal(new bool?[] { null, null }, on);
+    }
+
+    // Review 2026-11-28 (I5): what changed while the servers were asked is not overwritten.
+    [Fact]
+    public void A_binding_changed_since_it_was_listed_is_no_longer_unnamed()
+    {
+        var (doc, plant) = NewDocument();
+        var named = Bound(plant, "Named", Node(1074));
+        var moved = Bound(plant, "Moved", Node(1074));
+        var gone = Bound(plant, "Gone", Node(1074));
+        var kept = Bound(plant, "Kept", Node(1074));
+        var listed = DocumentServers.Of(doc).Unnamed;
+
+        AnnexANodeId.Write(named, Node(1074) with { ServerUri = "urn:by:hand" });
+        AnnexANodeId.Write(moved, Node(1059));
+        gone.Node.Remove();
+
+        Assert.Equal(new[] { false, false, false, true }, listed.Select(DocumentServers.StillUnnamed).ToArray());
     }
 }
