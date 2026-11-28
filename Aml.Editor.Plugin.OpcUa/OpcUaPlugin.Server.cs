@@ -121,8 +121,11 @@ public partial class OpcUaPlugin : ISupportsSelection
         return (ex is UaConnectionException ? ex.Message : L.T("Connecting to {0} failed: {1}", url, ex.Message), true);
     }
 
-    /// <summary>What the address space keeps at least, whatever the lists below it hold.</summary>
-    internal const double AddressRoom = 170;
+    /// <summary>What the address space gets when there is room enough, and what it keeps when there is little.</summary>
+    internal const double AddressRoom = 170, AddressLeast = 120;
+
+    /// <summary>The lists below: their tab, two rows, the line and buttons under them; and what they keep at the very least.</summary>
+    private const double LiveTwoRows = 130, LiveLeast = 90;
 
     private void ServerGrid_SizeChanged(object sender, SizeChangedEventArgs e) => KeepAddressRoom();
 
@@ -141,7 +144,10 @@ public partial class OpcUaPlugin : ISupportsSelection
         for (var i = 0; i < 4; i++) above += ServerGrid.RowDefinitions[i].ActualHeight;
         // The address space's own margins and hint line.
         var free = ServerGrid.ActualHeight - above - 40;
-        var max = Math.Max(90, free - AddressRoom);
+        // Room enough: the address space gets its 170 and the lists the rest. Tight: it gives way to
+        // 120, so the lists keep two rows (editor run: the events had none left). Tighter still,
+        // the address space comes first.
+        var max = Math.Max(LiveLeast, Math.Max(free - AddressRoom, Math.Min(LiveTwoRows, free - AddressLeast)));
         if (double.IsNaN(max) || Math.Abs(LiveTabs.MaxHeight - max) < 2) return;
         LiveTabs.MaxHeight = max;
     }

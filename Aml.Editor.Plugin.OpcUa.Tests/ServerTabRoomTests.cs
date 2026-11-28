@@ -16,11 +16,11 @@ namespace PluginTests;
 public class ServerTabRoomTests
 {
     [Theory]
-    [InlineData(560, 150)]   // the editor maximized at 150 %: the address space was 18 high
-    [InlineData(500, 100)]   // the user's editor window: it was 0; both share what little there is
-    public void The_address_space_keeps_room_beside_the_events_in_a_small_pane(int height, int least)
+    [InlineData(560, 120, 40)]   // the editor maximized at 150 %: the address space was 18 high
+    [InlineData(500, 100, 0)]    // the user's editor window: it was 0; the address space comes first
+    public void The_address_space_keeps_room_beside_the_events_in_a_small_pane(int height, int least, int rows)
     {
-        double tree = 0, live = 0;
+        double tree = 0, live = 0, list = 0;
         var settings = PluginSettings.Load(out _);
         var receive = settings.ReceiveEvents;
         settings.ReceiveEvents = true;
@@ -52,7 +52,7 @@ public class ServerTabRoomTests
                     plugin.EventList.SelectedIndex = 1;
                     await Task.Delay(300);
                     window.UpdateLayout();
-                    (tree, live) = (plugin.AddressTree.ActualHeight, plugin.LiveTabs.ActualHeight);
+                    (tree, live, list) = (plugin.AddressTree.ActualHeight, plugin.LiveTabs.ActualHeight, plugin.EventList.ActualHeight);
                 }
                 finally
                 {
@@ -71,5 +71,7 @@ public class ServerTabRoomTests
 
         Assert.True(live > 0, "the events are not shown, so the test shows nothing");
         Assert.True(tree >= least, $"the address space got {tree:0}, the events {live:0}");
+        // Editor run 2026-11-29: the address space kept its room, the list of events none.
+        Assert.True(list >= rows, $"the list of events got {list:0} (the address space {tree:0})");
     }
 }
