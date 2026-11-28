@@ -131,6 +131,9 @@
     <!-- The practice plant: the MPS 500, served from the Server tab. -->
     <None Include="..\examples\mps500\MPS500.NodeSet2.xml" Link="examples\MPS500.NodeSet2.xml" CopyToOutputDirectory="PreserveNewest"
           Pack="true" PackagePath="lib\$(TargetFramework)\examples\" />
+    <!-- The exercises of the tutorial (idea 24); a lecturer adds more as files. -->
+    <None Include="..\examples\exercises\*.json" Link="examples\exercises\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+          Pack="true" PackagePath="lib\$(TargetFramework)\examples\exercises\" />
     <None Update="README.md" Pack="true" PackagePath="\" />
     <None Include="..\LICENSE" Pack="true" PackagePath="" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />

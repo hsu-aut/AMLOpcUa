@@ -1,6 +1,7 @@
 using Aml.Engine.CAEX;
 using OpcUaAml.Addressing;
 using OpcUaAml.Exercises;
+using OpcUaAml.Server;
 
 namespace OpcUaAml.Tests;
 
@@ -158,5 +159,60 @@ public class ExerciseTests
         Assert.Contains("3 of 6", report);
         Assert.Contains("| ✗ | the document says 1200 | is '900' |", report);
         Assert.Contains("| ✓ | ST30 is in the document |", report);
+    }
+
+    private static string Builtin(string name) => Path.Combine(Repository.Root, "examples", "exercises", name);
+
+    // The exercises the plugin brings read in both languages they are written in.
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void The_built_in_exercises_read(string language)
+    {
+        var files = Directory.GetFiles(Path.Combine(Repository.Root, "examples", "exercises"), "*.json");
+
+        Assert.Equal(2, files.Length);
+        foreach (var file in files)
+        {
+            var exercise = ExerciseFile.Load(file, language);
+            Assert.All(exercise.Checks, c => Assert.False(string.IsNullOrWhiteSpace(c.Hint)));
+        }
+    }
+
+    // The built-in exercises, done on the real practice plant as a student does them: take the
+    // station into the document, write 1200 to the spindle, read the values into the document.
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task The_built_in_exercises_are_met_when_done_on_the_practice_plant()
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-exercise-").FullName;
+        await using var host = await NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
+            new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server") });
+        await using var client = await UaClient.ConnectAsync(new UaConnectOptions
+        {
+            EndpointUrl = host.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true, PkiRoot = Path.Combine(pki, "client"),
+        });
+        var take = ExerciseFile.Load(Builtin("1-take-a-station.json"));
+        var spindle = ExerciseFile.Load(Builtin("2-set-the-drill-spindle.json"));
+        Task<object?> Read(UaNodeAddress a, CancellationToken ct) => client.ReadAsync(a, ct).ContinueWith(t => t.Result.Value, ct);
+
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var ih = doc.CAEXFile.InstanceHierarchy.Append("Plant");
+        Assert.DoesNotContain(await ExerciseChecker.CheckAsync(take, doc, Read), o => o.Passed && o.Check.Kind != CheckKind.CheckClean);
+
+        var st30 = (await client.BrowseAsync(await client.ResolveAsync("/MPS500"))).Single(i => i.BrowseName == "ST30_Processing");
+        await AddressSpaceMirror.MirrorAsync(client, st30, ih);
+        var taken = await ExerciseChecker.CheckAsync(take, doc, Read);
+        Assert.All(taken, o => Assert.True(o.Passed, $"{o.Check.Text}: {o.Detail}"));
+
+        var before = await ExerciseChecker.CheckAsync(spindle, doc, Read);
+        Assert.Equal(new[] { true, false, false }, before.Select(o => o.Passed));
+
+        var speed = ExerciseChecker.Find(doc, "DV_Drill_spindle/Speed")!;
+        Assert.True((await client.WriteValueAsync(AnnexANodeId.Of(speed)!, "1200")).Good);
+        ExerciseChecker.Find(doc, "DV_Drill_spindle/Speed")!.Attribute["Value"]!.Value =
+            Convert.ToString((await client.ReadAsync(AnnexANodeId.Of(speed)!)).Value, System.Globalization.CultureInfo.InvariantCulture);
+        var after = await ExerciseChecker.CheckAsync(spindle, doc, Read);
+        Assert.All(after, o => Assert.True(o.Passed, $"{o.Check.Text}: {o.Detail}"));
     }
 }

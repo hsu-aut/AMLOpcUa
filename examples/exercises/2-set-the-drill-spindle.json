@@ -1,0 +1,45 @@
+{
+  // An exercise for the practice plant (Server › Start practice plant). Format: docs/exercises.md.
+  "title": {
+    "en": "Set the drill spindle",
+    "de": "Die Bohrspindel einstellen"
+  },
+  "text": {
+    "en": "The drill spindle of ST30_Processing shall turn at 1200. Bind the element Speed of the spindle (MD_Drilling_unit, DV_Drill_spindle) to its variable, write 1200 into the plant, and let the document show what the plant runs at.",
+    "de": "Die Bohrspindel von ST30_Processing soll mit 1200 drehen. Binde das Element Speed der Spindel (MD_Drilling_unit, DV_Drill_spindle) an seine Variable, schreib 1200 auf die Anlage und lass das Dokument zeigen, womit die Anlage läuft."
+  },
+  "checks": [
+    {
+      "kind": "bound",
+      "path": "DV_Drill_spindle/Speed",
+      "node": "nsu=http://hsu-hh.de/UA/MPS500/;i=1167",
+      "text": { "en": "Speed of the spindle is bound to its variable", "de": "Speed der Spindel ist an seine Variable gebunden" },
+      "hint": {
+        "en": "Take the station into the document, or drag your own element onto the variable Speed below DV_Drill_spindle.",
+        "de": "Hol die Station ins Dokument, oder zieh ein eigenes Element auf die Variable Speed unter DV_Drill_spindle."
+      }
+    },
+    {
+      "kind": "plantValue",
+      "path": "DV_Drill_spindle/Speed",
+      "equals": 1200,
+      "tolerance": 0.5,
+      "text": { "en": "The spindle turns at 1200 in the plant", "de": "Die Spindel dreht in der Anlage mit 1200" },
+      "hint": {
+        "en": "Select the variable and use More › Write value…, or write the model's values to the plant. Stay connected while checking.",
+        "de": "Wähle die Variable und nutze Mehr › Wert schreiben…, oder schreib die Modellwerte auf die Anlage. Bleib beim Prüfen verbunden."
+      }
+    },
+    {
+      "kind": "value",
+      "path": "DV_Drill_spindle/Speed",
+      "equals": 1200,
+      "tolerance": 0.5,
+      "text": { "en": "The document shows 1200 too", "de": "Das Dokument zeigt auch 1200" },
+      "hint": {
+        "en": "More › Read values into document, or Keep document values live, brings the plant's value into the element.",
+        "de": "Mehr › Werte ins Dokument lesen, oder Dokumentwerte live halten, holt den Wert der Anlage ins Element."
+      }
+    }
+  ]
+}

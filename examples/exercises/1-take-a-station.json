@@ -1,0 +1,40 @@
+{
+  // An exercise for the practice plant (Server › Start practice plant). Format: docs/exercises.md.
+  "title": {
+    "en": "Take a station into the document",
+    "de": "Eine Station ins Dokument holen"
+  },
+  "text": {
+    "en": "Start the practice plant and connect to it. Take the processing station ST30_Processing into the document, with its children: the document then knows every variable of the station and where it is in the plant. Check the document afterwards.",
+    "de": "Starte die Übungsanlage und verbinde dich mit ihr. Hol die Bearbeitungsstation ST30_Processing mit ihren Kindern ins Dokument: Dann kennt das Dokument jede Variable der Station und weiß, wo sie in der Anlage liegt. Prüfe das Dokument danach."
+  },
+  "checks": [
+    {
+      "kind": "element",
+      "path": "ST30_Processing",
+      "text": { "en": "ST30_Processing is in the document", "de": "ST30_Processing ist im Dokument" },
+      "hint": {
+        "en": "In the Server tab, check ST30_Processing in the address space and click Take into document.",
+        "de": "Hake im Reiter Server ST30_Processing im Adressraum an und klicke Ins Dokument übernehmen."
+      }
+    },
+    {
+      "kind": "bound",
+      "path": "ST30_Processing/ParameterSet/PartsProduced",
+      "node": "nsu=http://hsu-hh.de/UA/MPS500/;i=1142",
+      "text": { "en": "PartsProduced knows its variable in the plant", "de": "PartsProduced kennt seine Variable in der Anlage" },
+      "hint": {
+        "en": "Tick the station: a tick takes it with everything below it, and each variable keeps its NodeId.",
+        "de": "Hake die Station an: Ein Haken übernimmt sie mit allem darunter, und jede Variable behält ihre NodeId."
+      }
+    },
+    {
+      "kind": "checkClean",
+      "text": { "en": "Check finds no error", "de": "Prüfen findet keinen Fehler" },
+      "hint": {
+        "en": "Click Check in the Namespaces tab and look at the Check tab: every error has a hint.",
+        "de": "Klicke im Reiter Namespaces auf Prüfen und sieh dir den Reiter Prüfen an: Jeder Fehler hat einen Hinweis."
+      }
+    }
+  ]
+}
