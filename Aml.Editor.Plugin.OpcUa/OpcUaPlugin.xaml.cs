@@ -241,6 +241,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             return;
         }
         Attach(document);
+        ForgetStaleExerciseResult();
     }
 
     public void DocumentUnLoaded()
@@ -252,6 +253,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         }
         Watch(null);
         _document = null;
+        ForgetStaleExerciseResult();
         _foreign = null;
         _edition = null;
         RefreshInDocument();

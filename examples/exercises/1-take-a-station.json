@@ -15,7 +15,7 @@
       "text": { "en": "ST30_Processing is in the document", "de": "ST30_Processing ist im Dokument" },
       "hint": {
         "en": "In the Server tab, check ST30_Processing in the address space and click Take into document.",
-        "de": "Hake im Reiter Server ST30_Processing im Adressraum an und klicke Ins Dokument übernehmen."
+        "de": "Hake im Reiter Server die Station ST30_Processing im Adressraum an und klicke dann auf Ins Dokument übernehmen."
       }
     },
     {

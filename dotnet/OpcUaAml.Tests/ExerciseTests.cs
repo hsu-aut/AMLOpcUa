@@ -2,6 +2,7 @@ using Aml.Engine.CAEX;
 using OpcUaAml.Addressing;
 using OpcUaAml.Exercises;
 using OpcUaAml.Server;
+using System.Text.RegularExpressions;
 
 namespace OpcUaAml.Tests;
 
@@ -170,9 +171,13 @@ public class ExerciseTests
     [InlineData("de")]
     public void The_built_in_exercises_read(string language)
     {
+        // Every text of a built-in exercise is there in both languages: a missing one would fall back unseen.
+        foreach (var file in Directory.GetFiles(Path.Combine(Repository.Root, "examples", "exercises"), "*.json"))
+            foreach (Match m in Regex.Matches(File.ReadAllText(file), "\"(title|text|hint)\":\\s*\\{[^}]*\\}"))
+                Assert.Contains($"\"{language}\"", m.Value);
         var files = Directory.GetFiles(Path.Combine(Repository.Root, "examples", "exercises"), "*.json");
 
-        Assert.Equal(2, files.Length);
+        Assert.NotEmpty(files);
         foreach (var file in files)
         {
             var exercise = ExerciseFile.Load(file, language);
@@ -180,29 +185,30 @@ public class ExerciseTests
         }
     }
 
-    // The built-in exercises, done on the real practice plant as a student does them: take the
-    // station into the document, write 1200 to the spindle, read the values into the document.
+    // The built-in exercises, done on the real practice plant as a student does them, the plant as
+    // the plugin runs it (simulated), Take into document and Read values into document as the
+    // plugin runs them (review 2026-11-28, 7).
     [Fact]
     [Trait("Speed", "Slow")]
     public async Task The_built_in_exercises_are_met_when_done_on_the_practice_plant()
     {
         var pki = Directory.CreateTempSubdirectory("opcuaaml-exercise-").FullName;
         await using var host = await NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
-            new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server") });
+            new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server"), Simulate = true });
         await using var client = await UaClient.ConnectAsync(new UaConnectOptions
         {
             EndpointUrl = host.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true, PkiRoot = Path.Combine(pki, "client"),
         });
         var take = ExerciseFile.Load(Builtin("1-take-a-station.json"));
         var spindle = ExerciseFile.Load(Builtin("2-set-the-drill-spindle.json"));
-        Task<object?> Read(UaNodeAddress a, CancellationToken ct) => client.ReadAsync(a, ct).ContinueWith(t => t.Result.Value, ct);
+        async Task<object?> Read(UaNodeAddress a, CancellationToken ct) => (await client.ReadAsync(a, ct)).Value;
 
         var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
         var ih = doc.CAEXFile.InstanceHierarchy.Append("Plant");
-        Assert.DoesNotContain(await ExerciseChecker.CheckAsync(take, doc, Read), o => o.Passed && o.Check.Kind != CheckKind.CheckClean);
+        Assert.DoesNotContain(await ExerciseChecker.CheckAsync(take, doc, Read), o => o.Passed);
 
         var st30 = (await client.BrowseAsync(await client.ResolveAsync("/MPS500"))).Single(i => i.BrowseName == "ST30_Processing");
-        await AddressSpaceMirror.MirrorAsync(client, st30, ih);
+        await AddressSpaceMirror.MirrorSelectionAsync(client, new MirrorSelection { Items = { new MirrorItem(st30.Address, MirrorScope.Subtree) } }, ih);
         var taken = await ExerciseChecker.CheckAsync(take, doc, Read);
         Assert.All(taken, o => Assert.True(o.Passed, $"{o.Check.Text}: {o.Detail}"));
 
@@ -211,9 +217,82 @@ public class ExerciseTests
 
         var speed = ExerciseChecker.Find(doc, "DV_Drill_spindle/Speed")!;
         Assert.True((await client.WriteValueAsync(AnnexANodeId.Of(speed)!, "1200")).Good);
-        ExerciseChecker.Find(doc, "DV_Drill_spindle/Speed")!.Attribute["Value"]!.Value =
-            Convert.ToString((await client.ReadAsync(AnnexANodeId.Of(speed)!)).Value, System.Globalization.CultureInfo.InvariantCulture);
+        await Task.Delay(1500);   // the simulation moves on; a value a client wrote stays
+        await ValueSnapshot.ApplyAsync(doc, client);
         var after = await ExerciseChecker.CheckAsync(spindle, doc, Read);
         Assert.All(after, o => Assert.True(o.Passed, $"{o.Check.Text}: {o.Detail}"));
+    }
+
+    // Review 2026-11-28 (6): a NodeId the check cannot read is said when the file is read.
+    [Theory]
+    [InlineData("ns=1;i=1167")]
+    [InlineData("i=1167x")]
+    public void A_node_written_as_the_check_cannot_read_it_is_refused(string node)
+    {
+        var json = "{ \"title\": \"t\", \"text\": \"t\", \"checks\": [ { \"kind\": \"bound\", \"path\": \"A\", \"node\": \"" + node + "\", \"text\": \"x\" } ] }";
+
+        var ex = Assert.Throws<ExerciseFormatException>(() => ExerciseFile.Parse(json));
+        Assert.Contains("nsu=", ex.Message);
+    }
+
+    // Review 2026-11-28 (4): with a node given, an element of any name bound to it counts, as the
+    // hint of the built-in exercise says (drag an element of your own onto the variable).
+    [Fact]
+    public async Task An_element_of_its_own_name_bound_to_the_node_counts()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var own = doc.CAEXFile.InstanceHierarchy.Append("MyModel").InternalElement.Append("Drill").InternalElement.Append("SpindleSpeed");
+        own.Attribute.Append("Value").Value = "1200";
+        AnnexANodeId.Write(own, new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.Numeric, "1167", "urn:practice"));
+
+        var outcomes = await ExerciseChecker.CheckAsync(ExerciseFile.Load(Builtin("2-set-the-drill-spindle.json")), doc, (_, _) => Task.FromResult<object?>(1200.0));
+
+        Assert.All(outcomes, o => Assert.True(o.Passed, $"{o.Check.Text}: {o.Detail}"));
+    }
+
+    // Review 2026-11-28 (minor, raised): of several elements on the path, one that meets the point counts.
+    [Fact]
+    public async Task Of_several_elements_on_the_path_one_that_meets_the_point_counts()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var planned = doc.CAEXFile.InstanceHierarchy.Append("Planned").InternalElement.Append("ST30_Processing").InternalElement.Append("Speed");
+        planned.Attribute.Append("Value").Value = "0";
+        var mirrored = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("ST30_Processing").InternalElement.Append("Speed");
+        mirrored.Attribute.Append("Value").Value = "1200";
+        AnnexANodeId.Write(mirrored, new UaNodeAddress(Plant, UaIdType.Numeric, "6012"));
+
+        var outcomes = await ExerciseChecker.CheckAsync(ExerciseFile.Parse(Json), doc, null);
+
+        Assert.True(outcomes[1].Passed, outcomes[1].Detail);
+        Assert.True(outcomes[2].Passed, outcomes[2].Detail);
+    }
+
+    // Review 2026-11-28 (minor, raised): an empty document is not "no error found".
+    [Fact]
+    public async Task Check_finds_no_error_is_not_met_by_an_empty_document()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        doc.CAEXFile.InstanceHierarchy.Append("Plant");
+
+        var clean = (await ExerciseChecker.CheckAsync(ExerciseFile.Parse(Json), doc, null))[5];
+
+        Assert.False(clean.Passed);
+        Assert.Equal(OutcomeTexts.NothingToCheck, clean.Format);
+    }
+
+    // Review 2026-11-28 (5): the plant's value is written as the document writes it.
+    [Fact]
+    public async Task A_value_of_the_plant_is_compared_as_the_document_writes_it()
+    {
+        const string json = """
+            { "title": "t", "text": "t", "checks": [
+              { "kind": "plantValue", "path": "ST30_Processing/Speed", "equals": "2026-11-28T14:30:00Z", "text": "a time" },
+              { "kind": "plantValue", "path": "ST30_Processing/Speed", "equals": "1 2.5", "text": "an array" } ] }
+            """;
+        var values = new Queue<object?>([new DateTime(2026, 11, 28, 14, 30, 0, DateTimeKind.Utc), new[] { 1.0, 2.5 }]);
+
+        var outcomes = await ExerciseChecker.CheckAsync(ExerciseFile.Parse(json), Document(), (_, _) => Task.FromResult(values.Dequeue()));
+
+        Assert.All(outcomes, o => Assert.True(o.Passed, o.Detail));
     }
 }

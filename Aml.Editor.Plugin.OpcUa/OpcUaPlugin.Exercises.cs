@@ -10,6 +10,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using Aml.Editor.Plugin.OpcUa.Diagnostics;
 using Aml.Editor.Plugin.OpcUa.Localization;
+using Aml.Engine.CAEX;
 using Microsoft.Win32;
 using OpcUaAml.Addressing;
 using OpcUaAml.Exercises;
@@ -22,6 +23,10 @@ public partial class OpcUaPlugin
     private Exercise? _exercise;
     private IReadOnlyList<CheckOutcome>? _outcomes;
     private DateTime _exerciseCheckedAt;
+    // What the result was checked in: it belongs to that document (review 2026-11-28).
+    private CAEXDocument? _outcomesDocument;
+    private string? _outcomesPath;
+    private bool _exerciseChecking;
 
     /// <summary>For tests: the exercise file to open; null cancels.</summary>
     internal Func<string?>? ChooseExerciseFile { get; set; }
@@ -69,6 +74,7 @@ public partial class OpcUaPlugin
         _tourTimer?.Stop();
         _exercise = exercise;
         _outcomes = null;
+        _outcomesDocument = null;
         TourPanel.Visibility = Visibility.Visible;
         PluginLog.Info($"Exercise opened: {exercise.Title} ({exercise.Source}).");
         ShowTour();
@@ -99,28 +105,58 @@ public partial class OpcUaPlugin
     /// <summary>Checks the exercise open in the document, and in the plant over the servers connected.</summary>
     internal async Task CheckExerciseAsync()
     {
-        if (_exercise is not { } exercise) return;
-        if (_document == null)
+        if (_exercise is not { } exercise || _exerciseChecking) return;
+        if (_document is not { } document)
         {
             SetStatus(L.T("Open a document to check the exercise in."));
             return;
         }
+        var path = _documentPath ?? EditorFilePath();
         Func<UaNodeAddress, CancellationToken, Task<object?>>? read = _connections.Count == 0 ? null : ReadPlantAsync;
-        _outcomes = await ExerciseChecker.CheckAsync(exercise, _document, read);
-        _exerciseCheckedAt = DateTime.UtcNow;
-        var met = _outcomes.Count(o => o.Passed);
-        PluginLog.Info($"Exercise '{exercise.Title}' checked: {met} of {_outcomes.Count} point(s) met.");
-        foreach (var o in _outcomes) PluginLog.Info($"  {(o.Passed ? "met" : "not met")}: {o.Check.Text}{(o.Detail != null ? $" ({o.Detail})" : "")}");
-        SetStatus(L.T("Exercise checked: {0} of {1} point(s) met.", met, _outcomes.Count));
+        // Check stays grey while it runs: a second click would start a second check.
+        _exerciseChecking = true;
         ShowTour();
+        try
+        {
+            var outcomes = await ExerciseChecker.CheckAsync(exercise, document, read);
+            // Another exercise or document since: this result belongs to neither (review 2026-11-28).
+            if (!ReferenceEquals(_exercise, exercise) || !ReferenceEquals(_document, document)) return;
+            (_outcomes, _outcomesDocument, _outcomesPath, _exerciseCheckedAt) = (outcomes, document, path, DateTime.UtcNow);
+            var met = outcomes.Count(o => o.Passed);
+            PluginLog.Info($"Exercise '{exercise.Title}' checked: {met} of {outcomes.Count} point(s) met.");
+            foreach (var o in outcomes) PluginLog.Info($"  {(o.Passed ? "met" : "not met")}: {o.Check.Text}{(o.Detail != null ? $" ({o.Detail})" : "")}");
+            SetStatus(L.T("Exercise checked: {0} of {1} point(s) met.", met, outcomes.Count));
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error($"Checking the exercise '{exercise.Title}' failed", ex);
+            SetStatus(L.T("Checking the exercise failed: {0}", ex.Message));
+        }
+        finally
+        {
+            _exerciseChecking = false;
+            ShowTour();
+        }
     }
 
-    /// <summary>Reads a bound variable from the server it names, or from the one in front when it names none known.</summary>
+    /// <summary>A result checked in a document no longer open goes.</summary>
+    private void ForgetStaleExerciseResult()
+    {
+        if (_outcomes == null || ReferenceEquals(_outcomesDocument, _document)) return;
+        _outcomes = null;
+        _outcomesDocument = null;
+        if (_exercise != null && TourPanel.Visibility == Visibility.Visible) ShowTour();
+    }
+
+    /// <summary>
+    /// Reads a bound variable from the server the binding names, as Read values into document
+    /// does (UaClient.Serves); none connected, the check says so instead of asking another
+    /// server with the same NodeIds (review 2026-11-28).
+    /// </summary>
     private async Task<object?> ReadPlantAsync(UaNodeAddress address, CancellationToken ct)
     {
-        var client = _connections.FirstOrDefault(c => address.ServerUri != null && c.Client.ServerUri != null
-                         && OwnApplicationUris.Same(c.Client.ServerUri, address.ServerUri))?.Client
-                     ?? _client ?? _connections[0].Client;
+        var client = _connections.FirstOrDefault(c => c.Client.Serves(address.ServerUri))?.Client
+                     ?? throw new ServerNotConnectedException(address.ServerUri ?? "?");
         var result = await client.ReadAsync(address, ct);
         if (!result.Good) throw new InvalidOperationException(result.Status);
         return result.Value;
@@ -144,7 +180,7 @@ public partial class OpcUaPlugin
         if (path == null) return;
         try
         {
-            File.WriteAllText(path, ExerciseReport.Markdown(exercise, outcomes, _documentPath ?? EditorFilePath(), _exerciseCheckedAt),
+            File.WriteAllText(path, ExerciseReport.Markdown(exercise, outcomes, _outcomesPath, _exerciseCheckedAt),
                 new System.Text.UTF8Encoding(false));
             SetStatus(L.T("Saved the result to {0}.", path));
         }
@@ -185,7 +221,8 @@ public partial class OpcUaPlugin
         TourTitle.Text = exercise.Title;
         body.Children.Add(Paragraph(exercise.Text, palette.Foreground));
         var row = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        var check = DialogKit.Action(L.T("Check"), primary: true);
+        var check = DialogKit.Action(_exerciseChecking ? L.T("Checking …") : L.T("Check"), primary: true);
+        check.IsEnabled = !_exerciseChecking;
         check.Click += async (_, __) => await CheckExerciseAsync();
         row.Children.Add(check);
         if (_outcomes != null)
@@ -229,7 +266,11 @@ public partial class OpcUaPlugin
         };
         DockPanel.SetDock(mark, Dock.Left);
         line.Children.Add(mark);
-        line.Children.Add(new TextBlock { Text = o.Check.Text, TextWrapping = TextWrapping.Wrap, Foreground = palette.Foreground });
+        var text = new TextBlock { Text = o.Check.Text, TextWrapping = TextWrapping.Wrap, Foreground = palette.Foreground };
+        // A screen reader hears whether it is met, not the glyph (the StackPanel has no peer to name).
+        System.Windows.Automation.AutomationProperties.SetName(text, (o.Passed ? L.T("met") : L.T("not met")) + ": " + o.Check.Text);
+        System.Windows.Automation.AutomationProperties.SetName(mark, o.Passed ? L.T("met") : L.T("not met"));
+        line.Children.Add(text);
         point.Children.Add(line);
         if (!o.Passed)
         {
@@ -237,8 +278,6 @@ public partial class OpcUaPlugin
             var said = string.Join(" ", new[] { found != null ? char.ToUpper(found[0]) + found[1..] + "." : null, o.Check.Hint }.Where(s => s != null));
             if (said.Length > 0) point.Children.Add(new TextBlock { Text = said, TextWrapping = TextWrapping.Wrap, Foreground = palette.Muted, Margin = new Thickness(18, 2, 0, 0) });
         }
-        // A screen reader hears whether it is met.
-        System.Windows.Automation.AutomationProperties.SetName(point, (o.Passed ? L.T("met") : L.T("not met")) + ": " + o.Check.Text);
         return point;
     }
 }

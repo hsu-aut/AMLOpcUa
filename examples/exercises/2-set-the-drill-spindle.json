@@ -15,13 +15,14 @@
       "node": "nsu=http://hsu-hh.de/UA/MPS500/;i=1167",
       "text": { "en": "Speed of the spindle is bound to its variable", "de": "Speed der Spindel ist an seine Variable gebunden" },
       "hint": {
-        "en": "Take the station into the document, or drag your own element onto the variable Speed below DV_Drill_spindle.",
-        "de": "Hol die Station ins Dokument, oder zieh ein eigenes Element auf die Variable Speed unter DV_Drill_spindle."
+        "en": "Take the station into the document, or drag an element of your own onto the variable Speed below DV_Drill_spindle; its name does not matter.",
+        "de": "Hol die Station ins Dokument, oder zieh ein eigenes Element auf die Variable Speed unter DV_Drill_spindle; sein Name ist egal."
       }
     },
     {
       "kind": "plantValue",
       "path": "DV_Drill_spindle/Speed",
+      "node": "nsu=http://hsu-hh.de/UA/MPS500/;i=1167",
       "equals": 1200,
       "tolerance": 0.5,
       "text": { "en": "The spindle turns at 1200 in the plant", "de": "Die Spindel dreht in der Anlage mit 1200" },
@@ -33,12 +34,13 @@
     {
       "kind": "value",
       "path": "DV_Drill_spindle/Speed",
+      "node": "nsu=http://hsu-hh.de/UA/MPS500/;i=1167",
       "equals": 1200,
       "tolerance": 0.5,
       "text": { "en": "The document shows 1200 too", "de": "Das Dokument zeigt auch 1200" },
       "hint": {
         "en": "More › Read values into document, or Keep document values live, brings the plant's value into the element.",
-        "de": "Mehr › Werte ins Dokument lesen, oder Dokumentwerte live halten, holt den Wert der Anlage ins Element."
+        "de": "Hol den Wert der Anlage ins Element: mit Mehr › Werte ins Dokument lesen, oder mit Dokumentwerte live halten."
       }
     }
   ]
