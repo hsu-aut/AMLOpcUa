@@ -179,7 +179,7 @@ housekeeping.
 Commands used now and then sit behind **More ▾** at the end of a row: on
 the **Namespaces** tab **Cloud Library…**, **Companion specs…**, the UAFX
 Descriptor commands and **Link VDI 3682…**; on the **Server** tab **Count
-nodes**, **Check server**, **Bind model…**, **Bind from signal list…**,
+nodes**, **Check server**, **Check security**, **Bind model…**, **Bind from signal list…**,
 **Save bindings as table…**, **Check bindings**, **Read values into document**,
 **Write model values to the plant…**, **Save values…**, **Write value…** and
 **Call method…**. In a narrow pane a
@@ -1417,6 +1417,36 @@ plant has no findings. On the command line: `uaaml check-server <endpoint>
 [--below <node>] [--limit <n>]`, which ends with exit code 1 when there are
 errors, for a script or a pipeline; a `--below` the server does not have, or
 one that is no object or variable, is an error too.
+
+### Check the security of a server
+
+How is the server secured? **Server › More ▾ › Check security** asks the server for the
+endpoints it offers (GetEndpoints) and reads from them how it is secured: the security mode and
+policy of each endpoint, the users it admits, and its certificate. Nothing is logged in, so a
+server can be checked before you connect to it and trust it: without a connection the address
+typed is checked, with one the server connected (with several, the one of the node selected, or
+the one you choose). The findings go to the **Check** tab:
+
+| Rule | Severity | Finding |
+|---|---|---|
+| SEC001 | Error | An endpoint offers no security (mode or policy None). |
+| SEC002 | Warning | An endpoint signs but does not encrypt. |
+| SEC003 | Error / Warning | An endpoint uses Basic128Rsa15 (broken, error) or Basic256 (deprecated, warning), as OPC 10000-7 marks them. |
+| SEC004 | Warning | The server admits anonymous users. |
+| SEC005 | Error | A user name and password would travel over an endpoint without security, and the token names no policy of its own. |
+| SEC006 | Error | The server's certificate has expired or is not valid yet. |
+| SEC007 | Warning | The server's certificate expires within 30 days. |
+| SEC008 | Warning | The certificate is signed with SHA-1 or MD5, or its key has fewer than 2048 bits. |
+| SEC009 | Warning | The certificate does not name the server's ApplicationUri. |
+| SEC010 | Warning | The certificate does not name the host the server was reached at. |
+| SEC011 | Error | No endpoint encrypts with a current policy. |
+
+The line above the list names the endpoints and says how long the certificate is valid and
+whether it is self-signed (allowed, but every client has to trust it on its own). **Save
+security report…** writes it all as a Markdown file, to keep with the documentation of a plant.
+The check reads what the server says about itself; it does not test its trust lists, its users,
+the network or the software it runs. Its findings help a risk assessment as the Cyber Resilience
+Act and NIS2 ask for one; the report is not a conformity assessment.
 
 ### Events and alarms
 
