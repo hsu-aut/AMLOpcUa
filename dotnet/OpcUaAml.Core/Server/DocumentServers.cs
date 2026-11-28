@@ -161,7 +161,7 @@ public static class DocumentServers
     }
 
     /// <summary>"Hierarchy/Element/Sub" as the editor's tree leads to it.</summary>
-    private static string PathOf(InternalElementType ie)
+    internal static string PathOf(InternalElementType ie)
     {
         var names = new List<string>();
         for (var node = ie.Node; node != null && node.Name.LocalName is "InternalElement" or "InstanceHierarchy"; node = node.Parent)

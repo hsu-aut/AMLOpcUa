@@ -25,6 +25,9 @@ public sealed class BindingSet
     /// <summary>How many values are bound.</summary>
     public int Count => _entries.Count;
 
+    /// <summary>What each binding is kept by, in document order: the element for a NodeId, else the attribute.</summary>
+    internal IEnumerable<XElement> Keys => _entries.Keys;
+
     /// <summary>The bound values of the document's instance hierarchies.</summary>
     public static BindingSet Of(CAEXDocument doc)
     {
