@@ -55,7 +55,34 @@ public sealed record Exercise(string Title, string Text, IReadOnlyList<ExerciseC
 public sealed class ExerciseFormatException(string message) : Exception(message);
 
 /// <summary>How a point came out; <see cref="Detail"/> says what was found.</summary>
-public sealed record CheckOutcome(ExerciseCheck Check, bool Passed, string? Detail);
+public sealed record CheckOutcome(ExerciseCheck Check, bool Passed, string? Detail)
+{
+    /// <summary>The text <see cref="Detail"/> was made from, with <see cref="Args"/>, for a translation.</summary>
+    public string? Format { get; init; }
+
+    public IReadOnlyList<string> Args { get; init; } = [];
+}
+
+/// <summary>What the check says it found, as texts to translate.</summary>
+public static class OutcomeTexts
+{
+    public const string Errors = "{0} error(s)";
+    public const string NoElement = "no element {0}";
+    public const string NotBound = "not bound";
+    public const string BoundTo = "bound to {0}";
+    public const string BoundIndirectly = "bound by a browse path or an alias";
+    public const string NoAttribute = "no attribute {0}";
+    public const string Is = "is {0}";
+    public const string IsEmpty = "is empty";
+    public const string NotBoundToAddress = "not bound to an address";
+    public const string NoServer = "no server connected";
+    public const string NotRead = "could not be read: {0}";
+    public const string IsInPlant = "is {0} in the plant";
+    public const string IsEmptyInPlant = "is empty in the plant";
+
+    public static readonly IReadOnlyList<string> All =
+        [Errors, NoElement, NotBound, BoundTo, BoundIndirectly, NoAttribute, Is, IsEmpty, NotBoundToAddress, NoServer, NotRead, IsInPlant, IsEmptyInPlant];
+}
 
 public static class ExerciseFile
 {
@@ -151,7 +178,8 @@ public static class ExerciseChecker
     private static async Task<CheckOutcome> OneAsync(ExerciseCheck check, CAEXDocument document,
         Func<UaNodeAddress, CancellationToken, Task<object?>>? readPlant, CancellationToken ct)
     {
-        CheckOutcome Result(bool passed, string? detail = null) => new(check, passed, detail);
+        CheckOutcome Result(bool passed, string? format = null, params string[] args) =>
+            new(check, passed, format == null ? null : string.Format(CultureInfo.InvariantCulture, format, args)) { Format = format, Args = args };
         switch (check.Kind)
         {
             case CheckKind.Namespace:
@@ -159,11 +187,11 @@ public static class ExerciseChecker
             case CheckKind.CheckClean:
             {
                 var errors = AnnexAChecker.Check(document).Count(f => f.Severity == Severity.Error);
-                return Result(errors == 0, errors == 0 ? null : $"{errors} error(s)");
+                return errors == 0 ? Result(true) : Result(false, OutcomeTexts.Errors, errors.ToString(CultureInfo.InvariantCulture));
             }
         }
         var element = Find(document, check.Path!);
-        if (element == null) return Result(false, $"no element {check.Path}");
+        if (element == null) return Result(false, OutcomeTexts.NoElement, check.Path!);
         switch (check.Kind)
         {
             case CheckKind.Element:
@@ -171,26 +199,29 @@ public static class ExerciseChecker
             case CheckKind.Bound:
             {
                 var address = Address(element, out var otherwise);
-                if (address == null && !otherwise) return Result(false, "not bound");
+                if (address == null && !otherwise) return Result(false, OutcomeTexts.NotBound);
                 if (check.Node == null) return Result(true);
-                return address != null && Same(address, check.Node) ? Result(true) : Result(false, $"bound to {address?.ToString() ?? "a browse path or alias"}");
+                if (address == null) return Result(false, OutcomeTexts.BoundIndirectly);
+                return Same(address, check.Node) ? Result(true) : Result(false, OutcomeTexts.BoundTo, address.ToString());
             }
             case CheckKind.Value:
             {
                 var attribute = element.Attribute[check.Attribute ?? "Value"];
-                if (attribute == null) return Result(false, $"no attribute {check.Attribute ?? "Value"}");
-                return Matches(attribute.Value, check) ? Result(true) : Result(false, $"is {Show(attribute.Value)}");
+                if (attribute == null) return Result(false, OutcomeTexts.NoAttribute, check.Attribute ?? "Value");
+                if (Matches(attribute.Value, check)) return Result(true);
+                return string.IsNullOrEmpty(attribute.Value) ? Result(false, OutcomeTexts.IsEmpty) : Result(false, OutcomeTexts.Is, $"'{attribute.Value}'");
             }
             case CheckKind.PlantValue:
             {
                 var address = Address(element, out _);
-                if (address == null) return Result(false, "not bound to an address");
-                if (readPlant == null) return Result(false, "no server connected");
+                if (address == null) return Result(false, OutcomeTexts.NotBoundToAddress);
+                if (readPlant == null) return Result(false, OutcomeTexts.NoServer);
                 object? value;
                 try { value = await readPlant(address, ct).ConfigureAwait(false); }
-                catch (Exception ex) when (ex is not OperationCanceledException) { return Result(false, $"could not be read: {ex.Message}"); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { return Result(false, OutcomeTexts.NotRead, ex.Message); }
                 var text = Convert.ToString(value, CultureInfo.InvariantCulture);
-                return Matches(text, check) ? Result(true) : Result(false, $"is {Show(text)} in the plant");
+                if (Matches(text, check)) return Result(true);
+                return string.IsNullOrEmpty(text) ? Result(false, OutcomeTexts.IsEmptyInPlant) : Result(false, OutcomeTexts.IsInPlant, $"'{text}'");
             }
         }
         return Result(false);
@@ -244,7 +275,6 @@ public static class ExerciseChecker
         return string.Equals(actual.Trim(), expected.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string Show(string? value) => value == null ? "empty" : $"'{value}'";
 }
 
 /// <summary>The result of a check as Markdown, to hand in.</summary>

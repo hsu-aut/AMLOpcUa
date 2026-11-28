@@ -123,6 +123,7 @@ public class ExerciseTests
 
         Assert.False(outcomes[1].Passed);
         Assert.Contains("i=6099", outcomes[1].Detail);
+        Assert.Equal(OutcomeTexts.BoundTo, outcomes[1].Format);
     }
 
     // A lecturer may write a text per language; the plugin's language is taken, else English, else the first.

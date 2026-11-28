@@ -281,6 +281,15 @@ list. A lesson done gets a tick and can be started **Again**.
 
 ![The tutorial panel beside the Namespaces tab, lesson 1 at step 3 of 5, with the list of namespaces framed in orange](manual/tutorial.png)
 
+Below the lessons, **Exercises** are tasks without steps, for teaching: the task says what to
+reach, you work on it freely in the document and the practice plant, and **Check** says per
+point ✓ or ✗, with a hint for what is not met yet. The plugin brings two for the practice
+plant (take a station into the document; set the drill spindle to 1200). **Open exercise…**
+opens one a lecturer wrote; how to write one is in [Exercises](exercises.md). **Save result…**
+writes a Markdown file to hand in: the exercise, the document, when it was checked, each
+point with what was found. The check of a value in the plant reads it from the server
+connected.
+
 A **?** sits beside each part of the plugin: the namespace commands, the
 namespace list, the **Check** tab, the connection, the server commands, "What
 to take", "This document as a server", the **Diagram** tab and the **Modeler**

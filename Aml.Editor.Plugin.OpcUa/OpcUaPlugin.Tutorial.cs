@@ -213,7 +213,7 @@ namespace Aml.Editor.Plugin.OpcUa
         private void TutorialButton_Click(object sender, RoutedEventArgs e)
         {
             if (TourPanel.Visibility == Visibility.Visible && _lesson == null) CloseTour();
-            else { _lesson = null; TourPanel.Visibility = Visibility.Visible; ShowTour(); }
+            else { _lesson = null; _exercise = null; TourPanel.Visibility = Visibility.Visible; ShowTour(); }
         }
 
         /// <summary>Asks whether to show the features a lesson needs; tests answer without a window.</summary>
@@ -252,6 +252,7 @@ namespace Aml.Editor.Plugin.OpcUa
                 SetFeatures(_shown.Concat(hidden).ToHashSet());
             }
             _lesson = lesson;
+            _exercise = null;
             _step = 0;
             TourPanel.Visibility = Visibility.Visible;
             // Normal, not Background: after Take into document the editor keeps the dispatcher busy
@@ -311,6 +312,11 @@ namespace Aml.Editor.Plugin.OpcUa
             var body = TourBody;
             body.Children.Clear();
             ClearHighlight();
+            if (_lesson == null && _exercise != null)
+            {
+                ShowExercise(body, palette);
+                return;
+            }
             if (_lesson == null)
             {
                 TourTitle.Text = L.T("Tutorial");
@@ -333,6 +339,7 @@ namespace Aml.Editor.Plugin.OpcUa
                     card.Children.Add(start);
                     body.Children.Add(card);
                 }
+                AddExerciseList(body, palette);
                 return;
             }
 

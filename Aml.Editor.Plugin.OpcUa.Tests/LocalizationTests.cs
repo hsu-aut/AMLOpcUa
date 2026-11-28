@@ -41,6 +41,8 @@ public class LocalizationTests
         foreach (var template in OpcUaAml.Descriptors.DescriptorTexts.All) keys.Add(template);
         // And the rules of the limits watched.
         foreach (var format in OpcUaAml.Server.Limit.RuleFormats) keys.Add(format);
+        // And what the check of an exercise found.
+        foreach (var format in OpcUaAml.Exercises.OutcomeTexts.All) keys.Add(format);
         return keys;
     }
 
