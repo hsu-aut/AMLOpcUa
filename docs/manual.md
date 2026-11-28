@@ -824,6 +824,13 @@ A binding changed in the editor meanwhile is left as it is. Connect all does
 not take another server that answers at a remembered address for the one the
 document names; it says which server answers there.
 
+The commands that act on one whole server (**Bind model**, **Bind from
+signal list**, **Write model values to the plant**, **Save bindings as
+table**, **Check server**, **Types of the server**) take the server of the
+node selected in the address space. With several servers and no node
+selected, a small window asks which server; the command then takes the
+bindings and values of that server alone.
+
 BPR data variables whose data source has no EndpointURL name no server
 either; the status line says how many belong to none while several servers
 are connected. Give their data source an address.

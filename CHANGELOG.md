@@ -9,6 +9,7 @@ minor versions.
 
 ### Added
 
+- With several servers, the commands that act on one whole server (Bind model, Bind from signal list, Write model values, Save bindings as table, Check server, Types of the server) take the server of the node selected, or ask which server when none is.
 - Connect the servers a document names: the plugin remembers each server's address, security and user (never the password); the status bar offers **Connect all** and asks once for what it does not know. **Assign bindings…** gives the bindings that name no server one of the servers connected, chosen beforehand where only one server has the variable.
 - **Several servers at once**: **+** beside **Disconnect** connects one more
   server (address, Secure, user and password in a small window); the servers
