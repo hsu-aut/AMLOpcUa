@@ -803,6 +803,23 @@ or typed by hand) belongs to the server while it is the only one. With
 several servers it belongs to none, so no value is read twice or written into
 the wrong plant.
 
+The plugin remembers for each server it connected where it was reached,
+whether secured, and as which user; the password is never stored. When the
+document's bindings name servers that are not connected, the status bar
+offers **Connect all (n more servers in the document)**. It connects a server
+it knows the address of, and that needs no user, without asking; for the
+others one window asks for address, **Secure**, user and password. An address
+left empty skips that server.
+
+With several servers connected, the status bar offers **Assign bindings…**
+for the bindings that name no server; after **+** it opens by itself once for
+a document. It shows those bindings in the tree of the model, each with a
+choice of server. The plugin asks every server first whether it has the
+variable: where exactly one has it, that one is chosen; where none or several
+have it, the binding is left open. A part of the model chooses for everything
+below it at once. **Assign** writes the ServerInstanceUri into the bindings;
+Ctrl+Z in the editor does not undo it, as with every change of the plugin.
+
 ### Browse the address space
 
 The tree on the left starts at the server's Objects folder; the server's

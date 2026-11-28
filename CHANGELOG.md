@@ -9,6 +9,7 @@ minor versions.
 
 ### Added
 
+- Connect the servers a document names: the plugin remembers each server's address, security and user (never the password); the status bar offers **Connect all** and asks once for what it does not know. **Assign bindings…** gives the bindings that name no server one of the servers connected, chosen beforehand where only one server has the variable.
 - **Several servers at once**: **+** beside **Disconnect** connects one more
   server (address, Secure, user and password in a small window); the servers
   connected stay. From the second on, the connection band shows a dot for
