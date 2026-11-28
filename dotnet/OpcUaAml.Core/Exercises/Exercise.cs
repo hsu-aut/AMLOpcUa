@@ -1,0 +1,233 @@
+// Exercises with an automatic check (idea 24, 2026-11-28), for teaching: a task a lecturer
+// writes as a small JSON file (docs/exercises.md), worked on freely in the open document and
+// the practice plant, and checked on request. Unlike a lesson, nothing is shown step by step;
+// the check says per point what is done and gives the hint the lecturer wrote for what is not.
+//
+// Elements are found by the end of their path: "ST30_Processing/Speed" is any element named
+// Speed below one named ST30_Processing, wherever the student put them.
+
+using System.Globalization;
+using System.Text.Json;
+using Aml.Engine.CAEX;
+using Aml.Engine.CAEX.Extensions;
+using OpcUaAml.Addressing;
+using OpcUaAml.Checks;
+using OpcUaAml.Import;
+
+namespace OpcUaAml.Exercises;
+
+/// <summary>What one point of an exercise checks.</summary>
+public enum CheckKind
+{
+    /// <summary>An element is in the document (<see cref="ExerciseCheck.Path"/>).</summary>
+    Element,
+    /// <summary>The element is bound to a variable of a server, to <see cref="ExerciseCheck.Node"/> if given.</summary>
+    Bound,
+    /// <summary>An attribute of the element in the document has the value <see cref="ExerciseCheck.Expected"/>.</summary>
+    Value,
+    /// <summary>The variable the element is bound to has the value <see cref="ExerciseCheck.Expected"/> in the plant.</summary>
+    PlantValue,
+    /// <summary>The document holds the libraries of the UA namespace <see cref="ExerciseCheck.Uri"/>.</summary>
+    Namespace,
+    /// <summary>Check (the instances against their UA types) finds no error.</summary>
+    CheckClean,
+}
+
+/// <summary>One point of an exercise: what is checked, what it says, and the hint when it is not met.</summary>
+public sealed record ExerciseCheck(CheckKind Kind, string Text, string? Hint = null)
+{
+    public string? Path { get; init; }
+    public string? Attribute { get; init; }
+    public string? Expected { get; init; }
+    public double Tolerance { get; init; }
+    public string? Uri { get; init; }
+    public string? Node { get; init; }
+}
+
+/// <summary>An exercise: its title, the task, and the points checked.</summary>
+public sealed record Exercise(string Title, string Text, IReadOnlyList<ExerciseCheck> Checks)
+{
+    /// <summary>Where it came from: a file, or the name of a built-in one.</summary>
+    public string? Source { get; init; }
+}
+
+/// <summary>An exercise file that cannot be used, and why.</summary>
+public sealed class ExerciseFormatException(string message) : Exception(message);
+
+/// <summary>How a point came out; <see cref="Detail"/> says what was found.</summary>
+public sealed record CheckOutcome(ExerciseCheck Check, bool Passed, string? Detail);
+
+public static class ExerciseFile
+{
+    private static readonly JsonDocumentOptions Options = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+
+    /// <summary>Reads an exercise from its JSON text.</summary>
+    public static Exercise Parse(string json, string? source = null)
+    {
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(json, Options); }
+        catch (JsonException ex) { throw new ExerciseFormatException($"Not JSON: {ex.Message}"); }
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) throw new ExerciseFormatException("An exercise is a JSON object with title, text and checks.");
+            var title = Text(root, "title") ?? throw new ExerciseFormatException("The exercise has no title.");
+            var text = Text(root, "text") ?? throw new ExerciseFormatException("The exercise has no text.");
+            if (!root.TryGetProperty("checks", out var checks) || checks.ValueKind != JsonValueKind.Array || checks.GetArrayLength() == 0)
+                throw new ExerciseFormatException("The exercise has no checks.");
+            var list = new List<ExerciseCheck>();
+            var n = 0;
+            foreach (var c in checks.EnumerateArray())
+            {
+                n++;
+                if (c.ValueKind != JsonValueKind.Object) throw new ExerciseFormatException($"Check {n} is no object.");
+                var kindText = Text(c, "kind") ?? throw new ExerciseFormatException($"Check {n} has no kind.");
+                if (!Enum.TryParse<CheckKind>(kindText, ignoreCase: true, out var kind) || int.TryParse(kindText, out _))
+                    throw new ExerciseFormatException($"Check {n}: '{kindText}' is no kind of check (element, bound, value, plantValue, namespace, checkClean).");
+                var check = new ExerciseCheck(kind, Text(c, "text") ?? throw new ExerciseFormatException($"Check {n} has no text."), Text(c, "hint"))
+                {
+                    Path = Text(c, "path"),
+                    Attribute = Text(c, "attribute"),
+                    Expected = c.TryGetProperty("equals", out var eq) ? eq.ValueKind == JsonValueKind.String ? eq.GetString() : eq.GetRawText() : null,
+                    Tolerance = c.TryGetProperty("tolerance", out var tol) && tol.ValueKind == JsonValueKind.Number ? tol.GetDouble() : 0,
+                    Uri = Text(c, "uri"),
+                    Node = Text(c, "node"),
+                };
+                var missing = kind switch
+                {
+                    CheckKind.Element or CheckKind.Bound when check.Path == null => "path",
+                    CheckKind.Value or CheckKind.PlantValue when check.Path == null => "path",
+                    CheckKind.Value or CheckKind.PlantValue when check.Expected == null => "equals",
+                    CheckKind.Namespace when check.Uri == null => "uri",
+                    _ => null,
+                };
+                if (missing != null) throw new ExerciseFormatException($"Check {n} ({kindText}) needs '{missing}'.");
+                list.Add(check);
+            }
+            return new Exercise(title, text, list) { Source = source };
+        }
+    }
+
+    /// <summary>Reads an exercise file.</summary>
+    public static Exercise Load(string path) => Parse(File.ReadAllText(path), path);
+
+    private static string? Text(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()!.Trim() : null;
+}
+
+public static class ExerciseChecker
+{
+    /// <summary>
+    /// Checks every point of the exercise in the document; <paramref name="readPlant"/> reads a
+    /// bound variable from the server connected (null when none is).
+    /// </summary>
+    public static async Task<IReadOnlyList<CheckOutcome>> CheckAsync(Exercise exercise, CAEXDocument document,
+        Func<UaNodeAddress, CancellationToken, Task<object?>>? readPlant, CancellationToken ct = default)
+    {
+        var outcomes = new List<CheckOutcome>();
+        foreach (var check in exercise.Checks)
+        {
+            ct.ThrowIfCancellationRequested();
+            outcomes.Add(await OneAsync(check, document, readPlant, ct).ConfigureAwait(false));
+        }
+        return outcomes;
+    }
+
+    private static async Task<CheckOutcome> OneAsync(ExerciseCheck check, CAEXDocument document,
+        Func<UaNodeAddress, CancellationToken, Task<object?>>? readPlant, CancellationToken ct)
+    {
+        CheckOutcome Result(bool passed, string? detail = null) => new(check, passed, detail);
+        switch (check.Kind)
+        {
+            case CheckKind.Namespace:
+                return Result(NamespaceOverview.Of(document).Any(n => string.Equals(n.NamespaceUri, check.Uri, StringComparison.Ordinal)));
+            case CheckKind.CheckClean:
+            {
+                var errors = AnnexAChecker.Check(document).Count(f => f.Severity == Severity.Error);
+                return Result(errors == 0, errors == 0 ? null : $"{errors} error(s)");
+            }
+        }
+        var element = Find(document, check.Path!);
+        if (element == null) return Result(false, $"no element {check.Path}");
+        switch (check.Kind)
+        {
+            case CheckKind.Element:
+                return Result(true);
+            case CheckKind.Bound:
+            {
+                var address = Address(element, out var otherwise);
+                if (address == null && !otherwise) return Result(false, "not bound");
+                if (check.Node == null) return Result(true);
+                return address != null && Same(address, check.Node) ? Result(true) : Result(false, $"bound to {address?.ToString() ?? "a browse path or alias"}");
+            }
+            case CheckKind.Value:
+            {
+                var attribute = element.Attribute[check.Attribute ?? "Value"];
+                if (attribute == null) return Result(false, $"no attribute {check.Attribute ?? "Value"}");
+                return Matches(attribute.Value, check) ? Result(true) : Result(false, $"is {Show(attribute.Value)}");
+            }
+            case CheckKind.PlantValue:
+            {
+                var address = Address(element, out _);
+                if (address == null) return Result(false, "not bound to an address");
+                if (readPlant == null) return Result(false, "no server connected");
+                object? value;
+                try { value = await readPlant(address, ct).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { return Result(false, $"could not be read: {ex.Message}"); }
+                var text = Convert.ToString(value, CultureInfo.InvariantCulture);
+                return Matches(text, check) ? Result(true) : Result(false, $"is {Show(text)} in the plant");
+            }
+        }
+        return Result(false);
+    }
+
+    /// <summary>The element whose path ends with the names of <paramref name="path"/> ("A/B": a B below an A).</summary>
+    public static InternalElementType? Find(CAEXDocument document, string path)
+    {
+        var names = path.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (names.Length == 0) return null;
+        foreach (var ih in document.CAEXFile.InstanceHierarchy)
+            foreach (var e in ih.Descendants<InternalElementType>())
+            {
+                if (e.Name != names[^1]) continue;
+                CAEXObject? at = e;
+                var ok = true;
+                for (var i = names.Length - 2; i >= 0 && ok; i--)
+                {
+                    at = at?.CAEXParent as CAEXObject;
+                    ok = at?.Name == names[i];
+                }
+                if (ok) return e;
+            }
+        return null;
+    }
+
+    private static UaNodeAddress? Address(InternalElementType element, out bool otherwise)
+    {
+        otherwise = false;
+        try
+        {
+            if (AnnexANodeId.Of(element) is { } address) return address;
+            // A browse path or an alias: bound, though not to an address read here.
+            otherwise = AnnexANodeId.IndirectOf(element) != null;
+            return null;
+        }
+        catch (AddressingException) { otherwise = true; return null; }
+    }
+
+    private static bool Same(UaNodeAddress address, string node) =>
+        UaNodeAddress.TryParse(node.Trim(), null, out var other) && other != null
+        && (address with { ServerUri = null }).Equals(other with { ServerUri = null });
+
+    private static bool Matches(string? actual, ExerciseCheck check)
+    {
+        if (actual == null) return false;
+        var expected = check.Expected!;
+        if (double.TryParse(actual, NumberStyles.Float, CultureInfo.InvariantCulture, out var a)
+            && double.TryParse(expected, NumberStyles.Float, CultureInfo.InvariantCulture, out var b))
+            return Math.Abs(a - b) <= check.Tolerance + 1e-9;
+        return string.Equals(actual.Trim(), expected.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Show(string? value) => value == null ? "empty" : $"'{value}'";
+}
