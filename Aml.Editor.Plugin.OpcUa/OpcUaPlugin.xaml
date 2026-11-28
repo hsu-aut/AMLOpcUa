@@ -301,6 +301,8 @@
                                         <MenuItem x:Name="LanguageEnglish" Header="English" Tag="en" Click="Language_Click"/>
                                         <MenuItem x:Name="LanguageGerman" Header="Deutsch" Tag="de" Click="Language_Click"/>
                                     </MenuItem>
+                                    <MenuItem x:Name="CertificatesButton" Header="{l:T 'Certificates…'}" Click="CertificatesButton_Click"
+                                              ToolTip="{l:T 'The server certificates this computer trusts or refused, and its own certificate to give to the administrator of a server.'}"/>
                                     <Separator/>
                                     <MenuItem Header="{l:T 'Forget earlier conversions'}" Click="ClearCache_Click"
                                               ToolTip="{l:T 'A NodeSet converted before is taken from a cache instead of being converted again (seconds instead of a quarter minute). This empties the cache.'}"/>
