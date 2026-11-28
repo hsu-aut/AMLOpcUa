@@ -54,6 +54,19 @@ public static class FindingTexts
     public const string AlarmValueNotNumber = "watches '{0}', whose value '{1}' is no number; the alarm does not come.";
     public const string AlarmSeverity = "has the severity '{0}'; a severity is 1 to 1000.";
     public const string AlarmBothLimits = "has HighLimit and LowLimit; the servers watch HighLimit only.";
+    public const string SecurityNone = "offers no security: anyone on the network can read and change what it serves, unseen.";
+    public const string SecuritySignOnly = "signs but does not encrypt: what it serves can be read on the network.";
+    public const string SecurityBrokenPolicy = "uses {0}, which is broken and no longer allowed.";
+    public const string SecurityDeprecatedPolicy = "uses {0}, which is deprecated (SHA-1); prefer Basic256Sha256 or an Aes policy.";
+    public const string SecurityPlainPassword = "takes a user name and password over a connection without security: the password can be read on the network.";
+    public const string SecurityAnonymous = "admits anonymous users (on {0} endpoint(s)): anyone who reaches it may use it as far as anonymous users are allowed.";
+    public const string SecurityNoEncryption = "offers no endpoint that encrypts with a current security policy.";
+    public const string SecurityCertificateExpired = "its certificate expired on {0}.";
+    public const string SecurityCertificateNotYetValid = "its certificate is valid only from {0}.";
+    public const string SecurityCertificateExpiring = "its certificate expires on {0}, in {1} day(s).";
+    public const string SecurityWeakCertificate = "its certificate is weak: {0}.";
+    public const string SecurityUriMismatch = "its certificate does not name the application '{0}' (it names {1}); clients that check refuse it.";
+    public const string SecurityHostMismatch = "its certificate does not name the host '{0}' it was reached at (it names {1}); clients that check refuse it.";
 
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -61,6 +74,9 @@ public static class FindingTexts
         MissingMandatoryPlaceholder, MissingMandatoryPlaceholderOfType, DanglingLink, WrongLinkPair,
         NoTypeDefinition, WrongNodeClass, WrongTypeDefinition, WrongDataType,
         AlarmWithoutInput, AlarmLimitNotNumber, StateAlarmNotBoolean, AlarmValueNotNumber, AlarmSeverity, AlarmBothLimits,
+        SecurityNone, SecuritySignOnly, SecurityBrokenPolicy, SecurityDeprecatedPolicy, SecurityPlainPassword, SecurityAnonymous,
+        SecurityNoEncryption, SecurityCertificateExpired, SecurityCertificateNotYetValid, SecurityCertificateExpiring,
+        SecurityWeakCertificate, SecurityUriMismatch, SecurityHostMismatch,
     };
 }
 
@@ -90,6 +106,18 @@ public static class Rules
     public const string ServerWrongTypeDefinition = "SV005";
     public const string ServerWrongDataType = "SV006";
     public const string ServerMissingMandatoryPlaceholder = "SV007";
+    // How a server is secured, from its endpoints (SecurityChecker).
+    public const string SecurityNone = "SEC001";
+    public const string SecuritySignOnly = "SEC002";
+    public const string SecurityDeprecatedPolicy = "SEC003";
+    public const string SecurityAnonymous = "SEC004";
+    public const string SecurityPlainPassword = "SEC005";
+    public const string SecurityCertificateInvalid = "SEC006";
+    public const string SecurityCertificateExpiring = "SEC007";
+    public const string SecurityWeakCertificate = "SEC008";
+    public const string SecurityUriMismatch = "SEC009";
+    public const string SecurityHostMismatch = "SEC010";
+    public const string SecurityNoEncryption = "SEC011";
 
     public static readonly IReadOnlyDictionary<string, string> Descriptions = new Dictionary<string, string>
     {
@@ -114,6 +142,17 @@ public static class Rules
         [ServerWrongTypeDefinition] = "A child on the server is of another type than its type declares.",
         [ServerWrongDataType] = "A variable on the server holds another data type than its type declares.",
         [ServerMissingMandatoryPlaceholder] = "A MandatoryPlaceholder of its type has no child on the server.",
+        [SecurityNone] = "An endpoint offers no security.",
+        [SecuritySignOnly] = "An endpoint signs but does not encrypt.",
+        [SecurityDeprecatedPolicy] = "An endpoint uses a deprecated or broken security policy.",
+        [SecurityAnonymous] = "The server admits anonymous users.",
+        [SecurityPlainPassword] = "A password would travel unsecured.",
+        [SecurityCertificateInvalid] = "The server's certificate is not valid now.",
+        [SecurityCertificateExpiring] = "The server's certificate expires soon.",
+        [SecurityWeakCertificate] = "The server's certificate uses a weak signature or key.",
+        [SecurityUriMismatch] = "The server's certificate does not name its application.",
+        [SecurityHostMismatch] = "The server's certificate does not name the host it was reached at.",
+        [SecurityNoEncryption] = "No endpoint encrypts with a current policy.",
     };
 }
 

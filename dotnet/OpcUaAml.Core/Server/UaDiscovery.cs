@@ -73,6 +73,20 @@ public static class UaDiscovery
         }
     }
 
+    /// <summary>The endpoints the server at <paramref name="url"/> offers, as it describes them (certificate included), for checking its security.</summary>
+    public static async Task<IReadOnlyList<EndpointDescription>> GetEndpointDescriptionsAsync(string url, string? pkiRoot = null, CancellationToken ct = default)
+    {
+        using var client = await CreateAsync(url, pkiRoot, ct).ConfigureAwait(false);
+        try
+        {
+            return (await client.GetEndpointsAsync(null, ct).ConfigureAwait(false)).ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new UaConnectionException($"'{url}' did not list its endpoints: {ex.Message}", ex);
+        }
+    }
+
     private static async Task<DiscoveryClient> CreateAsync(string url, string? pkiRoot, CancellationToken ct)
     {
         OpcUaStack.UseOwnTypes();
