@@ -2046,6 +2046,25 @@ through `roundtrip` without `--inverse` goes back by the AML-UA-XSLT rules,
 which keep no Methods, DataTypes or ReferenceTypes; `roundtrip` says so in a
 note.
 
+## Assistants (AML MCP server)
+
+An assistant that works with the [AML MCP server](https://github.com/hsu-aut/AMLMcp)
+(Claude Desktop, Claude Code or another MCP client) can ask what the bound values of
+the open document show now: "What does ST10 show?" Its tool `get_bound_values` asks
+the plugin, and the plugin reads the values fresh from the servers connected, each
+binding from the server it names, also while **Live values** is off. The document is
+not changed. Without the plugin, or while it is not connected, the tool lists the
+bindings from the file with the value last saved, and says so.
+
+- Only the editor that has this very file open answers, and only to your own Windows
+  user. A document never saved, or opened from an AMLX container, cannot be asked.
+- Each question is in the log; the status line says "An assistant read 6 bound value(s)."
+- **Settings ▾** › **Let assistants read bound values (AML MCP server)** switches it
+  off; it is on from the start. Off, the assistant hears that no editor answers.
+- An assistant only reads. Writing to the plant stays with **Write model values**.
+
+The way the two talk is described in [assistant-pipe.md](assistant-pipe.md).
+
 ## Language
 
 The plugin speaks English or German, as the display language of Windows
