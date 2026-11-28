@@ -1498,5 +1498,8 @@ internal static class De
         ["'{0}' acts on one server. Several are connected and no node of one is selected; choose the server."] = "'{0}' wirkt auf einen Server. Es sind mehrere verbunden und von keinem ist ein Knoten gewählt; wähle den Server.",
         ["'{0}' keeps no selection for {1}."] = "'{0}' hat keine gemerkte Auswahl für {1}.",
         ["(bound to another server)"] = "(an einen anderen Server gebunden)",
+        ["Let assistants read bound values (AML MCP server)"] = "Assistenten dürfen gebundene Werte lesen (über den AML-MCP-Server)",
+        ["An assistant working with the AML MCP server may ask for the bound values of the open document; they are read from the servers connected, the document stays as it is. Each question is in the log."] = "Ein Assistent, der mit dem AML-MCP-Server arbeitet, darf nach den gebundenen Werten des offenen Dokuments fragen; sie werden von den verbundenen Servern gelesen, das Dokument bleibt, wie es ist. Jede Frage steht im Log.",
+        ["An assistant read {0} bound value(s)."] = "Ein Assistent hat {0} gebundene Wert(e) gelesen.",
     };
 }

@@ -50,6 +50,9 @@ public sealed class PluginSettings
     /// <summary>Receive the server's events and alarms as soon as the plugin connects.</summary>
     public bool ReceiveEvents { get; set; } = true;
 
+    /// <summary>Let an assistant read the document's bound values through the AML MCP server.</summary>
+    public bool AssistantsReadValues { get; set; } = true;
+
     /// <summary>Upper bound on nodes taken in one mirror.</summary>
     public int MirrorMaxNodes { get; set; } = OpcUaAml.Server.MirrorOptions.DefaultMaxNodes;
 

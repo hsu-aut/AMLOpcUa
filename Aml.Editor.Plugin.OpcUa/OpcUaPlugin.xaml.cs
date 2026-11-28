@@ -84,6 +84,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         ReplaceToggle.IsChecked = _settings.ReplaceExistingLibraries;
         SaveToggle.IsChecked = _settings.SaveAfterImport;
         ReceiveEventsToggle.IsChecked = _settings.ReceiveEvents;
+        AssistantToggle.IsChecked = _settings.AssistantsReadValues;
         _applyingSettings = false;
         DebugToggle.IsChecked = PluginLog.DebugEnabled;
         ShowLanguageChoice();
@@ -223,6 +224,8 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         _documentPath = string.IsNullOrEmpty(amlFilePath) ? null : amlFilePath;
         // A file of its own: no longer the container the editor had open.
         if (_documentPath != null) { _containerOpen = false; _containerPart = null; }
+        // Assistants ask by the file's path: saved elsewhere, the pipe moves with it.
+        RefreshAssistantPipe();
     }
 
     public void DocumentLoaded(CAEXDocument document)
@@ -258,6 +261,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         _ = StopLimitWatchAsync();
         // A closed document is not served on.
         _ = StopServingAsync(L.T("the document was closed"));
+        RefreshAssistantPipe();
         UpdateState();
         UpdateServerState();
         PluginLog.Info("Document closed.");
@@ -310,6 +314,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         _closing = new CancellationTokenSource();
         _released = false;
         PluginLog.Info("Activated again.");
+        RefreshAssistantPipe();
     }
 
     private void ReplaceModelerView()
@@ -356,6 +361,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
     {
         if (_released) return;
         _released = true;
+        RefreshAssistantPipe();
         try { _closing.Cancel(); }
         catch (ObjectDisposedException) { /* shutting down */ }
         _tourTimer?.Stop();
@@ -426,6 +432,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             _ = StopBindingCheckAsync();
             _ = StopLimitWatchAsync();
             _ = StopServingAsync(L.T("a document of another AutomationML edition was opened"));
+            RefreshAssistantPipe();
             UpdateState();
             UpdateServerState();
             return;
@@ -455,6 +462,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         UpdateServerState();
         // Connected while another document opens: its limits are watched.
         if (_client != null && !ReferenceEquals(_limitDocument, document)) _ = StartLimitWatchAsync();
+        RefreshAssistantPipe();
     }
 
     // ── commands ────────────────────────────────────────────────────────────
@@ -1011,7 +1019,9 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         _settings.ReplaceExistingLibraries = ReplaceToggle.IsChecked == true;
         _settings.SaveAfterImport = SaveToggle.IsChecked == true;
         _settings.ReceiveEvents = ReceiveEventsToggle.IsChecked == true;
+        _settings.AssistantsReadValues = AssistantToggle.IsChecked == true;
         _settings.Save();
+        RefreshAssistantPipe();
         // Receive events behind More is there while the setting is off.
         UpdateServerState();
     }
