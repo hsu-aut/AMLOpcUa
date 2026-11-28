@@ -129,4 +129,22 @@ public class SecurityCheckTests
 
         Assert.Contains("about the server", status);
     }
+
+    // Editor run 2026-11-28: in a narrow pane three rows of buttons left no room for the findings;
+    // after a security check, Check again (the instances) and Add missing Mandatory children do not fit.
+    [Fact]
+    public void After_a_security_check_the_Check_tab_offers_only_what_fits_it()
+    {
+        (Visibility Again, Visibility Upgrade, Visibility Report, Visibility AgainLater, Visibility ReportLater) seen = default;
+        Run(async (plugin, url, _) =>
+        {
+            await plugin.CheckSecurityAsync();
+            var (again, upgrade, report) = (plugin.CheckAgainButton.Visibility, plugin.UpgradeButton.Visibility, plugin.SaveSecurityReportButton.Visibility);
+            plugin.CheckAgainButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            seen = (again, upgrade, report, plugin.CheckAgainButton.Visibility, plugin.SaveSecurityReportButton.Visibility);
+        }, connect: true);
+
+        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, Visibility.Visible), (seen.Again, seen.Upgrade, seen.Report));
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed), (seen.AgainLater, seen.ReportLater));
+    }
 }

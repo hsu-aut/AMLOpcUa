@@ -370,8 +370,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             var result = await OpcUaAml.Checks.ServerChecker.CheckAsync(client, start?.Address, ct: token);
             var findings = result.Findings;
             // The Check tab shows the server now: Trust signer… was for a Descriptor checked before, the report for a security check.
-            TrustSignerButton.Visibility = Visibility.Collapsed;
-            SaveSecurityReportButton.Visibility = Visibility.Collapsed;
+            ShowCheckCommands(security: false);
             var errors = findings.Count(f => f.Severity == OpcUaAml.Checks.Severity.Error);
             FindingList.ItemsSource = findings.Select(f => new FindingRow(f)).ToList();
             CheckTab.Header = findings.Count == 0 ? L.T("Check") : L.T("Check ({0})", findings.Count);

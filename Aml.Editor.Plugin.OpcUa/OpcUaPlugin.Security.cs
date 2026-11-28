@@ -48,8 +48,7 @@ public partial class OpcUaPlugin
             _securityResult = result;
             var findings = result.Findings;
             var errors = findings.Count(f => f.Severity == Severity.Error);
-            TrustSignerButton.Visibility = Visibility.Collapsed;
-            SaveSecurityReportButton.Visibility = Visibility.Visible;
+            ShowCheckCommands(security: true);
             FindingList.ItemsSource = findings.Select(f => new FindingRow(f)).ToList();
             CheckTab.Header = findings.Count == 0 ? L.T("Check") : L.T("Check ({0})", findings.Count);
             var summary = L.T("Security of {0}: {1} error(s), {2} warning(s).", url, errors, findings.Count - errors) + " "
@@ -82,6 +81,18 @@ public partial class OpcUaPlugin
             EndCancellable();
             SetBusy(false, null);
         }
+    }
+
+    /// <summary>
+    /// The Check tab's buttons for what it shows: after a security check only the report (Check
+    /// again checks the instances, and in a narrow pane three rows of buttons hid the findings);
+    /// otherwise Check again and Add missing Mandatory children. Trust signer is the Descriptor's.
+    /// </summary>
+    private void ShowCheckCommands(bool security, bool signer = false)
+    {
+        CheckAgainButton.Visibility = UpgradeButton.Visibility = security ? Visibility.Collapsed : Visibility.Visible;
+        SaveSecurityReportButton.Visibility = security ? Visibility.Visible : Visibility.Collapsed;
+        TrustSignerButton.Visibility = signer ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SaveSecurityReportButton_Click(object sender, RoutedEventArgs e) => SaveSecurityReport();

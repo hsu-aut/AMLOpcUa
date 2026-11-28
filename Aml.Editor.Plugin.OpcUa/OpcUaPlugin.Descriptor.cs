@@ -118,7 +118,6 @@ public partial class OpcUaPlugin
         var findings = report.Findings;
         var errors = findings.Count(f => f.Severity == Severity.Error);
         FindingList.ItemsSource = findings.Select(f => new FindingRow(f)).ToList();
-        SaveSecurityReportButton.Visibility = Visibility.Collapsed;
         CheckTab.Header = findings.Count == 0 ? L.T("Check") : L.T("Check ({0})", findings.Count);
         var summary = Path.GetFileName(path) + ": " + DescriptorSummary.Of(report) + " "
                       + L.T("{0} error(s), {1} warning(s).", errors, findings.Count - errors);
@@ -126,7 +125,7 @@ public partial class OpcUaPlugin
             summary += " " + L.T("Rules: ") + string.Join("; ", findings.Select(f => f.Rule).Distinct().OrderBy(r => r)
                 .Select(r => $"{r} {L.T(DescriptorRules.Descriptions[r])}"));
         CheckSummary.Text = summary;
-        TrustSignerButton.Visibility = DescriptorSummary.SignerToTrust(report) != null ? Visibility.Visible : Visibility.Collapsed;
+        ShowCheckCommands(security: false, signer: DescriptorSummary.SignerToTrust(report) != null);
         Tabs.SelectedItem = CheckTab;
         PluginLog.Info($"Descriptor check of {path}: {errors} error(s), {findings.Count - errors} warning(s).");
         foreach (var f in findings) PluginLog.Info("  " + f);
