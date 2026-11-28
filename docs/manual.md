@@ -1455,6 +1455,25 @@ The check reads what the server says about itself; it does not test its trust li
 the network or the software it runs. Its findings can feed into a risk assessment as the Cyber
 Resilience Act and NIS2 ask for one; the report is not a conformity assessment.
 
+### Certificates of this computer
+
+**Settings ▾ › Certificates…** shows the certificates the plugin's OPC UA client keeps in
+`%LOCALAPPDATA%\AMLOpcUa\pki`:
+
+- **Trusted servers**: each one you trusted when Connect asked about it. Beside it, how long
+  it is valid (expired ones in red) and the known servers whose host it names: the recent
+  addresses, the servers connected, the practice plant. **Remove…** takes the trust back; at
+  its next connection the server is asked about again, with its fingerprint.
+- **Refused servers**: certificates the client turned down. **Trust** moves one to the trusted
+  ones, so the next connection passes; compare its SHA-256 fingerprint first.
+- **This computer**: the client's own certificate, made at the first connection. A server that
+  admits only known clients refuses this computer until its administrator trusts it:
+  **Export…** saves it as a `.der` file to hand over (the public part only, never the key).
+
+Choosing a certificate shows what it says: subject, issuer, validity, application URI, the host
+names and addresses it names, the key, the SHA-256 fingerprint and the file. **Open folder**
+opens its folder in Explorer.
+
 ### Events and alarms
 
 Below the address space, beside the watched values, the tab **Events** lists

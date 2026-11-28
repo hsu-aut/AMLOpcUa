@@ -9,6 +9,7 @@ minor versions.
 
 ### Added
 
+- **Certificates…** (Settings ▾): the server certificates this computer trusts and those it refused, with the known servers they belong to and how long they are valid; take trust back, trust a refused one, export this computer's own certificate for a server's administrator.
 - **Check security** (Server › More ▾): how a server is secured, from the endpoints it lists, also without connecting: endpoints without security or with deprecated policies, anonymous access, passwords sent unsecured, an expired, weak or misnamed certificate (rules SEC001 to SEC013, in the Check tab). **Save security report…** writes a Markdown report.
 - An assistant working with the AML MCP server can ask for the bound values of the open document: `get_bound_values` asks the plugin, which reads them fresh from the servers connected and leaves the document as it is. **Settings ▾** › **Let assistants read bound values (AML MCP server)** switches it off.
 - With several servers, the commands that act on one whole server (Bind model, Bind from signal list, Write model values, Save bindings as table, Check server, Types of the server) take the server of the node selected, or ask which server when none is.
