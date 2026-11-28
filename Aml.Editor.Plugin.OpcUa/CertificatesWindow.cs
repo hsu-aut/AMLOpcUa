@@ -1,12 +1,13 @@
 // Settings ▾ › Certificates… (idea 23, 2026-11-28): the certificates of this computer's OPC UA
-// client. The server certificates it trusts (each trusted after the question at Connect) and
+// client. The server certificates it trusts (trusted at the question at Connect, or here) and
 // those it refused, with the known servers each belongs to; its own certificate, which a
 // server's administrator has to trust, to export. Trust removed, a server is asked about again
-// at its next connection; a refused one trusted, the next connection passes.
+// at its next connection. An issuer kept with a refused chain is shown, never trusted here.
 
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Aml.Editor.Plugin.OpcUa.Localization;
 using Microsoft.Win32;
@@ -24,6 +25,9 @@ public sealed class CertificatesWindow : Window
     private readonly Button _trust = DialogKit.Action(L.T("Trust"));
     private readonly Button _remove = DialogKit.Action(L.T("Remove…"));
     private readonly Button _export = DialogKit.Action(L.T("Export…"));
+    // The known servers each certificate names, worked out once per reading of the folder:
+    // matching may ask for this computer's names, which can take a moment.
+    private Dictionary<StoredCertificate, IReadOnlyList<string>> _serversOf = new();
 
     /// <summary>For tests: answers "remove this?"; null asks.</summary>
     internal Func<StoredCertificate, bool>? ConfirmRemove { get; set; }
@@ -34,7 +38,17 @@ public sealed class CertificatesWindow : Window
     /// <summary>What the window lists now.</summary>
     internal IReadOnlyList<StoredCertificate> Certificates { get; private set; } = [];
 
-    internal string MessageText => _message.Text;
+    // An error is shown as runs (glyph and red text), which Text does not give back.
+    internal string MessageText => string.Concat(_message.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
+
+    internal Button TrustButton => _trust;
+
+    internal StoredCertificate? SelectedCertificate => DialogKit.Selected<StoredCertificate>(_list);
+
+    /// <summary>What a screen reader says for the entry of a certificate.</summary>
+    internal string EntryName(StoredCertificate certificate) =>
+        _list.Items.OfType<ListBoxItem>().FirstOrDefault(i => i.Tag is StoredCertificate c && c.File == certificate.File) is { } item
+            ? AutomationProperties.GetName(item) : "";
 
     /// <param name="pkiRoot">The client's pki folder.</param>
     /// <param name="servers">The addresses of the servers known: recent, connected, the practice plant.</param>
@@ -50,7 +64,7 @@ public sealed class CertificatesWindow : Window
         _remove.Click += (_, __) => RemoveSelected();
         _export.Click += (_, __) => ExportSelected();
         _list.SelectionChanged += (_, __) => ShowSelected();
-        System.Windows.Automation.AutomationProperties.SetName(_list, L.T("Certificates"));
+        AutomationProperties.SetName(_list, L.T("Certificates"));
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
         foreach (var b in new[] { _trust, _remove, _export }) { b.Margin = new Thickness(0, 0, 6, 0); actions.Children.Add(b); }
@@ -70,45 +84,63 @@ public sealed class CertificatesWindow : Window
         body.Children.Add(details);
 
         DialogKit.Frame(this, "", DialogKit.Verify, L.T("Certificates"),
-            L.T("The server certificates this computer trusts, each trusted at a first connection, and those it refused; and its own certificate, which a server's administrator has to trust. Without trust a server is asked about again at its next connection."),
+            L.T("The server certificates this computer trusts, trusted when Connect asked or here, and those it refused; and its own certificate, which a server's administrator has to trust. Without trust a server is asked about again at its next connection."),
             body, _message, DialogKit.Action(L.T("Close"), primary: true, cancel: true));
         Reload();
     }
 
-    /// <summary>Reads the pki folder again; keeps the selection where it can.</summary>
-    internal void Reload(string? select = null)
+    private static string GroupName(CertificatePlace place) => place switch
     {
-        Certificates = ClientCertificates.List(_pkiRoot);
+        CertificatePlace.Trusted => L.T("Trusted servers"),
+        CertificatePlace.Rejected => L.T("Refused servers"),
+        _ => L.T("This computer"),
+    };
+
+    /// <summary>Reads the pki folder again; selects the file given, or the entry at the index given.</summary>
+    internal void Reload(string? select = null, int? index = null)
+    {
+        var unreadable = new List<string>();
+        Certificates = ClientCertificates.List(_pkiRoot, unreadable);
+        _serversOf = Certificates.ToDictionary(c => c, c => ClientCertificates.ServersOf(c, _servers));
         _list.Items.Clear();
         var now = DateTime.UtcNow;
-        foreach (var (place, heading) in new[]
-        {
-            (CertificatePlace.Trusted, L.T("Trusted servers")),
-            (CertificatePlace.Rejected, L.T("Refused servers")),
-            (CertificatePlace.Own, L.T("This computer")),
-        })
+        foreach (var place in new[] { CertificatePlace.Trusted, CertificatePlace.Rejected, CertificatePlace.Own })
         {
             var group = Certificates.Where(c => c.Place == place).ToList();
-            _list.Items.Add(new ListBoxItem
+            var heading = new ListBoxItem
             {
-                Content = new TextBlock { Text = heading, FontWeight = FontWeights.SemiBold },
+                Content = new TextBlock { Text = GroupName(place), FontWeight = FontWeights.SemiBold },
                 IsEnabled = false, Focusable = false, Margin = new Thickness(0, _list.Items.Count == 0 ? 0 : 6, 0, 0),
-            });
+            };
+            AutomationProperties.SetName(heading, GroupName(place));
+            _list.Items.Add(heading);
             if (group.Count == 0)
-                _list.Items.Add(new ListBoxItem { Content = new TextBlock { Text = place == CertificatePlace.Own ? L.T("none yet: it is made at the first connection") : L.T("none"), Opacity = 0.62 }, IsEnabled = false, Focusable = false });
+            {
+                var none = place == CertificatePlace.Own ? L.T("none yet: it is made at the first connection") : L.T("none");
+                var empty = new ListBoxItem { Content = new TextBlock { Text = none, Opacity = 0.62 }, IsEnabled = false, Focusable = false };
+                AutomationProperties.SetName(empty, $"{GroupName(place)}: {none}");
+                _list.Items.Add(empty);
+            }
             foreach (var c in group)
             {
-                var servers = ClientCertificates.ServersOf(c, _servers);
-                var detail = string.Join("  ·  ", new[] { StateText(c, now), servers.Count > 0 ? string.Join(", ", servers) : "" }.Where(s => s.Length > 0));
+                var servers = _serversOf[c];
+                var detail = string.Join("  ·  ", new[] { c.IsAuthority ? L.T("issuer (CA)") : "", StateText(c, now), servers.Count > 0 ? string.Join(", ", servers) : "" }.Where(s => s.Length > 0));
                 var (glyph, brush) = ClientCertificates.State(c, now) is CertificateState.Valid
                     ? (place == CertificatePlace.Rejected ? "" : "", place == CertificatePlace.Rejected ? DialogKit.Muted : DialogKit.Verify)
                     : ("", DialogKit.Danger);
                 var item = DialogKit.Entry(Name(c), detail, c, glyph, brush);
+                // The group heading is not read with the entry; its name says it.
+                AutomationProperties.SetName(item, $"{GroupName(place)}: {Name(c)}  {detail}");
                 _list.Items.Add(item);
-                if (select != null && string.Equals(c.File, select, StringComparison.OrdinalIgnoreCase)) _list.SelectedItem = item;
             }
         }
+        var entries = _list.Items.OfType<ListBoxItem>().Where(i => i.Tag is StoredCertificate).ToList();
+        _list.SelectedItem = select != null
+            ? entries.FirstOrDefault(i => string.Equals(((StoredCertificate)i.Tag).File, select, StringComparison.OrdinalIgnoreCase))
+            : index is { } at && entries.Count > 0 ? entries[Math.Clamp(at, 0, entries.Count - 1)] : null;
         ShowSelected();
+        if (unreadable.Count > 0)
+            DialogKit.ShowError(_message, L.T("{0} file(s) could not be read: {1}", unreadable.Count, string.Join(", ", unreadable.Select(Path.GetFileName))));
     }
 
     /// <summary>For tests: selects a certificate as a click does.</summary>
@@ -134,10 +166,15 @@ public sealed class CertificatesWindow : Window
 
     private static string Date(DateTime d) => d.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>A refused server certificate valid now; not an issuer, which would trust all it issued.</summary>
+    private static bool Trustable(StoredCertificate c) =>
+        c is { Place: CertificatePlace.Rejected, IsAuthority: false }
+        && ClientCertificates.State(c, DateTime.UtcNow) is CertificateState.Valid or CertificateState.ExpiresSoon;
+
     private void ShowSelected()
     {
         var c = Selected;
-        _trust.IsEnabled = c?.Place == CertificatePlace.Rejected;
+        _trust.IsEnabled = c != null && Trustable(c);
         _remove.IsEnabled = c is { Place: not CertificatePlace.Own };
         _export.IsEnabled = c != null;
         if (c == null)
@@ -146,33 +183,42 @@ public sealed class CertificatesWindow : Window
             return;
         }
         var i = c.Info;
-        var servers = ClientCertificates.ServersOf(c, _servers);
-        _details.Content = DialogKit.Facts(
+        var servers = _serversOf.TryGetValue(c, out var s) ? s : [];
+        var facts = new List<(string, string, bool)>
+        {
             (L.T("Subject"), i.Subject, false),
             (L.T("Issued by"), i.SelfSigned ? L.T("itself (self-signed)") : i.Issuer, false),
             (L.T("Valid"), $"{Date(i.NotBefore)} … {Date(i.NotAfter)}  ({StateText(c, DateTime.UtcNow)})", false),
             (L.T("Application"), i.Uris.Count > 0 ? string.Join(", ", i.Uris) : "–", false),
             (L.T("Hosts"), i.DnsNames.Concat(i.IpAddresses).Any() ? string.Join(", ", i.DnsNames.Concat(i.IpAddresses)) : "–", false),
-            (L.T("Known servers"), servers.Count > 0 ? string.Join(", ", servers) : L.T("none of the servers known names this host"), false),
+            (L.T("Known servers"), servers.Count > 0 ? string.Join(", ", servers) : L.T("none of the servers known runs on a host it names"), false),
             (L.T("Key"), $"{i.KeyType} {i.KeyBits} bit, {i.SignatureAlgorithm}", false),
             (L.T("SHA-256"), c.Sha256, true),
-            (L.T("File"), c.File, true));
+            (L.T("File"), string.Join(Environment.NewLine, c.Files), true),
+        };
+        if (c.IsAuthority)
+            facts.Insert(0, (L.T("Kind"), L.T("An issuer (CA) the server sent along with its certificate. It is not trusted here: that would trust every server it issued a certificate."), false));
+        _details.Content = DialogKit.Facts(facts.ToArray());
     }
 
     /// <summary>Trusts the refused certificate selected.</summary>
     internal void TrustSelected()
     {
-        if (Selected is not { Place: CertificatePlace.Rejected } c) return;
+        if (Selected is not { } c || !Trustable(c)) return;
         try
         {
             var trusted = ClientCertificates.Trust(c, _pkiRoot);
             Diagnostics.PluginLog.Info($"Trusted the server certificate {c.Info.Subject}, SHA-256 {c.Sha256}.");
             Reload(trusted.File);
-            DialogKit.ShowInfo(_message, L.T("Trusted {0}; the next connection to it passes.", Name(c)));
+            var text = L.T("The certificate of {0} is trusted now.", Name(c));
+            // Issued by a CA: the chain has to be complete too, or the stack still refuses it.
+            if (!c.Info.SelfSigned) text += " " + L.T("If its issuer {0} is not trusted as well, connecting still fails; its administrator has the issuer's certificate.", c.Info.Issuer);
+            DialogKit.ShowInfo(_message, text);
+            _list.Focus();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            DialogKit.ShowError(_message, L.T("Trusting failed: {0}", ex.Message));
+            DialogKit.ShowError(_message, L.T("Could not be trusted: {0}", ex.Message));
         }
     }
 
@@ -186,12 +232,15 @@ public sealed class CertificatesWindow : Window
                 : L.T("The refused certificate of {0} is removed; if the server shows it again, it is refused again.", Name(x)),
             L.T("Remove"), risky: true));
         if (!ask(c)) return;
+        var at = _list.Items.OfType<ListBoxItem>().Where(i => i.Tag is StoredCertificate).ToList().FindIndex(i => i.Tag == (object)c);
         try
         {
             ClientCertificates.Remove(c);
             Diagnostics.PluginLog.Info($"Removed the {c.Place.ToString().ToLowerInvariant()} server certificate {c.Info.Subject}, SHA-256 {c.Sha256}.");
-            Reload();
+            // The neighbour takes the selection: the Remove button the keyboard was on may go grey.
+            Reload(index: at);
             DialogKit.ShowInfo(_message, L.T("Removed {0}.", Name(c)));
+            _list.Focus();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

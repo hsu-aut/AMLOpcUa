@@ -11,7 +11,7 @@ namespace PluginTests;
 /// <summary>Idea 23 (2026-11-28): Settings ▾ › Certificates…: trusted and refused servers, this computer's certificate.</summary>
 public class CertificatesWindowTests
 {
-    private static byte[] Certificate(string cn, string host, int validDays = 365)
+    private static byte[] Certificate(string cn, string host, int validDays = 365, bool authority = false)
     {
         using var rsa = RSA.Create(2048);
         var req = new CertificateRequest($"CN={cn}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -19,7 +19,21 @@ public class CertificatesWindowTests
         san.AddUri(new Uri($"urn:{host}:{cn.Replace(' ', '-')}"));
         san.AddDnsName(host);
         req.CertificateExtensions.Add(san.Build());
-        return req.CreateSelfSigned(DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(validDays)).RawData;
+        if (!authority) return req.CreateSelfSigned(DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(validDays)).RawData;
+        // An issuer as the stack keeps it with a refused chain: a CA, issued by a root.
+        req.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var rootKey = RSA.Create(2048);
+        var rootReq = new CertificateRequest("CN=Plant Root", rootKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        rootReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var root = rootReq.CreateSelfSigned(DateTime.UtcNow.AddDays(-90), DateTime.UtcNow.AddDays(4000));
+        using var ca = req.Create(root, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(validDays), [4, 5, 6]);
+        return ca.RawData;
+    }
+
+    private static void Add(string pki, string folder, string name, byte[] raw)
+    {
+        Directory.CreateDirectory(Path.Combine(pki, folder, "certs"));
+        File.WriteAllBytes(Path.Combine(pki, folder, "certs", name), raw);
     }
 
     private static string Pki()
@@ -169,6 +183,89 @@ public class CertificatesWindowTests
             });
 
             Assert.Equal(1, seen.Own);
+        }
+        finally { Delete(pki); }
+    }
+
+    // Review 2026-11-28 (I1, I3): no Trust for an issuer, nor for a certificate that is not valid now.
+    [Fact]
+    public void Trust_is_offered_only_for_a_refused_server_certificate_valid_now()
+    {
+        var pki = Pki();
+        try
+        {
+            Add(pki, "rejected", "ca.der", Certificate("Plant CA", "ca", authority: true));
+            Add(pki, "rejected", "old.der", Certificate("Old PLC", "plc9", validDays: -2));
+            var offered = new Dictionary<string, bool>();
+            string caName = "";
+            OnUiThread(() =>
+            {
+                var window = new CertificatesWindow(pki, []);
+                foreach (var c in window.Certificates.Where(c => c.Place == CertificatePlace.Rejected))
+                {
+                    window.Select(c);
+                    offered[c.Info.Subject] = window.TrustButton.IsEnabled;
+                }
+                caName = window.EntryName(window.Certificates.Single(c => c.IsAuthority));
+                window.Close();
+                return Task.CompletedTask;
+            });
+
+            Assert.Equal(new Dictionary<string, bool> { ["CN=Other PLC"] = true, ["CN=Plant CA"] = false, ["CN=Old PLC"] = false }, offered);
+            Assert.Contains("CA", caName);
+        }
+        finally { Delete(pki); }
+    }
+
+    // Review 2026-11-28 (I2): a file that cannot be read is said, and the rest is listed.
+    [Fact]
+    public void A_file_that_cannot_be_read_is_said_in_the_window()
+    {
+        var pki = Pki();
+        try
+        {
+            string message = "";
+            int listed = 0;
+            using (new FileStream(Path.Combine(pki, "trusted", "certs", "plc1.der"), FileMode.Open, FileAccess.Read, FileShare.None))
+                OnUiThread(() =>
+                {
+                    var window = new CertificatesWindow(pki, []);
+                    (message, listed) = (window.MessageText, window.Certificates.Count);
+                    window.Close();
+                    return Task.CompletedTask;
+                });
+
+            Assert.Equal(2, listed);
+            Assert.Contains("plc1.der", message);
+        }
+        finally { Delete(pki); }
+    }
+
+    // Review 2026-11-28 (M9): a screen reader hears the group of each entry; after Remove the
+    // selection stays in the list instead of on a button that just went grey.
+    [Fact]
+    public void Entries_name_their_group_and_Remove_leaves_a_neighbour_selected()
+    {
+        var pki = Pki();
+        try
+        {
+            Add(pki, "trusted", "plc3.der", Certificate("Third PLC", "plc3"));
+            string refusedName = "";
+            StoredCertificate? after = null;
+            OnUiThread(() =>
+            {
+                var window = new CertificatesWindow(pki, []);
+                refusedName = window.EntryName(window.Certificates.Single(c => c.Place == CertificatePlace.Rejected));
+                window.Select(window.Certificates.First(c => c.Place == CertificatePlace.Trusted));
+                window.ConfirmRemove = _ => true;
+                window.RemoveSelected();
+                after = window.SelectedCertificate;
+                window.Close();
+                return Task.CompletedTask;
+            });
+
+            Assert.StartsWith("Refused servers: Other PLC", refusedName);
+            Assert.NotNull(after);
         }
         finally { Delete(pki); }
     }

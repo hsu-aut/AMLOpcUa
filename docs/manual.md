@@ -1465,14 +1465,19 @@ Resilience Act and NIS2 ask for one; the report is not a conformity assessment.
   addresses, the servers connected, the practice plant. **Remove…** takes the trust back; at
   its next connection the server is asked about again, with its fingerprint.
 - **Refused servers**: certificates the client turned down. **Trust** moves one to the trusted
-  ones, so the next connection passes; compare its SHA-256 fingerprint first.
+  ones; compare its SHA-256 fingerprint first. Trust is offered only for a certificate valid
+  now. A certificate issued by a CA also needs its issuer trusted, or connecting still fails.
+  The issuers a server sends along are listed as *issuer (CA)* and never trusted here: that
+  would trust every server they issued a certificate. The client keeps a copy of every server
+  it refused, also of one you then trusted; such a copy is not listed again.
 - **This computer**: the client's own certificate, made at the first connection. A server that
   admits only known clients refuses this computer until its administrator trusts it:
   **Export…** saves it as a `.der` file to hand over (the public part only, never the key).
 
 Choosing a certificate shows what it says: subject, issuer, validity, application URI, the host
 names and addresses it names, the key, the SHA-256 fingerprint and the file. **Open folder**
-opens its folder in Explorer.
+opens its folder in Explorer. The client reads `.der` and `.pem` files only; a file it cannot
+read (locked, or no access) is named in the line at the bottom.
 
 ### Events and alarms
 

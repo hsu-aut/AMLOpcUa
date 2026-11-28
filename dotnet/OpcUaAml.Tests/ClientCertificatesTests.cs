@@ -15,7 +15,7 @@ public sealed class ClientCertificatesTests : IDisposable
         try { Directory.Delete(_pki, recursive: true); } catch (IOException) { }
     }
 
-    private static byte[] Certificate(string cn, string host, int validDays = 365)
+    private static byte[] Certificate(string cn, string host, int validDays = 365, int startsInDays = -30)
     {
         using var rsa = RSA.Create(2048);
         var req = new CertificateRequest($"CN={cn}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -23,7 +23,30 @@ public sealed class ClientCertificatesTests : IDisposable
         san.AddUri(new Uri($"urn:{host}:{cn.Replace(' ', '-')}"));
         san.AddDnsName(host);
         req.CertificateExtensions.Add(san.Build());
-        return req.CreateSelfSigned(Now.AddDays(-30), Now.AddDays(validDays)).RawData;
+        return req.CreateSelfSigned(Now.AddDays(startsInDays), Now.AddDays(validDays)).RawData;
+    }
+
+    /// <summary>A CA and a server certificate it issued.</summary>
+    private static (byte[] Ca, byte[] Leaf) Issued(string host)
+    {
+        using var caKey = RSA.Create(2048);
+        var caReq = new CertificateRequest("CN=Plant CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        caReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        caReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        using var ca = caReq.CreateSelfSigned(Now.AddDays(-60), Now.AddDays(3650));
+        // The CA as a server presents it: issued by a root, so not self-signed.
+        using var rootKey = RSA.Create(2048);
+        var rootReq = new CertificateRequest("CN=Plant Root", rootKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        rootReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var root = rootReq.CreateSelfSigned(Now.AddDays(-90), Now.AddDays(4000));
+        using var intermediate = caReq.Create(root, Now.AddDays(-60), Now.AddDays(3650), [9, 8, 7]);
+        using var leafKey = RSA.Create(2048);
+        var leafReq = new CertificateRequest("CN=Plant PLC", leafKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddDnsName(host);
+        leafReq.CertificateExtensions.Add(san.Build());
+        using var leaf = leafReq.Create(ca, Now.AddDays(-30), Now.AddDays(365), [1, 2, 3]);
+        return (intermediate.RawData, leaf.RawData);
     }
 
     private string Put(string folder, string name, byte[] raw)
@@ -89,20 +112,20 @@ public sealed class ClientCertificatesTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => ClientCertificates.Remove(all.Single(c => c.Place == CertificatePlace.Own)));
     }
 
+    // Review 2026-11-28 (M11): the real own certificate, whose key lies in own/private.
     [Fact]
-    public void The_own_certificate_is_exported_without_its_private_key()
+    public async Task The_own_certificate_is_exported_without_its_private_key()
     {
-        var raw = Certificate("AMLOpcUa", "workstation");
-        Put("own", "AMLOpcUa.der", raw);
+        await UaClient.CreateConfigurationAsync(new UaConnectOptions { EndpointUrl = "opc.tcp://localhost:4840", PkiRoot = _pki }, CancellationToken.None);
+        Assert.NotEmpty(Directory.GetFiles(Path.Combine(_pki, "own", "private")));
         var own = ClientCertificates.List(_pki).Single();
         var path = Path.Combine(_pki, "export.der");
 
         ClientCertificates.Export(own, path);
 
         using var exported = new X509Certificate2(File.ReadAllBytes(path));
-        Assert.Equal("CN=AMLOpcUa", exported.Subject);
         Assert.False(exported.HasPrivateKey);
-        Assert.Equal(raw, File.ReadAllBytes(path));
+        Assert.Equal(File.ReadAllBytes(own.File), File.ReadAllBytes(path));
     }
 
     [Fact]
@@ -127,5 +150,122 @@ public sealed class ClientCertificatesTests : IDisposable
         var own = Assert.Single(ClientCertificates.List(_pki));
         Assert.Equal(CertificatePlace.Own, own.Place);
         Assert.Contains("AMLOpcUa", own.Info.Subject);
+    }
+
+    // Review 2026-11-28 (C1): the stack keeps a copy in rejected/certs of every server it first
+    // refused, the trust prompt a second one in trusted/certs; it is one certificate, trusted.
+    [Fact]
+    public void A_certificate_trusted_and_also_kept_as_refused_is_listed_once_as_trusted()
+    {
+        var raw = Certificate("Plant PLC", "plc1");
+        Put("rejected", "Plant PLC [AB12].der", raw);
+        Put("trusted", "CN_Plant PLC [CD34].der", raw);
+        Put("trusted", "copy.der", raw);
+
+        var listed = Assert.Single(ClientCertificates.List(_pki));
+
+        Assert.Equal(CertificatePlace.Trusted, listed.Place);
+        Assert.Equal(2, listed.Files.Count);
+    }
+
+    // Review 2026-11-28 (C1): Remove takes the trust back for good, every trusted copy at once.
+    [Fact]
+    public void Removing_trust_removes_every_trusted_copy()
+    {
+        var raw = Certificate("Plant PLC", "plc1");
+        Put("trusted", "a.der", raw);
+        Put("trusted", "b.der", raw);
+        Put("rejected", "c.der", raw);
+
+        ClientCertificates.Remove(ClientCertificates.List(_pki).Single());
+
+        Assert.Empty(Directory.GetFiles(Path.Combine(_pki, "trusted", "certs")));
+        Assert.Equal(new[] { CertificatePlace.Rejected }, ClientCertificates.List(_pki).Select(c => c.Place));
+    }
+
+    // Review 2026-11-28 (C1, M2): trusting moves nothing over another certificate of the same name.
+    [Fact]
+    public void Trusting_keeps_a_different_certificate_of_the_same_file_name()
+    {
+        Put("trusted", "server.der", Certificate("Plant PLC", "plc1"));
+        Put("rejected", "server.der", Certificate("Other PLC", "plc2"));
+
+        ClientCertificates.Trust(ClientCertificates.List(_pki).Single(c => c.Place == CertificatePlace.Rejected), _pki);
+
+        Assert.Equal(new[] { "CN=Other PLC", "CN=Plant PLC" },
+            ClientCertificates.List(_pki).Where(c => c.Place == CertificatePlace.Trusted).Select(c => c.Info.Subject).OrderBy(x => x));
+        Assert.Empty(Directory.GetFiles(Path.Combine(_pki, "rejected", "certs")));
+    }
+
+    // Review 2026-11-28 (C1): the copy the stack left in rejected/certs goes when the prompt trusts the server.
+    [Fact]
+    public void Trusting_at_the_prompt_takes_the_refused_copy_away()
+    {
+        var raw = Certificate("Plant PLC", "plc1");
+        Put("rejected", "Plant PLC [AB12].der", raw);
+
+        UaClient.TrustServer(ServerCertificate.From(raw), _pki);
+
+        Assert.Empty(Directory.GetFiles(Path.Combine(_pki, "rejected", "certs")));
+        Assert.Equal(CertificatePlace.Trusted, Assert.Single(ClientCertificates.List(_pki)).Place);
+    }
+
+    // Review 2026-11-28 (I1): the stack keeps the whole chain; an issuer is no server to trust.
+    [Fact]
+    public void An_issuer_kept_with_a_refused_server_is_marked_and_not_trusted()
+    {
+        var (ca, leaf) = Issued("plc1");
+        Put("rejected", "ca.der", ca);
+        Put("rejected", "leaf.der", leaf);
+        var all = ClientCertificates.List(_pki);
+        var issuer = all.Single(c => c.Info.Subject == "CN=Plant CA");
+
+        Assert.True(issuer.IsAuthority);
+        Assert.False(all.Single(c => c.Info.Subject == "CN=Plant PLC").IsAuthority);
+        Assert.Throws<InvalidOperationException>(() => ClientCertificates.Trust(issuer, _pki));
+    }
+
+    // Review 2026-11-28 (M1): the stack reads .der and .pem only; a .cer there is not used.
+    [Fact]
+    public void Only_the_files_the_stack_reads_are_listed()
+    {
+        var raw = Certificate("Plant PLC", "plc1");
+        Put("trusted", "server.cer", raw);
+        Put("trusted", "pem.pem", System.Text.Encoding.ASCII.GetBytes(new string(PemEncoding.Write("CERTIFICATE", Certificate("Pem PLC", "plc3")))));
+
+        Assert.Equal(new[] { "CN=Pem PLC" }, ClientCertificates.List(_pki).Select(c => c.Info.Subject));
+    }
+
+    // Review 2026-11-28 (I2): what cannot be read is said, not thrown.
+    [Fact]
+    public void A_file_that_cannot_be_read_is_reported()
+    {
+        var file = Put("trusted", "locked.der", Certificate("Plant PLC", "plc1"));
+        var unreadable = new List<string>();
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Empty(ClientCertificates.List(_pki, unreadable));
+
+        Assert.Equal(new[] { file }, unreadable);
+    }
+
+    // Review 2026-11-28 (M3): the fingerprint is the certificate's, also when the file holds a chain.
+    [Fact]
+    public void The_fingerprint_is_that_of_the_certificate_not_of_the_file()
+    {
+        var raw = Certificate("Plant PLC", "plc1");
+        Put("trusted", "chain.der", raw.Concat(Certificate("Plant CA", "ca")).ToArray());
+
+        var expected = string.Join(":", Convert.ToHexString(SHA256.HashData(raw)).Chunk(2).Select(c => new string(c)));
+        Assert.Equal(expected, ClientCertificates.List(_pki).Single().Sha256);
+    }
+
+    [Fact]
+    public void A_certificate_not_valid_yet_and_any_clock()
+    {
+        Put("trusted", "d.der", Certificate("D", "d", startsInDays: 3));
+        var d = ClientCertificates.List(_pki).Single();
+
+        Assert.Equal(CertificateState.NotYetValid, ClientCertificates.State(d, Now));
+        Assert.Equal(CertificateState.NotYetValid, ClientCertificates.State(d, Now.ToLocalTime()));
     }
 }

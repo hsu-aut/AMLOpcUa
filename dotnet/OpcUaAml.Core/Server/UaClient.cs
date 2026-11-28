@@ -211,6 +211,10 @@ public sealed partial class UaClient : IAsyncDisposable
         Directory.CreateDirectory(folder);
         var name = new string(certificate.Subject.Select(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '.' ? c : '_').ToArray()).Trim();
         File.WriteAllBytes(Path.Combine(folder, $"{name} [{certificate.Sha256.Replace(":", "")[..16]}].der"), certificate.Raw);
+        // The stack kept a copy when it refused it; trusted now, it is no refused server any more.
+        // (The stack writes that copy in the background, so one may still come later; the list
+        // of certificates leaves out a refused copy of a trusted certificate.)
+        ClientCertificates.ForgetRefused(certificate.Raw, pkiRoot);
     }
 
     internal static async Task<ApplicationConfiguration> CreateConfigurationAsync(UaConnectOptions options, CancellationToken ct)
