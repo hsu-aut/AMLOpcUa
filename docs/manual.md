@@ -1424,29 +1424,36 @@ How is the server secured? **Server › More ▾ › Check security** asks the s
 endpoints it offers (GetEndpoints) and reads from them how it is secured: the security mode and
 policy of each endpoint, the users it admits, and its certificate. Nothing is logged in, so a
 server can be checked before you connect to it and trust it: without a connection the address
-typed is checked, with one the server connected (with several, the one of the node selected, or
-the one you choose). The findings go to the **Check** tab:
+typed is checked (`plc1` or `plc1:4840` is enough, as for **Find servers**), with one the server
+connected (with several, the one of the node selected, or the one you choose). The findings go to
+the **Check** tab:
 
 | Rule | Severity | Finding |
 |---|---|---|
 | SEC001 | Error | An endpoint offers no security (mode or policy None). |
 | SEC002 | Warning | An endpoint signs but does not encrypt. |
-| SEC003 | Error / Warning | An endpoint uses Basic128Rsa15 (broken, error) or Basic256 (deprecated, warning), as OPC 10000-7 marks them. |
+| SEC003 | Error / Warning | An endpoint or a user token uses Basic128Rsa15 (deprecated and insecure, error) or Basic256 (deprecated, warning), as OPC 10000-7 marks them. |
 | SEC004 | Warning | The server admits anonymous users. |
-| SEC005 | Error | A user name and password would travel over an endpoint without security, and the token names no policy of its own. |
+| SEC005 | Error | A password or issued token would travel where neither the channel encrypts (mode not SignAndEncrypt) nor the token's own policy does. A token without a policy of its own uses the endpoint's (OPC 10000-4, 7.42). |
 | SEC006 | Error | The server's certificate has expired or is not valid yet. |
 | SEC007 | Warning | The server's certificate expires within 30 days. |
-| SEC008 | Warning | The certificate is signed with SHA-1 or MD5, or its key has fewer than 2048 bits. |
+| SEC008 | Warning | The certificate is signed with SHA-1 or MD5, or its key is short: fewer than 2048 bits for RSA, fewer than 256 for an elliptic curve. |
 | SEC009 | Warning | The certificate does not name the server's ApplicationUri. |
-| SEC010 | Warning | The certificate does not name the host the server was reached at. |
-| SEC011 | Error | No endpoint encrypts with a current policy. |
+| SEC010 | Warning | The certificate does not name the host the server was reached at. Hosts are compared as the OPC UA stack compares them: case does not matter, `plc1` matches `plc1.plant.local`, `localhost` matches 127.0.0.1. |
+| SEC011 | Error | No endpoint encrypts with a current policy (Basic256Sha256, the Aes policies, the ECC policies). A policy the check does not know counts as no current one. |
+| SEC012 | Warning | A certificate of the server could not be read. |
+| SEC013 | Error | The server listed no endpoints. |
+
+Every certificate the endpoints show is checked, so a server with an RSA and an ECC certificate
+gets both looked at. A discovery server answers with its own endpoints; the line above the list
+says so, and to check a server it knows, type that server's address.
 
 The line above the list names the endpoints and says how long the certificate is valid and
 whether it is self-signed (allowed, but every client has to trust it on its own). **Save
 security report…** writes it all as a Markdown file, to keep with the documentation of a plant.
 The check reads what the server says about itself; it does not test its trust lists, its users,
-the network or the software it runs. Its findings help a risk assessment as the Cyber Resilience
-Act and NIS2 ask for one; the report is not a conformity assessment.
+the network or the software it runs. Its findings can feed into a risk assessment as the Cyber
+Resilience Act and NIS2 ask for one; the report is not a conformity assessment.
 
 ### Events and alarms
 

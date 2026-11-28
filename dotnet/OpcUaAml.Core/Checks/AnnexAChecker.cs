@@ -54,19 +54,21 @@ public static class FindingTexts
     public const string AlarmValueNotNumber = "watches '{0}', whose value '{1}' is no number; the alarm does not come.";
     public const string AlarmSeverity = "has the severity '{0}'; a severity is 1 to 1000.";
     public const string AlarmBothLimits = "has HighLimit and LowLimit; the servers watch HighLimit only.";
-    public const string SecurityNone = "offers no security: anyone on the network can read and change what it serves, unseen.";
-    public const string SecuritySignOnly = "signs but does not encrypt: what it serves can be read on the network.";
-    public const string SecurityBrokenPolicy = "uses {0}, which is broken and no longer allowed.";
+    public const string SecurityNone = "offers no security: what travels over it can be read and altered on the network unnoticed, and a client may be steered to it.";
+    public const string SecuritySignOnly = "signs but does not encrypt: what travels over it can be read on the network.";
+    public const string SecurityBrokenPolicy = "uses {0}, which is deprecated and insecure (SHA-1, RSA PKCS#1 v1.5); current stacks refuse it by default.";
     public const string SecurityDeprecatedPolicy = "uses {0}, which is deprecated (SHA-1); prefer Basic256Sha256 or an Aes policy.";
-    public const string SecurityPlainPassword = "takes a user name and password over a connection without security: the password can be read on the network.";
+    public const string SecurityPlainPassword = "takes a password or token where neither the channel nor the token encrypts it: it can be read on the network.";
     public const string SecurityAnonymous = "admits anonymous users (on {0} endpoint(s)): anyone who reaches it may use it as far as anonymous users are allowed.";
     public const string SecurityNoEncryption = "offers no endpoint that encrypts with a current security policy.";
     public const string SecurityCertificateExpired = "its certificate expired on {0}.";
     public const string SecurityCertificateNotYetValid = "its certificate is valid only from {0}.";
     public const string SecurityCertificateExpiring = "its certificate expires on {0}, in {1} day(s).";
     public const string SecurityWeakCertificate = "its certificate is weak: {0}.";
-    public const string SecurityUriMismatch = "its certificate does not name the application '{0}' (it names {1}); clients that check refuse it.";
-    public const string SecurityHostMismatch = "its certificate does not name the host '{0}' it was reached at (it names {1}); clients that check refuse it.";
+    public const string SecurityUriMismatch = "its certificate does not name the application '{0}' (it names {1}); clients that check it may refuse it or ask.";
+    public const string SecurityHostMismatch = "its certificate does not name the host '{0}' it was reached at (it names {1}); clients that check the host may refuse it or ask.";
+    public const string SecurityCertificateUnreadable = "its certificate could not be read: {0}.";
+    public const string SecurityNoEndpoints = "listed no endpoints.";
 
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -76,7 +78,7 @@ public static class FindingTexts
         AlarmWithoutInput, AlarmLimitNotNumber, StateAlarmNotBoolean, AlarmValueNotNumber, AlarmSeverity, AlarmBothLimits,
         SecurityNone, SecuritySignOnly, SecurityBrokenPolicy, SecurityDeprecatedPolicy, SecurityPlainPassword, SecurityAnonymous,
         SecurityNoEncryption, SecurityCertificateExpired, SecurityCertificateNotYetValid, SecurityCertificateExpiring,
-        SecurityWeakCertificate, SecurityUriMismatch, SecurityHostMismatch,
+        SecurityWeakCertificate, SecurityUriMismatch, SecurityHostMismatch, SecurityCertificateUnreadable, SecurityNoEndpoints,
     };
 }
 
@@ -118,6 +120,8 @@ public static class Rules
     public const string SecurityUriMismatch = "SEC009";
     public const string SecurityHostMismatch = "SEC010";
     public const string SecurityNoEncryption = "SEC011";
+    public const string SecurityCertificateUnreadable = "SEC012";
+    public const string SecurityNoEndpoints = "SEC013";
 
     public static readonly IReadOnlyDictionary<string, string> Descriptions = new Dictionary<string, string>
     {
@@ -146,13 +150,15 @@ public static class Rules
         [SecuritySignOnly] = "An endpoint signs but does not encrypt.",
         [SecurityDeprecatedPolicy] = "An endpoint uses a deprecated or broken security policy.",
         [SecurityAnonymous] = "The server admits anonymous users.",
-        [SecurityPlainPassword] = "A password would travel unsecured.",
+        [SecurityPlainPassword] = "A password or token would travel unsecured.",
         [SecurityCertificateInvalid] = "The server's certificate is not valid now.",
         [SecurityCertificateExpiring] = "The server's certificate expires soon.",
         [SecurityWeakCertificate] = "The server's certificate uses a weak signature or key.",
         [SecurityUriMismatch] = "The server's certificate does not name its application.",
         [SecurityHostMismatch] = "The server's certificate does not name the host it was reached at.",
         [SecurityNoEncryption] = "No endpoint encrypts with a current policy.",
+        [SecurityCertificateUnreadable] = "A certificate of the server could not be read.",
+        [SecurityNoEndpoints] = "The server listed no endpoints.",
     };
 }
 

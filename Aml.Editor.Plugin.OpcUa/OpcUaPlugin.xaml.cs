@@ -907,7 +907,14 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
     /// <summary>Selects the element of a finding in the editor.</summary>
     internal void SelectFinding()
     {
-        if (FindingList.SelectedItem is not FindingRow { Finding.ElementId: { } id } || _document == null) return;
+        if (FindingList.SelectedItem is not FindingRow row) return;
+        // A finding of Check security is about the server as a whole.
+        if (row.Finding.ElementId is not { } id)
+        {
+            SetStatus(L.T("This finding is about the server, not about an element of this document."));
+            return;
+        }
+        if (_document == null) return;
         if (_document.FindByID(id, true, null) is CAEXObject element) Selected?.Invoke(this, new SelectionEventArgs(element));
         // A finding of Check server names a node of the server, not an element.
         else SetStatus(L.T("No element of this document has the ID {0}: the finding is about a node of the server, or the element is gone.", id));

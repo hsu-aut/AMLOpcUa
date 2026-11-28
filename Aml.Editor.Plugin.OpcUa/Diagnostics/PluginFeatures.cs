@@ -47,7 +47,7 @@ public static class PluginFeatures
         [PluginFeature.TakeNodes] = ["ServerTypesButton", "MirrorButton", "PreviewButton", "TakeBand", "SelectionPane", "SelectionSplitter"],
         [PluginFeature.Alarms] = ["AlarmButton"],
         [PluginFeature.Vdi3682] = ["LinkButton"],
-        [PluginFeature.Check] = ["CheckButton", "CheckServerButton", "CheckTab"],
+        [PluginFeature.Check] = ["CheckButton", "CheckServerButton", "CheckSecurityButton", "CheckTab"],
         [PluginFeature.Descriptor] = ["SaveDescriptorItem", "CheckDescriptorItem"],
         [PluginFeature.Diagram] = ["DiagramTab"],
         [PluginFeature.Modeler] = ["ModelerTab"],

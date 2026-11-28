@@ -97,4 +97,36 @@ public class SecurityCheckTests
         Assert.StartsWith("# Security check of opc.tcp://", report);
         Assert.Contains("not a conformity assessment", report);
     }
+
+    // Review 2026-11-28: "localhost:4840" is taken as Find servers takes it, without opc.tcp:// typed.
+    [Fact]
+    public void An_address_typed_without_its_scheme_is_checked()
+    {
+        string summary = "";
+        Run(async (plugin, url, _) =>
+        {
+            plugin.EndpointBox.Text = url["opc.tcp://".Length..];
+            await plugin.CheckSecurityAsync();
+            summary = plugin.CheckSummary.Text;
+        }, connect: false);
+
+        Assert.Contains("Security of opc.tcp://", summary);
+        Assert.Contains("endpoint", summary);
+    }
+
+    // Review 2026-11-28: a finding about the server has no element; a double click says so instead of nothing.
+    [Fact]
+    public void A_double_click_on_a_finding_about_the_server_says_it_has_no_element()
+    {
+        string status = "";
+        Run(async (plugin, url, _) =>
+        {
+            await plugin.CheckSecurityAsync();
+            plugin.FindingList.SelectedIndex = 0;
+            plugin.SelectFinding();
+            status = plugin.StatusText.Text;
+        }, connect: true);
+
+        Assert.Contains("about the server", status);
+    }
 }

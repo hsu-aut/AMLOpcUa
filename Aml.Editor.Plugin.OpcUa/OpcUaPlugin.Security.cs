@@ -26,7 +26,12 @@ public partial class OpcUaPlugin
     {
         if (_busy) return;
         string? url;
-        if (_connections.Count == 0) url = EndpointBox.Text?.Trim();
+        if (_connections.Count == 0)
+        {
+            var typed = EndpointBox.Text?.Trim();
+            // "plc1" or "plc1:4840" as Find servers takes it: opc.tcp://, the discovery port when none is given.
+            url = string.IsNullOrWhiteSpace(typed) ? null : OpcUaAml.Server.UaDiscovery.DiscoveryUrl(typed);
+        }
         else if (ClientFor(L.T("Check security")) is { } client) url = client.EndpointUrl;
         else return;
         if (string.IsNullOrWhiteSpace(url))
@@ -38,7 +43,8 @@ public partial class OpcUaPlugin
         var token = BeginCancellable();
         try
         {
-            var result = await SecurityChecker.CheckAsync(url, ClientPkiRoot, token);
+            // A host that does not answer keeps the stack waiting for its own timeout; Cancel ends the wait at once.
+            var result = await UntilCancelled(SecurityChecker.CheckAsync(url, ClientPkiRoot, token), token, _ => Task.CompletedTask);
             _securityResult = result;
             var findings = result.Findings;
             var errors = findings.Count(f => f.Severity == Severity.Error);
@@ -48,6 +54,7 @@ public partial class OpcUaPlugin
             CheckTab.Header = findings.Count == 0 ? L.T("Check") : L.T("Check ({0})", findings.Count);
             var summary = L.T("Security of {0}: {1} error(s), {2} warning(s).", url, errors, findings.Count - errors) + " "
                 + L.T("{0} endpoint(s): {1}.", result.Endpoints.Count, string.Join(", ", result.Endpoints.Select(p => $"{p.SecurityMode} {p.SecurityPolicy}").Distinct()));
+            if (result.IsDiscoveryServer) summary += " " + L.T("This is a discovery server: these are its own endpoints, not those of the servers it knows.");
             if (result.Certificate is { } c)
                 summary += " " + (c.SelfSigned
                     ? L.T("Certificate valid until {0}, self-signed: every client has to trust it on its own.", c.NotAfter.ToString("yyyy-MM-dd"))
@@ -87,6 +94,8 @@ public partial class OpcUaPlugin
         else
         {
             var host = Uri.TryCreate(result.Url, UriKind.Absolute, out var u) ? u.Host : "server";
+            // [fe80::1] is no file name.
+            host = string.Concat(host.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) || ch is '[' or ']' or ':' ? '_' : ch));
             var dialog = new SaveFileDialog
             {
                 Title = L.T("Save the security report"),
@@ -98,7 +107,7 @@ public partial class OpcUaPlugin
         if (path == null) return;
         try
         {
-            File.WriteAllText(path, SecurityChecker.Report(result, DateTime.UtcNow), new System.Text.UTF8Encoding(false));
+            File.WriteAllText(path, SecurityChecker.Report(result), new System.Text.UTF8Encoding(false));
             var text = L.T("Saved the security report to {0}.", path);
             PluginLog.Info(text);
             SetStatus(text);

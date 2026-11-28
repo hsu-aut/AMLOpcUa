@@ -9,7 +9,7 @@ minor versions.
 
 ### Added
 
-- **Check security** (Server › More ▾): how a server is secured, from the endpoints it lists, also without connecting: endpoints without security or with deprecated policies, anonymous access, passwords sent unsecured, an expired, weak or misnamed certificate (rules SEC001 to SEC011, in the Check tab). **Save security report…** writes a Markdown report.
+- **Check security** (Server › More ▾): how a server is secured, from the endpoints it lists, also without connecting: endpoints without security or with deprecated policies, anonymous access, passwords sent unsecured, an expired, weak or misnamed certificate (rules SEC001 to SEC013, in the Check tab). **Save security report…** writes a Markdown report.
 - An assistant working with the AML MCP server can ask for the bound values of the open document: `get_bound_values` asks the plugin, which reads them fresh from the servers connected and leaves the document as it is. **Settings ▾** › **Let assistants read bound values (AML MCP server)** switches it off.
 - With several servers, the commands that act on one whole server (Bind model, Bind from signal list, Write model values, Save bindings as table, Check server, Types of the server) take the server of the node selected, or ask which server when none is.
 - Connect the servers a document names: the plugin remembers each server's address, security and user (never the password); the status bar offers **Connect all** and asks once for what it does not know. **Assign bindings…** gives the bindings that name no server one of the servers connected, chosen beforehand where only one server has the variable.

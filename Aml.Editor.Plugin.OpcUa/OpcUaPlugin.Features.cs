@@ -25,7 +25,7 @@ public static class FeatureTexts
         PluginFeature.TakeNodes => L.T("Take nodes into the document, types of the server"),
         PluginFeature.Alarms => L.T("Create alarms"),
         PluginFeature.Vdi3682 => L.T("Link VDI 3682"),
-        PluginFeature.Check => L.T("Check (tab Check), check server"),
+        PluginFeature.Check => L.T("Check (tab Check), check server and its security"),
         PluginFeature.Descriptor => L.T("UAFX Descriptor"),
         PluginFeature.Diagram => L.T("Diagram"),
         PluginFeature.Modeler => L.T("Modeler"),
