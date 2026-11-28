@@ -362,7 +362,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (_busy) return;
         var client = ClientFor(L.T("Check server"));
         if (client == null) return;
-        var start = SelectedNode is { NodeClass: "Object" or "Variable" } node ? node : null;
+        var start = SelectedNodeOf(client) is { NodeClass: "Object" or "Variable" } node ? node : null;
         SetBusy(true, start == null ? L.T("Checking the server against its types …") : L.T("Checking {0} against its types …", start.DisplayName));
         var token = BeginCancellable();
         try
@@ -1173,7 +1173,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             SetStatus(L.T("The document has no model of your own to bind: an InstanceHierarchy with an element for each value."));
             return;
         }
-        var start = SelectedNode is { NodeClass: "Object" } node ? node : null;
+        var start = SelectedNodeOf(client) is { NodeClass: "Object" } node ? node : null;
         SetBusy(true, start == null ? L.T("Reading the server's variables …") : L.T("Reading the variables below {0} …", start.DisplayName));
         var token = BeginCancellable();
         CollectedVariables found;
@@ -1214,7 +1214,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             SetStatus(L.T("{0} node(s) of the server could not be browsed; the proposals may lack what is below them.", found.Unbrowsed));
         }
 
-        var window = new ModelBindWindow(models, models[0], found, start?.DisplayName ?? WholeServer(client), resolved) { Owner = Window.GetWindow(this) };
+        var window = new ModelBindWindow(models, models[0], found, start?.DisplayName ?? WholeServer(client), resolved, client.Serves) { Owner = Window.GetWindow(this) };
         if (window.ShowDialog() != true) return;
         int bound;
         try { bound = ModelBinder.Apply(window.Kept, client.ServerUri); }

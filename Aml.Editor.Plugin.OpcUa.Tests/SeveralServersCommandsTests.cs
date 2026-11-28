@@ -205,4 +205,33 @@ public class SeveralServersCommandsTests
 
         Assert.Equal("No value of the document is bound to AMLOpcUa ST20.", status);
     }
+
+    // Review 2026-11-28 (I2): Instances of a type and Load kept selection took the first server silently.
+    [Fact]
+    public void Instances_of_a_type_asks_which_server_without_a_node_selected()
+    {
+        var asked = false;
+        Run(async p =>
+        {
+            p.Plugin.ChooseServer = _ => { asked = true; return null; };
+            await p.Plugin.InstancesOfAsync();
+        });
+
+        Assert.True(asked);
+    }
+
+    [Fact]
+    public void Load_kept_selection_asks_which_server_and_names_it()
+    {
+        string status = "";
+        Run(async p =>
+        {
+            await Task.Yield();
+            p.Plugin.ChooseServer = _ => 1;
+            p.Plugin.LoadSelection();
+            status = p.Plugin.StatusText.Text;
+        });
+
+        Assert.Contains("keeps no selection for AMLOpcUa ST20", status);
+    }
 }

@@ -37,6 +37,8 @@ public partial class OpcUaPlugin
         if (document == null || _busy) return;
         var client = ClientFor(L.T("Bind from signal list"));
         if (client == null) return;
+        // Taken now: the file dialog leaves the selection in the tree as it is, but it may not stay so.
+        var start = SelectedNodeOf(client) is { NodeClass: "Object" } node ? node : null;
         var path = ChooseSignalList != null ? ChooseSignalList() : AskSignalList();
         if (path == null) return;
         SignalWorkbook book;
@@ -53,7 +55,6 @@ public partial class OpcUaPlugin
             return;
         }
 
-        var start = SelectedNode is { NodeClass: "Object" } node ? node : null;
         SetBusy(true, start == null ? L.T("Reading the server's variables …") : L.T("Reading the variables below {0} …", start.DisplayName));
         var token = BeginCancellable();
         IReadOnlyList<ServerVariable> variables;

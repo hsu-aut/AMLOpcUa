@@ -34,6 +34,9 @@ public sealed record ModelSignal(IReadOnlyList<string> Path, string? DataType, U
     /// </summary>
     public bool BoundOtherwise { get; init; }
 
+    /// <summary>Bound to another server than the one bound to now: bound otherwise, and its variable is none of this server's.</summary>
+    public bool OnOtherServer { get; init; }
+
     public bool Bound => BoundTo != null || BoundOtherwise;
 
     public string PathText => string.Join("/", Path);
@@ -152,8 +155,9 @@ public static class ModelBinder
         document.CAEXFile.InstanceHierarchy.Where(ih => ih.Descendants<InternalElementType>().Any(IsOwn)).Cast<CAEXObject>().ToList();
 
     /// <summary>The signals of a model that are the user's own; <paramref name="resolved"/> as for <see cref="Signals"/>.</summary>
-    public static IReadOnlyList<ModelSignal> OwnSignals(CAEXObject model, IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null) =>
-        Signals(model, resolved).Where(s => s.Element == null || IsOwn(s.Element)).ToList();
+    public static IReadOnlyList<ModelSignal> OwnSignals(CAEXObject model, IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null,
+        Func<string?, bool>? serves = null) =>
+        Signals(model, resolved, serves).Where(s => s.Element == null || IsOwn(s.Element)).ToList();
 
     /// <summary>
     /// The variables that values bound by a browse path or an alias (Annex A) stand for on
@@ -213,7 +217,12 @@ public static class ModelBinder
     /// without elements of its own, and every element with a Value attribute.
     /// </summary>
     /// <param name="resolved">Addresses a server gave the browse paths and aliases of elements (<see cref="ResolveIndirectAsync"/>).</param>
-    public static IReadOnlyList<ModelSignal> Signals(CAEXObject root, IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null)
+    /// <param name="serves">
+    /// Whether the server bound to now serves a binding naming a server (or none, by null): a value bound to
+    /// another, two identical stations with the same NodeIds, keeps no variable of this one from the others.
+    /// </param>
+    public static IReadOnlyList<ModelSignal> Signals(CAEXObject root, IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null,
+        Func<string?, bool>? serves = null)
     {
         var signals = new List<ModelSignal>();
         void Walk(IEnumerable<InternalElementType> elements, List<string> path)
@@ -229,9 +238,11 @@ public static class ModelBinder
                     var otherwise = false;
                     try { bound = AnnexANodeId.Of(e); }
                     catch (AddressingException) { otherwise = true; /* a browse path or alias: bound, though not to an address */ }
+                    var elsewhere = bound != null && serves != null && !serves(bound.ServerUri);
+                    if (elsewhere) { bound = null; otherwise = true; }
                     if (bound == null) otherwise |= BoundOtherwise(e);
                     if (bound == null && resolved != null && resolved.TryGetValue(e.Node, out var address)) bound = address;
-                    signals.Add(new ModelSignal(path.ToArray(), NonEmpty(value?.AttributeDataType), bound) { Element = e, BoundOtherwise = otherwise });
+                    signals.Add(new ModelSignal(path.ToArray(), NonEmpty(value?.AttributeDataType), bound) { Element = e, BoundOtherwise = otherwise, OnOtherServer = elsewhere });
                 }
                 Walk(children, path);
                 path.RemoveAt(path.Count - 1);

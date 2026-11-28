@@ -39,7 +39,8 @@ public sealed class ModelBindRow : INotifyPropertyChanged
         Proposal = proposal;
         var none = new ModelBindChoice(null, L.T("(none)"));
         Choices = proposal.BoundAlready
-            ? [new ModelBindChoice(proposal.Variable, proposal.Variable?.PathText ?? L.T("(a browse path or alias)"))]
+            ? [new ModelBindChoice(proposal.Variable, proposal.Variable?.PathText
+                ?? (proposal.Signal.OnOtherServer ? L.T("(bound to another server)") : L.T("(a browse path or alias)")))]
             : [.. proposal.Candidates.Select(v => new ModelBindChoice(v, v.PathText)), none];
         _chosen = Choices.FirstOrDefault(c => c.Variable != null && c.Variable == proposal.Variable) ?? Choices[^1];
         _keep = proposal.Keep;
@@ -135,8 +136,9 @@ public static class ModelBindRows
     public static IReadOnlyList<CAEXObject> Models(CAEXDocument document) => ModelBinder.Models(document);
 
     /// <summary>The signals of a model that are the user's own.</summary>
-    public static IReadOnlyList<ModelSignal> Signals(CAEXObject model, IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null) =>
-        ModelBinder.OwnSignals(model, resolved);
+    public static IReadOnlyList<ModelSignal> Signals(CAEXObject model, IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null,
+        Func<string?, bool>? serves = null) =>
+        ModelBinder.OwnSignals(model, resolved, serves);
 }
 
 /// <summary>The dialog of Bind model….</summary>
@@ -158,11 +160,15 @@ public sealed class ModelBindWindow : Window
     /// <summary>The addresses the server gave values bound by a browse path or an alias: their variables are taken.</summary>
     private readonly IReadOnlyDictionary<System.Xml.Linq.XElement, OpcUaAml.Addressing.UaNodeAddress>? _resolved;
 
+    /// <summary>Whether the server bound to serves a binding: one to another server keeps none of its variables.</summary>
+    private readonly Func<string?, bool>? _serves;
+
     public ModelBindWindow(IReadOnlyList<CAEXObject> models, CAEXObject? preferred, CollectedVariables variables, string serverPart,
-        IReadOnlyDictionary<System.Xml.Linq.XElement, OpcUaAml.Addressing.UaNodeAddress>? resolved = null)
+        IReadOnlyDictionary<System.Xml.Linq.XElement, OpcUaAml.Addressing.UaNodeAddress>? resolved = null, Func<string?, bool>? serves = null)
     {
         _variables = variables;
         _resolved = resolved;
+        _serves = serves;
         Width = 1000;
         Height = 640;
         ResizeMode = ResizeMode.CanResizeWithGrip;
@@ -226,7 +232,7 @@ public sealed class ModelBindWindow : Window
     private void Propose()
     {
         if ((_models.SelectedItem as ComboBoxItem)?.Tag is not CAEXObject model) return;
-        _plan = ModelBinder.Propose(ModelBindRows.Signals(model, _resolved), _variables.Variables);
+        _plan = ModelBinder.Propose(ModelBindRows.Signals(model, _resolved, _serves), _variables.Variables);
         foreach (var r in _rows) r.PropertyChanged -= RowChanged;
         _rows = ModelBindRows.From(_plan);
         foreach (var r in _rows) r.PropertyChanged += RowChanged;

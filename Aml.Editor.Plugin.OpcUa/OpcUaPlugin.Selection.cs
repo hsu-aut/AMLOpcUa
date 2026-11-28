@@ -563,8 +563,21 @@ public partial class OpcUaPlugin
         _ = LoadRootAsync();
     }
 
-    private async void InstancesOfButton_Click(object sender, RoutedEventArgs e) =>
-        await PickInstancesAsync(SelectedNode is { NodeClass: not "Method" } node ? node.Address : ObjectsFolder);
+    private async void InstancesOfButton_Click(object sender, RoutedEventArgs e) => await InstancesOfAsync();
+
+    /// <summary>Instances of a type…: below the node selected, else in the Objects folder of the server chosen.</summary>
+    internal async Task InstancesOfAsync()
+    {
+        if (_busy) return;
+        if (SelectedNode is { NodeClass: not "Method" } node)
+        {
+            await PickInstancesAsync(node.Address);
+            return;
+        }
+        var client = ClientFor(L.T("Instances of a type…"));
+        if (_connections.FirstOrDefault(c => ReferenceEquals(c.Client, client)) is { } connection)
+            await PickInstancesAsync(ObjectsFolder, connection);
+    }
 
     private async Task PickInstancesAsync(UaNodeAddress start, ServerConnection? connection = null)
     {
@@ -632,18 +645,21 @@ public partial class OpcUaPlugin
 
     private void LoadSelectionButton_Click(object sender, RoutedEventArgs e) => Guard(L.T("Loading the kept selection"), LoadSelection);
 
-    private void LoadSelection()
+    internal void LoadSelection()
     {
-        if (_client == null || _document == null) return;
+        if (_document == null || _connections.Count == 0) return;
+        var client = ClientFor(L.T("Load kept selection"));
+        if (client == null) return;
         var ihName = HierarchyName();
         var ih = _document.CAEXFile.InstanceHierarchy[ihName];
-        var server = ih == null ? null : AddressSpaceMirror.MirroredServer(ih, _client);
+        var server = ih == null ? null : AddressSpaceMirror.MirroredServer(ih, client);
         if (server == null || MirrorSelection.ReadFrom(server) is not { } kept)
         {
-            SetStatus(L.T("'{0}' keeps no selection for this server.", ihName));
+            SetStatus(_connections.Count > 1 ? L.T("'{0}' keeps no selection for {1}.", ihName, NameOfServer(client))
+                : L.T("'{0}' keeps no selection for this server.", ihName));
             return;
         }
-        _checkedOn = CurrentConnection;
+        _checkedOn = _connections.First(c => ReferenceEquals(c.Client, client));
         _items.Clear();
         _items.AddRange(kept.Items);
         _excluded.Clear();

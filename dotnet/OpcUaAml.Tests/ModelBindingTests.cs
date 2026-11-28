@@ -208,6 +208,25 @@ public class ModelBindingTests
         Assert.Same(counter.Node, signals[1].Element!.Node);
     }
 
+    // Review 2026-11-28 (several servers, I1): a value bound to ST10 counted as bound on ST20 and kept its variable from ST20's own value.
+    [Fact]
+    public void A_value_bound_to_another_server_reserves_no_variable_of_this_one()
+    {
+        const string path = "MPS500/ST30_Processing/MD_Drilling_unit/DV_Drill_spindle/Speed";
+        var doc = CAEXDocument.New_CAEXDocument();
+        var ih = doc.CAEXFile.InstanceHierarchy.Append("Plant");
+        var st10 = ih.InternalElement.Append("ST10").InternalElement.Append("Drill").InternalElement.Append("SpindleSpeed");
+        AnnexANodeId.Write(st10, new UaNodeAddress(Plant, UaIdType.String, path, "urn:ST10"));
+        ih.InternalElement.Append("ST20").InternalElement.Append("Drill").InternalElement.Append("SpindleSpeed");
+
+        var plan = ModelBinder.Propose(ModelBinder.Signals(ih, serves: uri => uri == "urn:ST20"), Variables(path));
+
+        var other = Of(plan, "Plant/ST10/Drill/SpindleSpeed");
+        Assert.True(other.Signal.OnOtherServer);
+        Assert.Null(other.Variable);
+        Assert.NotNull(Of(plan, "Plant/ST20/Drill/SpindleSpeed").Variable);
+    }
+
     [Fact]
     public void Binding_gives_each_kept_element_its_NodeId_and_a_Value()
     {

@@ -1494,7 +1494,9 @@ internal static class De
         ["No value of the document is bound to {0}."] = "Kein Wert des Dokuments ist an {0} gebunden.",
         ["Servers"] = "Server",
         ["Which server?"] = "Welcher Server?",
-        ["the whole of {0}"] = "{0}, ganz",
-        ["{0} acts on one server. Several are connected and no node is selected; choose the server."] = "{0} wirkt auf einen Server. Es sind mehrere verbunden und kein Knoten ist gewählt; wähle den Server.",
+        ["the whole of {0}"] = "der ganze Server {0}",
+        ["'{0}' acts on one server. Several are connected and no node of one is selected; choose the server."] = "'{0}' wirkt auf einen Server. Es sind mehrere verbunden und von keinem ist ein Knoten gewählt; wähle den Server.",
+        ["'{0}' keeps no selection for {1}."] = "'{0}' hat keine gemerkte Auswahl für {1}.",
+        ["(bound to another server)"] = "(an einen anderen Server gebunden)",
     };
 }

@@ -26,7 +26,8 @@ public partial class OpcUaPlugin
         if (AddressTree.SelectedItem is DependencyObject item && ConnectionOf(item) is { } selected && Connected(selected.Client))
             return selected.Client;
         var connections = _connections.ToList();
-        var names = connections.Select(c => $"{c.Name}  ({c.Url})").ToList();
+        // A name made unique by its address already says it.
+        var names = connections.Select(c => c.Name.EndsWith(')') ? c.Name : $"{c.Name}  ({c.Url})").ToList();
         int? chosen;
         if (ChooseServer != null) chosen = ChooseServer(names);
         else
@@ -36,6 +37,9 @@ public partial class OpcUaPlugin
         }
         return chosen is { } i && i >= 0 && i < connections.Count && Connected(connections[i].Client) ? connections[i].Client : null;
     }
+
+    /// <summary>The node selected in the address space, when it is one of <paramref name="client"/>'s server.</summary>
+    private UaBrowseItem? SelectedNodeOf(UaClient client) => ReferenceEquals(CurrentConnection?.Client, client) ? SelectedNode : null;
 
     /// <summary>"this server" with one server, its name with several: what a message says the command acted on.</summary>
     private string NothingBoundTo(UaClient client) =>
@@ -64,10 +68,14 @@ public sealed class ChooseServerWindow : Window
         var ok = DialogKit.Action(L.T("OK"), primary: true);
         ok.IsEnabled = false;
         _list.SelectionChanged += (_, _) => ok.IsEnabled = _list.SelectedIndex >= 0;
-        _list.MouseDoubleClick += (_, _) => { if (_list.SelectedIndex >= 0) DialogResult = true; };
+        // A double click on an entry, not on the scroll bar or beside the entries.
+        _list.MouseDoubleClick += (_, e) =>
+        {
+            if (ItemsControl.ContainerFromElement(_list, e.OriginalSource as DependencyObject) is ListBoxItem) DialogResult = true;
+        };
         ok.Click += (_, _) => DialogResult = true;
         DialogKit.Frame(this, "", DialogKit.Exchange, L.T("Which server?"),
-            L.T("{0} acts on one server. Several are connected and no node is selected; choose the server.", command),
+            L.T("'{0}' acts on one server. Several are connected and no node of one is selected; choose the server.", command),
             _list, null, ok, DialogKit.Action(L.T("Cancel"), cancel: true));
         Loaded += (_, _) => _list.Focus();
     }
