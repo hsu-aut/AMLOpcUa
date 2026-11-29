@@ -1453,9 +1453,12 @@ Nothing can be changed from the page.
 
 By default only this computer reaches the page (127.0.0.1). **To the network** lets tablets and
 other computers reach it too, at this computer's name and addresses; Windows may ask once whether
-the editor may take connections. Every address carries a key (`?t=…`): without it the page answers
-nothing. The key keeps chance visitors out, it is no password: whoever has the address sees the
-values. The page runs until you stop it or close the plugin; a new start makes a new key.
+the editor may take connections. Every address carries a key (`?t=…`): without it the page shows
+no values, only a line that the key is missing. The key keeps chance visitors out, it is no
+password: whoever has the address sees the values. The page runs until you stop it or close the
+plugin; a new start makes a new key. Tablets asking within a second share one reading of the
+values, so more tablets do not mean more load on the servers; a new start at a port that is
+taken keeps the page that runs.
 
 ### Check the security of a server
 

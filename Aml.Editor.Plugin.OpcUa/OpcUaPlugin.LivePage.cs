@@ -34,14 +34,22 @@ public partial class OpcUaPlugin
         await (ShowLivePage ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
     }
 
-    /// <summary>Starts the page (stopping one that runs); <paramref name="port"/> 0 takes any free one.</summary>
+    /// <summary>
+    /// Starts the page; <paramref name="port"/> 0 takes any free one. One that runs at another port
+    /// keeps running until the new one has started: a port that is taken leaves it as it was
+    /// (review 2026-11-29). At its own port it stops first.
+    /// </summary>
     internal async Task<LivePageServer> StartLivePageAsync(int port, bool network)
     {
-        await StopLivePageAsync();
+        var old = _livePage;
+        if (old != null && old.Port == port) await StopLivePageAsync();
         var title = _document?.CAEXFile.InstanceHierarchy.FirstOrDefault()?.Name is { Length: > 0 } name ? name : "AMLOpcUa";
-        _livePage = await LivePageServer.StartAsync(port, network, L.T("Live values: {0}", title), ValuesForPageAsync);
-        PluginLog.Info($"Live values page started at {string.Join(", ", _livePage.Urls.Select(u => u.Split('?')[0]))}{(network ? ", to the network" : "")}.");
-        return _livePage;
+        var texts = new LivePageTexts(L.German ? "de" : "en", L.T("Connecting …"), L.T("No values"), L.T("value(s), read"), L.T("from"), L.T("No answer"));
+        var page = await LivePageServer.StartAsync(port, network, L.T("Live values: {0}", title), ValuesForPageAsync, texts);
+        if (_livePage is { } running && !ReferenceEquals(running, page)) await running.DisposeAsync();
+        _livePage = page;
+        PluginLog.Info($"Live values page started at {string.Join(", ", page.Urls.Select(u => u.Split('?')[0]))}{(network ? ", to the network" : "")}.");
+        return page;
     }
 
     internal async Task StopLivePageAsync()
@@ -52,21 +60,25 @@ public partial class OpcUaPlugin
         PluginLog.Info("Live values page stopped.");
     }
 
-    /// <summary>The values as the page gets them: read on the UI thread, where the document may be read, within four seconds.</summary>
+    /// <summary>
+    /// The values as the page gets them: read on the UI thread, where the document may be read, at
+    /// background priority so the editor's input comes first; a request given up is not read at all.
+    /// </summary>
     private Task<string> ValuesForPageAsync(CancellationToken ct) =>
         Dispatcher.InvokeAsync(async () =>
         {
+            ct.ThrowIfCancellationRequested();
             var document = _document;
             if (_released) return BoundValueAnswer.Refuse("off").ToJson();
             if (document == null || _connections.Count == 0) return BoundValueAnswer.Refuse("not connected").ToJson();
             // A command changing the document between two of its steps would be read half done.
             if (_busy) return BoundValueAnswer.Refuse("busy").ToJson();
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(4));
             var answer = await BoundValueQuery.ReadAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
-                null, 1000, () => DateTimeOffset.Now, deadline.Token);
+                null, 1000, () => DateTimeOffset.Now, ct);
+            // Another document opened while the servers were asked: the answer is of one no longer shown.
+            if (!ReferenceEquals(document, _document)) return BoundValueAnswer.Refuse("busy", "Another document was opened meanwhile.").ToJson();
             return answer.ToJson();
-        }).Task.Unwrap();
+        }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
 }
 
 /// <summary>Start or stop the page, choose the port and whether other computers reach it, and see its addresses.</summary>
@@ -79,6 +91,9 @@ public sealed class LivePageWindow : Window
     private readonly TextBlock _message = DialogKit.Message();
     private readonly Button _start = DialogKit.Action(L.T("Start"), primary: true);
     private readonly Button _stop = DialogKit.Action(L.T("Stop"));
+
+    /// <summary>The port typed (tests).</summary>
+    internal string PortText { get => _port.Text; set => _port.Text = value; }
 
     /// <summary>The addresses as text (tests).</summary>
     internal string AddressText => string.Join("\n", _addresses.Children.OfType<FrameworkElement>().Select(e => e.Tag as string).Where(s => s != null));
@@ -128,7 +143,10 @@ public sealed class LivePageWindow : Window
         }
         catch (System.Net.Sockets.SocketException ex)
         {
-            DialogKit.ShowError(_message, L.T("The page could not start at port {0}: {1}", port, ex.Message));
+            // What runs stays shown: a taken port does not stop it.
+            Show(_plugin.LivePage);
+            DialogKit.ShowError(_message, L.T("The page could not start at port {0}: {1}", port, ex.Message)
+                + (ex.SocketErrorCode is System.Net.Sockets.SocketError.AddressAlreadyInUse or System.Net.Sockets.SocketError.AccessDenied ? " " + L.T("Try another port.") : ""));
         }
     }
 

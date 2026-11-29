@@ -138,4 +138,47 @@ public class LivePageTests
         Assert.Contains("http://127.0.0.1:", seen.After);
         Assert.True(seen.Running);
     }
+
+    // Review 2026-11-29 (I1): closing the plugin while the page runs does not stall the editor.
+    [Fact]
+    public void Closing_the_plugin_with_the_page_running_is_quick()
+    {
+        TimeSpan took = default;
+        Run(async (plugin, _) =>
+        {
+            await plugin.StartLivePageAsync(0, network: false);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            plugin.ApplicationClose();
+            took = watch.Elapsed;
+        }, plant: false);
+
+        Assert.True(took < TimeSpan.FromSeconds(1), took.ToString());
+    }
+
+    // Review 2026-11-29 (I5): a restart at a port that is taken keeps the page that runs, and the window says so.
+    [Fact]
+    public void A_restart_at_a_taken_port_keeps_the_running_page()
+    {
+        (int Before, int? After, string Address) seen = default;
+        var taken = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        taken.Start();
+        try
+        {
+            Run(async (plugin, _) =>
+            {
+                var running = await plugin.StartLivePageAsync(0, network: false);
+                plugin.ShowLivePage = async w =>
+                {
+                    w.PortText = ((System.Net.IPEndPoint)taken.LocalEndpoint).Port.ToString();
+                    await w.StartAsync();
+                    seen = (running.Port, plugin.LivePage?.Port, w.AddressText);
+                };
+                await plugin.ShowLivePageWindowAsync();
+            }, plant: false);
+        }
+        finally { taken.Stop(); }
+
+        Assert.Equal(seen.Before, seen.After);
+        Assert.Contains($":{seen.Before}/", seen.Address);
+    }
 }

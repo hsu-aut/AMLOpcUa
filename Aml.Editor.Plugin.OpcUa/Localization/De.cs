@@ -1658,5 +1658,10 @@ internal static class De
         ["Address copied."] = "Adresse kopiert.",
         ["Live values as a web page…"] = "Live-Werte als Webseite…",
         ["Show the bound values of this document as a page a browser opens, on a tablet beside the plant for instance; only reading."] = "Zeigt die gebundenen Werte dieses Dokuments als Seite, die ein Browser öffnet, etwa auf einem Tablet neben der Anlage; nur lesend.",
+        ["Connecting …"] = "Verbinde …",
+        ["No values"] = "Keine Werte",
+        ["value(s), read"] = "Wert(e), gelesen",
+        ["No answer"] = "Keine Antwort",
+        ["Try another port."] = "Versuch es mit einem anderen Port.",
     };
 }

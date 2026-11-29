@@ -48,6 +48,8 @@ public sealed class LivePageServerTests : IAsyncLifetime
     public async Task The_values_come_as_json_from_the_plugin_each_time()
     {
         var first = await _http.GetStringAsync(Url("/values"));
+        // A second apart, as the page asks: read anew (within a second they are shared).
+        await Task.Delay(1200);
         await _http.GetStringAsync(Url("/values"));
 
         Assert.Contains("Plant/ST30/Speed", first);
@@ -109,5 +111,73 @@ public sealed class LivePageServerTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Contains("no document", await response.Content.ReadAsStringAsync());
+    }
+
+    // Review 2026-11-29 (I3): a plugin that does not answer in time is said, within the
+    // request's deadline, not left hanging.
+    [Fact]
+    public async Task Values_not_given_in_time_are_said_within_the_deadline()
+    {
+        await using var slow = await LivePageServer.StartAsync(0, network: false, "x", async ct => { await Task.Delay(TimeSpan.FromSeconds(20), ct); return "{}"; });
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var response = await _http.GetAsync($"http://127.0.0.1:{slow.Port}/values?t={slow.Token}");
+
+        Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), watch.Elapsed.ToString());
+    }
+
+    // Review 2026-11-29 (I4): tablets asking at the same time, or within a second, share one read.
+    [Fact]
+    public async Task Tablets_asking_together_share_one_read()
+    {
+        var reads = 0;
+        await using var shared = await LivePageServer.StartAsync(0, network: false, "x", async _ =>
+        {
+            Interlocked.Increment(ref reads);
+            await Task.Delay(300);
+            return "{\"values\":[]}";
+        });
+        var url = $"http://127.0.0.1:{shared.Port}/values?t={shared.Token}";
+
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => _http.GetStringAsync(url)));
+        await _http.GetStringAsync(url);
+
+        Assert.Equal(1, reads);
+    }
+
+    // Review 2026-11-29 (I2): connections that never send a request are let go soon, and too many
+    // at once are not all kept: a page asked for afterwards is answered.
+    [Fact]
+    public async Task Idle_connections_are_let_go_and_do_not_pile_up()
+    {
+        var idle = new List<TcpClient>();
+        try
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                var c = new TcpClient();
+                await c.ConnectAsync(IPAddress.Loopback, _server!.Port);
+                idle.Add(c);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            var response = await _http.GetAsync(Url("/values"));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(_server!.Open <= LivePageServer.MaxConnections, _server.Open.ToString());
+        }
+        finally { idle.ForEach(c => c.Dispose()); }
+    }
+
+    // Review 2026-11-29 (M3): the page speaks the plugin's language.
+    [Fact]
+    public async Task The_page_speaks_the_language_it_is_given()
+    {
+        await using var german = await LivePageServer.StartAsync(0, network: false, "Anlage", _ => Task.FromResult("{}"),
+            new LivePageTexts("de", "Verbinde …", "Keine Werte", "Wert(e), gelesen", "von", "Keine Antwort"));
+
+        var html = await _http.GetStringAsync($"http://127.0.0.1:{german.Port}/?t={german.Token}");
+
+        Assert.Contains("lang=\"de\"", html);
+        Assert.Contains("Verbinde …", html);
     }
 }
