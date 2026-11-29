@@ -254,7 +254,7 @@ public class AasExportTests
         var faces = Submodel(env, "AssetInterfacesDescription", 1).SubmodelElements!.Cast<Aas.ISubmodelElementCollection>().ToList();
         Assert.Equal(["InterfaceOPCUA", "InterfaceOPCUA_2"], faces.Select(f => f.IdShort));
         Assert.Equal("urn:other:PLC", PropertyValue(faces[1].Value, "title"));
-        Assert.Contains(result.Notes, n => n.Contains("urn:other:PLC", StringComparison.Ordinal));
+        Assert.Contains(result.Notes, n => n.Text.Contains("urn:other:PLC", StringComparison.Ordinal));
     }
 
     // The check above is not empty: the reference library finds a wrong idShort and a value that does not fit its type.

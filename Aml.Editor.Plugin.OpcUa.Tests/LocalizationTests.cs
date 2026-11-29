@@ -47,6 +47,8 @@ public class LocalizationTests
         foreach (var format in OpcUaAml.Server.DoubtTexts.All) keys.Add(format);
         // And the headings of a station profile.
         foreach (var text in OpcUaAml.Server.ProfileTexts.All) keys.Add(text);
+        // And what an AAS export could not do as asked.
+        foreach (var text in OpcUaAml.Server.AasNoteTexts.All) keys.Add(text);
         return keys;
     }
 

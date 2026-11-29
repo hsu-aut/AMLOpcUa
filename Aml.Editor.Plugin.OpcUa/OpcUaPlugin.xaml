@@ -768,6 +768,10 @@
                                               ToolTip="{l:T 'A page for each station below the element selected in the editor: what it is, its bound values with their limits and alarms, and the values read now; as a PDF.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE749;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>
                                     </MenuItem>
+                                    <MenuItem x:Name="AasButton" Header="{l:T 'Asset Administration Shell…'}" Click="AasButton_Click"
+                                              ToolTip="{l:T 'The bindings below the element selected in the editor as Asset Administration Shells with an Asset Interfaces Description and a Mapping Configuration, so that an AAS runtime keeps the values live; as AASX or JSON.'}">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE8F1;" Foreground="{DynamicResource Exchange}"/></MenuItem.Icon>
+                                    </MenuItem>
                                     <MenuItem x:Name="CheckBindingsButton" Header="{l:T 'Check bindings'}" Click="CheckBindingsButton_Click"
                                               ToolTip="{l:T 'Watch every bound value (below the element selected in the editor, or all) in the list Bindings: trigger a signal at the plant and see which element reacts. Nothing is written into the document.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE73A;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>

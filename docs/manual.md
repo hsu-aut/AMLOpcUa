@@ -1479,6 +1479,17 @@ server. Without a server the profile is made all the same, without values.
 The PDF is printed by WebView2, which the modeler uses too. Where its runtime is missing, the
 profile is saved as a web page next to the file asked for, to print from a browser.
 
+### Asset Administration Shell
+
+**Server › More ▾ › Asset Administration Shell…** writes the bindings below the element selected as
+Asset Administration Shells, a shell per station as the station profile cuts its pages: an Asset
+Interfaces Description (IDTA 02017, 1.1) of the OPC UA variables with endpoint and node, a submodel
+BoundValues with the values (read now with **With the values read now**, a server connected), and an
+Asset Interfaces Mapping Configuration (IDTA 02027, 2.0) from each variable to its value, so that an
+AAS runtime keeps the values live. **Save…** writes an AASX package or, with the extension .json,
+the AAS environment as JSON. What could not be done as asked (a server not connected, a binding
+without a node) is said below. Details in [aas.md](aas.md).
+
 ### Live values as a web page
 
 **Server › More ▾ › Live values as a web page…** shows the bound values of the open document as a

@@ -27,7 +27,24 @@ namespace OpcUaAml.Server;
 public sealed record AasServer(string Name, string EndpointUrl, bool Secured, string? ServerUri);
 
 /// <summary>The environment, how many shells and bindings it holds, and what the export could not do as asked.</summary>
-public sealed record AasExportResult(JsonObject Environment, int Shells, int Bindings, IReadOnlyList<string> Notes);
+public sealed record AasExportResult(JsonObject Environment, int Shells, int Bindings, IReadOnlyList<AasNote> Notes);
+
+/// <summary>What the export could not do as asked: a text to translate (AasNoteTexts) and what goes into it.</summary>
+public sealed record AasNote(string Format, params string[] Args)
+{
+    public string Text => string.Format(CultureInfo.InvariantCulture, Format, Args);
+}
+
+/// <summary>The notes' texts, to translate.</summary>
+public static class AasNoteTexts
+{
+    public const string NoAddress = "{0} is not connected and the document names no address of it: the interface has no base.";
+    public const string NotConnected = "{0} is not connected: its base is the address the document names, its security is to be chosen (auto_sc).";
+    public const string Unreadable = "{0}: {1} Left out.";
+    public const string NoNode = "{0}: the binding names no node. Left out.";
+
+    public static readonly IReadOnlyList<string> All = [NoAddress, NotConnected, Unreadable, NoNode];
+}
 
 public static partial class AasExport
 {
@@ -56,7 +73,7 @@ public static partial class AasExport
         var remembered = DocumentServers.Of(doc).Named;
         var read = values?.Values.Where(v => v.Key != null).GroupBy(v => v.Key!)
             .ToDictionary(g => g.Key, g => g.OrderBy(v => Good(v) ? 0 : 1).First()) ?? new Dictionary<XElement, BoundValueRow>();
-        var notes = new List<string>();
+        var notes = new List<AasNote>();
         var stations = shellPerChild ? StationProfile.Stations(element, set) : [];
         var pages = new List<(InternalElementType Element, IReadOnlyList<InternalElementType> Elsewhere)>();
         if (stations.Count == 0 || set.Bindings.Any(b => StationProfile.Below(b.Owner, element) && !stations.Any(s => StationProfile.Below(b.Owner, s))))
@@ -88,9 +105,7 @@ public static partial class AasExport
                              ?? (first.ServerUri == null && first.Url == null && servers.Count == 1 ? servers[0] : null);
                 var url = server?.EndpointUrl ?? first.Url ?? remembered.FirstOrDefault(n => first.ServerUri != null && n.ServerUri == first.ServerUri)?.Url;
                 var title = server?.Name ?? first.ServerUri ?? first.Url ?? "OPC UA server";
-                if (server == null) notes.Add(url == null
-                    ? $"{title} is not connected and the document names no address of it: the interface has no base."
-                    : $"{title} is not connected: its base is the address the document names, its security is to be chosen (auto_sc).");
+                if (server == null) notes.Add(new AasNote(url == null ? AasNoteTexts.NoAddress : AasNoteTexts.NotConnected, title));
                 var face = Unique("InterfaceOPCUA", faceNames);
                 faces.Add(Interface(face, title, url, server is { Secured: false } ? "nosec" : "auto", aidId, group.ToList()));
                 foreach (var b in group) sources[b] = face;
@@ -124,7 +139,7 @@ public static partial class AasExport
     private static bool SameUrl(string a, string b) => string.Equals(a.TrimEnd('/'), b.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
     private static Bound? Describe(CAEXDocument doc, BoundBinding b, InternalElementType page, HashSet<string> names,
-        Dictionary<XElement, BoundValueRow> read, IReadOnlyList<AlarmElement> alarms, List<string> notes)
+        Dictionary<XElement, BoundValueRow> read, IReadOnlyList<AlarmElement> alarms, List<AasNote> notes)
     {
         var path = StationProfile.RelativePath(b.Owner, page) + (b.ElementValue || b.Attribute == null ? "" : "/" + StationProfile.AttributePathOf(b.Attribute));
         string? serverUri = null, url = null, node = null, browsePath = null;
@@ -144,7 +159,7 @@ public static partial class AasExport
         }
         catch (Exception ex) when (ex is AddressingException or FormatException)
         {
-            notes.Add($"{path}: {ex.Message} Left out.");
+            notes.Add(new AasNote(AasNoteTexts.Unreadable, path, ex.Message));
             return null;
         }
         read.TryGetValue(b.Key, out var row);
@@ -152,7 +167,7 @@ public static partial class AasExport
         if (node == null && row != null) node = StripServer(row.Node);
         if (node == null && browsePath == null)
         {
-            notes.Add($"{path}: the binding names no node. Left out.");
+            notes.Add(new AasNote(AasNoteTexts.NoNode, path));
             return null;
         }
         var type = b.Attribute?.AttributeDataType;
