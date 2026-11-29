@@ -89,7 +89,7 @@ Served (GET only; other methods 405):
 
 | Path | Answer |
 |------|--------|
-| `/shells` | the shells, as a page (`paging_metadata`, `result`); `idShort`, `limit`, `cursor` |
+| `/shells` | the shells, as a page (`paging_metadata`, `result`); `idShort`, `assetIds` (a SpecificAssetId as base64url JSON, `globalAssetId` among them), `limit`, `cursor` |
 | `/shells/{id}` | a shell |
 | `/shells/{id}/asset-information` | its asset information |
 | `/shells/{id}/submodel-refs` | its references to submodels, as a page |
@@ -98,15 +98,21 @@ Served (GET only; other methods 405):
 | `/submodels/{sm}` | a submodel |
 | `/submodels/{sm}/$value` | its values in the value-only form (`{"Speed": 1450.5}`) |
 | `/submodels/{sm}/submodel-elements` | its elements, as a page |
+| `/submodels/{sm}/submodel-elements/$value` | its elements in the value-only form, as a page |
 | `/submodels/{sm}/submodel-elements/{idShortPath}` | an element (`A.B`, `List[0]`) |
-| `…/{idShortPath}/$value` | its value in the value-only form |
-| `/description` | no profile claimed |
+| `…/{idShortPath}/$value` | its value in the value-only form (`null` for one without a value) |
+| `/description` | `{"profiles": []}`: no profile claimed (Part 2 wants one at least; claiming the read profile would claim what is not served) |
 
 Ids and the semanticId filter are base64url without padding. Errors come as
-`{"messages":[{"code","messageType","text","timestamp"}]}`: 400 (no base64url, no idShortPath),
+`{"messages":[{"code","messageType","text","timestamp"}]}`: 400 (no base64url, no idShortPath, an index
+into what is no list, an `assetIds` that is no SpecificAssetId),
 403 (no key), 404, 405, 503 (the element is gone, no server connected, a command running),
 504 (the values took longer than six seconds). The read profiles of Part 2 (SSP-002) are not claimed:
-`$metadata`, `$reference`, `$path`, `level` and `extent` are not served.
+`$metadata`, `$reference` and `$path` are not served, `level` and `extent` are taken as `deep` and
+without blob values. Numbers come as JSON numbers in the value-only form (integers of any size in
+their digits, xs:decimal without going through a double), booleans as `true`/`false`. A web viewer's
+preflight (`OPTIONS`) is answered for reading; answers carry `Access-Control-Allow-Origin: *` (the
+key in the address still decides who reads).
 
 ## Not yet
 

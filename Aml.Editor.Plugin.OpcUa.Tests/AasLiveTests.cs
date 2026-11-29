@@ -138,5 +138,24 @@ public class AasLiveTests
         Assert.Equal(typeof(HttpRequestException), seen.Failure);
     }
 
+    // Review 2026-11-29 (I3): removed while the values were read, the element is not served from a detached node.
+    [Fact]
+    public void An_element_removed_while_its_values_are_read_is_answered_as_unavailable()
+    {
+        HttpStatusCode status = default;
+        Run(async (plugin, station) =>
+        {
+            plugin.ShowAas = async w =>
+            {
+                await w.StartServingAsync(port: 0);
+                plugin.AasValuesRead = () => station.Remove();
+                status = (await Http.GetAsync(plugin.AasServer!.Urls[0] + ValuesPath(station))).StatusCode;
+            };
+            await plugin.ShowAasWindowAsync();
+        });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+    }
+
     private static void Run(Func<OpcUaPlugin, Task> body, bool plant) => Run((p, _) => body(p), plant);
 }

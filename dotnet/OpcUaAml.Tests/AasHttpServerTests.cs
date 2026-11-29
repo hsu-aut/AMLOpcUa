@@ -94,4 +94,58 @@ public class AasHttpServerTests
 
         await Assert.ThrowsAnyAsync<HttpRequestException>(() => Http.GetAsync(url));
     }
+
+    // Review 2026-11-29 (I2): a request whose target is no path is answered, not dropped.
+    [Fact]
+    public async Task A_request_without_a_path_is_answered()
+    {
+        await using var server = await AasHttpServer.StartAsync(0, false, _ => Task.FromResult(Shells("Drilling")));
+        using var tcp = new System.Net.Sockets.TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, server.Port);
+        var stream = tcp.GetStream();
+        await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes("GET ?x HTTP/1.1\r\nHost: x\r\n\r\n"));
+        using var reader = new StreamReader(stream);
+
+        var first = await reader.ReadLineAsync();
+
+        Assert.StartsWith("HTTP/1.1 403", first);
+    }
+
+    // Review 2026-11-29 (I4): a failure is kept for its second as a success is: no new reading at every request.
+    [Fact]
+    public void A_failed_call_is_shared_as_a_success_is()
+    {
+        var calls = 0;
+        var shared = new SharedCall<int>(_ => { Interlocked.Increment(ref calls); throw new AasUnavailableException("no"); }, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), CancellationToken.None);
+
+        for (var i = 0; i < 3; i++) Assert.ThrowsAny<Exception>(() => shared.Get().GetAwaiter().GetResult());
+
+        Assert.Equal(1, calls);
+    }
+
+    // Review 2026-11-29 (I4): a call is fresh for its second from when it ended, not from when it began.
+    [Fact]
+    public async Task A_call_is_fresh_from_when_it_ended()
+    {
+        var calls = 0;
+        var shared = new SharedCall<int>(async _ => { Interlocked.Increment(ref calls); await Task.Delay(400); return calls; },
+            TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(5), CancellationToken.None);
+
+        await shared.Get();
+        await shared.Get();
+
+        Assert.Equal(1, calls);
+    }
+
+    // Review 2026-11-29 (minor): a web viewer's preflight is answered, for reading.
+    [Fact]
+    public async Task A_preflight_is_answered_for_reading()
+    {
+        await using var server = await AasHttpServer.StartAsync(0, false, _ => Task.FromResult(Shells("Drilling")));
+
+        var answer = await Http.SendAsync(new HttpRequestMessage(HttpMethod.Options, server.Urls[0] + "/shells"));
+
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+        Assert.Contains("GET", answer.Headers.GetValues("Access-Control-Allow-Methods").Single());
+    }
 }

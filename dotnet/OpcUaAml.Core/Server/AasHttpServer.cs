@@ -62,11 +62,15 @@ public sealed class AasHttpServer : ReadOnlyHttpServer
         var q = target.IndexOf('?');
         var path = q < 0 ? target : target[..q];
         var query = q < 0 ? null : target[(q + 1)..];
-        var slash = path.IndexOf('/', 1);
+        // A target that is no path ("?x", "*") has no key either.
+        var slash = path.Length < 2 ? -1 : path.IndexOf('/', 1);
         var key = slash < 0 ? path.TrimStart('/') : path[1..slash];
         if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(key), Encoding.ASCII.GetBytes(Token)))
             return Error(403, "The address lacks its key; use the base address the plugin shows.");
         var rest = slash < 0 ? "/" : path[slash..];
+        // A web viewer asks first whether it may read with its headers: it may, only reading.
+        if (method == "OPTIONS")
+            return new HttpAnswer(204, "text/plain", "", Headers + "Access-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Max-Age: 600\r\n");
         if (method != "GET") return Answer(AasApi.Answer(new JsonObject(), method, rest, query));
         JsonObject environment;
         try { environment = await _environment.Get().WaitAsync(ReadTime, Stopping).ConfigureAwait(false); }
@@ -82,6 +86,12 @@ public sealed class AasHttpServer : ReadOnlyHttpServer
     private static HttpAnswer Error(int status, string text) =>
         new(status, JsonType, new JsonObject
         {
-            ["messages"] = new JsonArray(new JsonObject { ["code"] = status.ToString(System.Globalization.CultureInfo.InvariantCulture), ["messageType"] = "Error", ["text"] = text }),
+            ["messages"] = new JsonArray(new JsonObject
+            {
+                ["code"] = status.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["messageType"] = "Error",
+                ["text"] = text,
+                ["timestamp"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
+            }),
         }.ToJsonString(), Headers);
 }

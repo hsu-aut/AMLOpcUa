@@ -118,7 +118,15 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
                     reading.CancelAfter(RequestTime);
                     request = await ReadRequestAsync(stream, reading.Token).ConfigureAwait(false);
                 }
-                var answer = request == null ? new HttpAnswer(400, "text/plain", "Bad request.") : await AnswerAsync(request.Value.Method, request.Value.Target).ConfigureAwait(false);
+                HttpAnswer answer;
+                if (request == null) answer = new HttpAnswer(400, "text/plain", "Bad request.");
+                else
+                    try { answer = await AnswerAsync(request.Value.Method, request.Value.Target).ConfigureAwait(false); }
+                    // Whatever went wrong in answering, the client gets an answer, not a closed connection.
+                    catch (Exception ex) when (ex is not OperationCanceledException || !_stop.IsCancellationRequested)
+                    {
+                        answer = new HttpAnswer(500, "text/plain; charset=utf-8", "The answer failed: " + ex.Message);
+                    }
                 using var writing = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 writing.CancelAfter(WriteTime);
                 await WriteAsync(stream, answer, writing.Token).ConfigureAwait(false);
@@ -161,7 +169,7 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
         var bytes = Encoding.UTF8.GetBytes(answer.Body);
         var reason = answer.Status switch
         {
-            200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed",
+            200 => "OK", 204 => "No Content", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed",
             503 => "Service Unavailable", 504 => "Gateway Timeout", _ => "Internal Server Error",
         };
         var head = $"HTTP/1.1 {answer.Status} {reason}\r\nContent-Type: {answer.ContentType}\r\nContent-Length: {bytes.Length}\r\n"
@@ -183,27 +191,32 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
 }
 
 /// <summary>
-/// One call shared by the requests within a time: the call under way, or one done less than
-/// <c>fresh</c> ago, else a new one with <c>deadline</c>.
+/// One call shared by the requests within a time: the call under way, or one that ended less than
+/// <c>fresh</c> ago, failed or not (a failure is not retried at every request), else a new one with
+/// <c>deadline</c>. Fresh counts from the end: a call that takes longer than <c>fresh</c> is not
+/// followed at once by the next (review 2026-11-29).
 /// </summary>
 public sealed class SharedCall<T>(Func<CancellationToken, Task<T>> call, TimeSpan fresh, TimeSpan deadline, CancellationToken stopping)
 {
     private readonly object _gate = new();
     private Task<T>? _call;
-    private DateTime _started;
+    private long _ended;
 
     public Task<T> Get()
     {
         lock (_gate)
         {
-            if (_call != null && (!_call.IsCompleted || (DateTime.UtcNow - _started < fresh && _call.IsCompletedSuccessfully))) return _call;
-            _started = DateTime.UtcNow;
+            if (_call != null && (!_call.IsCompleted || Environment.TickCount64 - Volatile.Read(ref _ended) < fresh.TotalMilliseconds)) return _call;
             var cts = CancellationTokenSource.CreateLinkedTokenSource(stopping);
             cts.CancelAfter(deadline);
             _call = Task.Run(async () =>
             {
                 try { return await call(cts.Token).ConfigureAwait(false); }
-                finally { cts.Dispose(); }
+                finally
+                {
+                    Volatile.Write(ref _ended, Environment.TickCount64);
+                    cts.Dispose();
+                }
             });
             return _call;
         }

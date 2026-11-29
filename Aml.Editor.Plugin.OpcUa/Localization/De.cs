@@ -1757,8 +1757,8 @@ internal static class De
         ["Serves the shells of {0}."] = "Stellt die Verwaltungsschalen von {0} bereit.",
         ["Connect to a server first: the values are read at each request."] = "Verbinde dich erst mit einem Server: Die Werte werden bei jeder Anfrage gelesen.",
         ["Served live until you stop it or close the editor."] = "Live bereitgestellt, bis du es beendest oder den Editor schließt.",
-        ["The port {0} is taken: {1}"] = "Der Port {0} ist belegt: {1}",
         ["No longer served."] = "Nicht mehr bereitgestellt.",
+        ["Serving could not start at port {0}: {1}"] = "Bereitstellen ließ sich an Port {0} nicht starten: {1}",
         ["Before and after…"] = "Vorher und nachher…",
         ["Keep the state of every bound value before work on the plant, and compare with it afterwards: what changed, what is new, what is gone."] = "Hält vor Arbeiten an der Anlage den Stand aller gebundenen Werte fest und vergleicht danach damit: was sich geändert hat, was neu ist, was fehlt.",
     };

@@ -42,6 +42,9 @@ public partial class OpcUaPlugin
     /// <summary>The shells served, or null.</summary>
     internal AasHttpServer? AasServer => _aasServer;
 
+    /// <summary>For tests: runs after the values were read for the shells served, before they are built.</summary>
+    internal Action? AasValuesRead { get; set; }
+
     /// <summary>The element whose shells are served, or null.</summary>
     internal InternalElementType? AasServedElement => _aasServer == null ? null : _aasServed?.Element;
 
@@ -80,17 +83,28 @@ public partial class OpcUaPlugin
             ct.ThrowIfCancellationRequested();
             if (_released || _aasServed is not var (element, perChild)) throw new AasUnavailableException("The shells are no longer served.");
             var document = _document;
-            if (document == null || !ReferenceEquals(element.CAEXDocument, document) || element.Node.Parent == null)
-                throw new AasUnavailableException("The element of the shells is no longer in the document open.");
+            if (document == null) throw new AasUnavailableException("No document is open.");
+            Still(document, element);
             if (_connections.Count == 0) throw new AasUnavailableException("No server is connected: the values cannot be read.");
-            // A command changing the document between two of its steps would be read half done.
-            if (_busy) throw new AasUnavailableException("A command is running; ask again in a moment.");
             var answer = await BoundValueQuery.ReadAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
                 new BoundValueElement(element.ID, StationProfile.PathOf(element)), int.MaxValue, () => DateTimeOffset.Now, ct);
-            if (!ReferenceEquals(document, _document)) throw new AasUnavailableException("Another document was opened meanwhile.");
+            AasValuesRead?.Invoke();
+            // While the servers were asked the editor went on: a command may run now, the element may be gone.
+            Still(document, element);
             if (answer.Refused != null) throw new AasUnavailableException(string.Join(" ", answer.Problems));
             return AasExport.Build(document, element, perChild, answer, AasServers).Environment;
         }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
+
+    /// <summary>Throws when the shells cannot be built now: another document, the element gone, a command running.</summary>
+    private void Still(CAEXDocument document, InternalElementType element)
+    {
+        if (_released) throw new AasUnavailableException("The shells are no longer served.");
+        if (!ReferenceEquals(document, _document)) throw new AasUnavailableException("Another document was opened meanwhile.");
+        if (!ReferenceEquals(element.CAEXDocument, document) || element.Node.Parent == null || element.Node.Document == null)
+            throw new AasUnavailableException("The element of the shells is no longer in the document open.");
+        // A command changing the document between two of its steps would be read half done.
+        if (_busy) throw new AasUnavailableException("A command is running; ask again in a moment.");
+    }
 }
 
 /// <summary>Choose the element and the shells, save them as AASX or JSON.</summary>
@@ -183,7 +197,7 @@ public sealed class AasWindow : Window
         }
         catch (System.Net.Sockets.SocketException ex)
         {
-            DialogKit.ShowError(_message, L.T("The port {0} is taken: {1}", port, ex.Message));
+            DialogKit.ShowError(_message, L.T("Serving could not start at port {0}: {1}", port, ex.Message));
         }
         ShowServing();
     }

@@ -179,4 +179,59 @@ public class AasApiTests
         Assert.Equal(200, status);
         Assert.Empty(json!["profiles"]!.AsArray());
     }
+
+    // Review 2026-11-29 (I1): an element without a value answers null, not a dropped connection.
+    [Fact]
+    public void An_element_without_a_value_answers_null()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var station = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Drilling");
+        station.ID = "drilling";
+        var speed = station.InternalElement.Append("Speed");
+        speed.Attribute.Append("Value").AttributeDataType = "xs:double";
+        AnnexANodeId.Write(speed, new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.Numeric, "1167", "urn:plant"));
+        var environment = AasExport.Build(doc, station, false, null, []).Environment;
+
+        var (status, json) = AasApi.Answer(environment, "GET", $"/submodels/{B64("urn:aml:drilling/sm/BoundValues")}/submodel-elements/Speed/$value", null);
+
+        Assert.Equal((200, "null"), (status, json));
+    }
+
+    // Review 2026-11-29 (I5): a shell is found by its asset (assetIds, base64url of a SpecificAssetId).
+    [Fact]
+    public void Shells_filtered_by_their_asset()
+    {
+        var asset = B64("{\"name\":\"globalAssetId\",\"value\":\"urn:aml:sorting\"}");
+
+        var (status, json) = Get("/shells", "assetIds=" + asset);
+
+        Assert.Equal(200, status);
+        Assert.Equal(["Sorting"], json!["result"]!.AsArray().Select(s => (string?)s!["idShort"]));
+    }
+
+    [Fact]
+    public void An_asset_filter_that_is_no_SpecificAssetId_is_a_bad_request()
+    {
+        Assert.Equal(400, Get("/shells", "assetIds=" + B64("not json")).Status);
+    }
+
+    // Review 2026-11-29 (minor): idShortPaths with an empty step, an index alone, or an index into a collection are refused.
+    [Theory]
+    [InlineData("InterfaceOPCUA..title")]
+    [InlineData("%5B0%5D")]
+    [InlineData("InterfaceOPCUA%5B0%5D")]
+    public void An_idShortPath_that_is_none_is_a_bad_request(string idShortPath)
+    {
+        Assert.Equal(400, Get($"/submodels/{B64("urn:aml:drilling/sm/AssetInterfacesDescription")}/submodel-elements/{idShortPath}").Status);
+    }
+
+    // Review 2026-11-29 (minor): all elements in the value-only form, as a page.
+    [Fact]
+    public void All_elements_of_a_submodel_in_the_value_only_form()
+    {
+        var (status, json) = Get($"/submodels/{B64("urn:aml:drilling/sm/BoundValues")}/submodel-elements/$value");
+
+        Assert.Equal(200, status);
+        Assert.Equal(1450.5, (double)json!["result"]![0]!["Speed"]!);
+    }
 }

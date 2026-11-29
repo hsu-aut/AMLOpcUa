@@ -31,7 +31,8 @@ public static class AasApi
                 case ["description"]:
                     return Ok(new JsonObject { ["profiles"] = new JsonArray() });
                 case ["shells"]:
-                    return Page(shells.Where(s => Matches(s, "idShort", parameters)), parameters);
+                    var assets = Assets(query);
+                    return Page(shells.Where(s => Matches(s, "idShort", parameters) && assets.All(a => HasAsset(s, a))), parameters);
                 case ["shells", var id, .. var rest]:
                 {
                     var shell = ById(shells, Decode(id)) ?? throw new NotFound($"No shell has the id '{Decode(id)}'.");
@@ -71,8 +72,10 @@ public static class AasApi
             [] => Ok(submodel),
             ["$value"] => Ok(ValueOnly(elements)),
             ["submodel-elements"] => Page(elements, parameters),
+            ["submodel-elements", "$value"] => Page(elements.Select(e => ValueOnly([e])), parameters),
             ["submodel-elements", var idShortPath] => Ok(Element(elements, idShortPath)),
-            ["submodel-elements", var idShortPath, "$value"] => Ok(Value(Element(elements, idShortPath)) ?? JsonValue.Create((string?)null)),
+            // An element without a value is null in the value-only form.
+            ["submodel-elements", var idShortPath, "$value"] => (200, Value(Element(elements, idShortPath))?.ToJsonString() ?? "null"),
             _ => throw new NotFound($"Not served: {string.Join("/", rest)}"),
         };
     }
@@ -86,12 +89,16 @@ public static class AasApi
         {
             var open = step.IndexOf('[');
             var name = open < 0 ? step : step[..open];
+            // Every step names an element; an index alone or an empty step is no idShortPath.
+            if (name.Length == 0) throw new BadRequest($"'{idShortPath}' is no idShortPath.");
             current = level.FirstOrDefault(e => (string?)e["idShort"] == name) ?? throw new NotFound($"No element '{name}' in '{idShortPath}'.");
             for (var rest = open < 0 ? "" : step[open..]; rest.Length > 0;)
             {
                 var close = rest.IndexOf(']');
                 if (rest[0] != '[' || close < 0 || !int.TryParse(rest[1..close], NumberStyles.None, CultureInfo.InvariantCulture, out var index))
                     throw new BadRequest($"'{idShortPath}' is no idShortPath.");
+                // Only a list is indexed.
+                if ((string?)current["modelType"] != "SubmodelElementList") throw new BadRequest($"'{name}' in '{idShortPath}' is no list.");
                 var items = Array(current, "value");
                 current = index < items.Count ? items[index] : throw new NotFound($"'{name}' has no element {index}.");
                 rest = rest[(close + 1)..];
@@ -127,14 +134,17 @@ public static class AasApi
         if (value == null) return null;
         switch (valueType)
         {
-            case "xs:boolean": return JsonValue.Create(value == "true" || value == "1");
-            case "xs:double" or "xs:float" or "xs:decimal":
+            case "xs:boolean":
+                return value switch { "true" or "1" => JsonValue.Create(true), "false" or "0" => JsonValue.Create(false), _ => JsonValue.Create(value) };
+            case "xs:double" or "xs:float":
                 return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? JsonValue.Create(d) : JsonValue.Create(value);
-            case "xs:int" or "xs:integer" or "xs:long" or "xs:short" or "xs:byte" or "xs:unsignedInt" or "xs:unsignedShort" or "xs:unsignedByte"
+            case "xs:decimal":
+                return decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var m) ? JsonValue.Create(m) : JsonValue.Create(value);
+            case "xs:int" or "xs:integer" or "xs:long" or "xs:short" or "xs:byte" or "xs:unsignedInt" or "xs:unsignedShort" or "xs:unsignedByte" or "xs:unsignedLong"
                 or "xs:nonNegativeInteger" or "xs:positiveInteger" or "xs:negativeInteger" or "xs:nonPositiveInteger":
-                return long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var l) ? JsonValue.Create(l) : JsonValue.Create(value);
-            case "xs:unsignedLong":
-                return ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var u) ? JsonValue.Create(u) : JsonValue.Create(value);
+                // Any size, as its digits: the same field keeps its JSON type.
+                return System.Numerics.BigInteger.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var i)
+                    ? JsonNode.Parse(i.ToString(CultureInfo.InvariantCulture)) : JsonValue.Create(value);
             default: return JsonValue.Create(value);
         }
     }
@@ -158,6 +168,33 @@ public static class AasApi
 
     private static bool Matches(JsonObject item, string key, Dictionary<string, string> parameters) =>
         !parameters.TryGetValue(key, out var wanted) || (string?)item[key] == wanted;
+
+    /// <summary>The assets asked for: each assetIds parameter a SpecificAssetId (name, value) as base64url JSON.</summary>
+    private static List<(string Name, string Value)> Assets(string? query)
+    {
+        var assets = new List<(string, string)>();
+        foreach (var pair in (query ?? "").TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!pair.StartsWith("assetIds=", StringComparison.Ordinal)) continue;
+            var encoded = Uri.UnescapeDataString(pair["assetIds=".Length..]);
+            try
+            {
+                if (JsonNode.Parse(Decode(encoded)) is JsonObject o && (string?)o["name"] is { } name && (string?)o["value"] is { } value)
+                {
+                    assets.Add((name, value));
+                    continue;
+                }
+            }
+            catch (JsonException) { /* said below */ }
+            catch (InvalidOperationException) { /* said below */ }
+            throw new BadRequest($"'{encoded}' is no SpecificAssetId (name and value, as base64url JSON).");
+        }
+        return assets;
+    }
+
+    private static bool HasAsset(JsonObject shell, (string Name, string Value) asset) =>
+        (asset.Name == "globalAssetId" && (string?)shell["assetInformation"]?["globalAssetId"] == asset.Value)
+        || (shell["assetInformation"]?["specificAssetIds"] is JsonArray ids && ids.OfType<JsonObject>().Any(i => (string?)i["name"] == asset.Name && (string?)i["value"] == asset.Value));
 
     private static bool SemanticMatches(JsonObject item, Dictionary<string, string> parameters) =>
         !parameters.TryGetValue("semanticId", out var wanted) || (string?)item["semanticId"]?["keys"]?[0]?["value"] == Decode(wanted);
