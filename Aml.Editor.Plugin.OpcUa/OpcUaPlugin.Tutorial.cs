@@ -268,6 +268,8 @@ namespace Aml.Editor.Plugin.OpcUa
 
         private void CloseTour()
         {
+            // Closing the panel ends a presentation too: it would go on unseen.
+            StopBooth();
             _lesson = null;
             _tourTimer?.Stop();
             ClearHighlight();

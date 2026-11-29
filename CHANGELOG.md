@@ -9,6 +9,7 @@ minor versions.
 
 ### Added
 
+- **Present (booth mode)…** (Settings ▾): the plugin presents itself in a loop on the practice plant, scene by scene with large captions, and hands over at the first click or key.
 - **Exercises** (Tutorial): tasks for teaching, checked on request in the document and the plant, with a hint per point not met; two for the practice plant, more as JSON files a lecturer writes (docs/exercises.md); **Save result…** writes a report to hand in.
 - **Certificates…** (Settings ▾): the server certificates this computer trusts and those it refused, with the known servers they belong to and how long they are valid; take trust back, trust a refused one, export this computer's own certificate for a server's administrator.
 - **Check security** (Server › More ▾): how a server is secured, from the endpoints it lists, also without connecting: endpoints without security or with deprecated policies, anonymous access, passwords sent unsecured, an expired, weak or misnamed certificate (rules SEC001 to SEC013, in the Check tab). **Save security report…** writes a Markdown report.

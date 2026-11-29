@@ -290,6 +290,17 @@ writes a Markdown file to hand in: the exercise, the document, when it was check
 point with what was found. The check of a value in the plant reads it from the server
 connected.
 
+**Settings ▾ › Present (booth mode)…** lets the plugin present itself in a loop, for a booth or a
+lecture hall: the tutorial panel says in large letters what each scene shows, the control it is
+about is framed, and the plugin does it with its own commands on the practice plant. It starts the
+plant, connects, takes the station ST30 into an instance hierarchy of its own (*AMLOpcUa
+presentation*), keeps the values live, watches the drill spindle's speed and shows the alarms;
+then it tidies up (live values off, disconnected, its hierarchy removed) and starts again, about
+once a minute. A click, a key, the mouse wheel or a touch anywhere in the editor stops it at once
+and leaves the plugin as it is, connected, for the visitor to go on with; **Stop the
+presentation** in the panel and closing the panel do so too. It needs an open CAEX 3.0 document,
+best a new, empty one, and never connects to any server but the practice plant.
+
 A **?** sits beside each part of the plugin: the namespace commands, the
 namespace list, the **Check** tab, the connection, the server commands, "What
 to take", "This document as a server", the **Diagram** tab and the **Modeler**
