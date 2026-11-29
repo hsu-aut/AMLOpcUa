@@ -366,6 +366,10 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         if (_released) return;
         _released = true;
         StopBooth();
+        // The page of live values goes with the plugin.
+        try { _livePage?.DisposeAsync().AsTask().Wait(2000); }
+        catch (Exception ex) when (ex is AggregateException or ObjectDisposedException) { PluginLog.Error("Stopping the live values page", ex); }
+        _livePage = null;
         RefreshAssistantPipe();
         try { _closing.Cancel(); }
         catch (ObjectDisposedException) { /* shutting down */ }

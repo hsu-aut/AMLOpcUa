@@ -1442,6 +1442,21 @@ plant has no findings. On the command line: `uaaml check-server <endpoint>
 errors, for a script or a pipeline; a `--below` the server does not have, or
 one that is no object or variable, is an error too.
 
+### Live values as a web page
+
+**Server › More ▾ › Live values as a web page…** shows the bound values of the open document as a
+page a browser opens, on a tablet beside the plant for instance. **Start** serves it at the port
+given (48480 unless changed); the window lists its addresses with **Copy** and **Open**. The page
+asks for the values every two seconds, each read from the server its binding names, as
+[an assistant reads them](assistant-pipe.md); a value the server reports as bad is shown in red.
+Nothing can be changed from the page.
+
+By default only this computer reaches the page (127.0.0.1). **To the network** lets tablets and
+other computers reach it too, at this computer's name and addresses; Windows may ask once whether
+the editor may take connections. Every address carries a key (`?t=…`): without it the page answers
+nothing. The key keeps chance visitors out, it is no password: whoever has the address sees the
+values. The page runs until you stop it or close the plugin; a new start makes a new key.
+
 ### Check the security of a server
 
 How is the server secured? **Server › More ▾ › Check security** asks the server for the

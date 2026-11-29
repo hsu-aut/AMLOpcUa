@@ -9,6 +9,7 @@ minor versions.
 
 ### Added
 
+- **Live values as a web page…** (Server › More ▾): the bound values of the document as a small read-only page for a browser, on this computer or, when asked, in the network; the address carries a key.
 - **Present (booth mode)…** (Settings ▾): the plugin presents itself in a loop on the practice plant, scene by scene with large captions, and hands over at the first click or key.
 - **Exercises** (Tutorial): tasks for teaching, checked on request in the document and the plant, with a hint per point not met; two for the practice plant, more as JSON files a lecturer writes (docs/exercises.md); **Save result…** writes a report to hand in.
 - **Certificates…** (Settings ▾): the server certificates this computer trusts and those it refused, with the known servers they belong to and how long they are valid; take trust back, trust a refused one, export this computer's own certificate for a server's administrator.
