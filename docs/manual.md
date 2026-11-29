@@ -1461,6 +1461,21 @@ above the list: a server that did not answer, bindings read by no server then or
 added or missing), a state cut short, other servers than then, or a state kept of another
 document. Reading can be cancelled; while it runs the buttons wait.
 
+### Station profile as PDF
+
+**Server › More ▾ › Station profile as PDF…** makes a profile of the element selected in the editor
+(an attribute selected: its element; nothing selected: the first top element), to print or to file
+with the plant's documentation. Each page shows an element: its name, path, role, class and ID, its
+description, its properties (attributes with a value that are not bound) and its bound values with
+unit, node and the limits and alarms the document sets for them. **A page for each element below
+that holds bindings** gives a line a page per station; it is ticked when two or more hold
+bindings. **With the values read now** (only with a server connected) reads the bound values below
+the element and puts each beside its binding; the foot of each page says when and from which
+server. Without a server the profile is made all the same, without values.
+
+The PDF is printed by WebView2, which the modeler uses too. Where its runtime is missing, the
+profile is saved as a web page next to the file asked for, to print from a browser.
+
 ### Live values as a web page
 
 **Server › More ▾ › Live values as a web page…** shows the bound values of the open document as a

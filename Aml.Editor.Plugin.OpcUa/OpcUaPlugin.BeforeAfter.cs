@@ -38,14 +38,14 @@ public partial class OpcUaPlugin
         : _busy ? L.T("A command is running; try again when it is done.") : null;
 
     /// <summary>Every bound value of the document, read now (all of them, no limit); null and why when that cannot be.</summary>
-    internal async Task<(BoundValueAnswer? State, string? Why)> ReadStateAsync(CancellationToken ct)
+    internal async Task<(BoundValueAnswer? State, string? Why)> ReadStateAsync(CancellationToken ct, InternalElementType? under = null)
     {
         if (WhyNoState() is { } why) return (null, why);
         var document = _document!;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
         var state = await BoundValueQuery.ReadAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
-            null, int.MaxValue, () => DateTimeOffset.Now, deadline.Token);
+            under == null ? null : new BoundValueElement(under.ID, null), int.MaxValue, () => DateTimeOffset.Now, deadline.Token);
         ct.ThrowIfCancellationRequested();
         if (!ReferenceEquals(document, _document)) return (null, L.T("Another document was opened meanwhile."));
         return (state, null);

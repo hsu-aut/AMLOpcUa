@@ -9,6 +9,7 @@ minor versions.
 
 ### Added
 
+- **Station profile as PDF…** (Server › More ▾): a page per station below the element selected, with its properties, its bound values with their limits and alarms, and the values read now when a server is connected.
 - **Before and after…** (Server › More ▾): keep the state of every bound value as a file, compare with it later (changed, added, missing, not read, same), with a tolerance for numbers; what makes a comparison doubtful (servers that did not answer, bindings no server read, another document) is said beside it; the comparison as CSV in the notation of the spreadsheet.
 - **Live values as a web page…** (Server › More ▾): the bound values of the document as a small read-only page for a browser, on this computer or, when asked, in the network; the address carries a key.
 - **Present (booth mode)…** (Settings ▾): the plugin presents itself in a loop on the practice plant, scene by scene with large captions, and hands over at the first click or key.

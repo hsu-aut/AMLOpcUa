@@ -764,6 +764,10 @@
                                               ToolTip="{l:T 'Keep the state of every bound value before work on the plant, and compare with it afterwards: what changed, what is new, what is gone.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE81C;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>
                                     </MenuItem>
+                                    <MenuItem x:Name="StationProfileButton" Header="{l:T 'Station profile as PDF…'}" Click="StationProfileButton_Click"
+                                              ToolTip="{l:T 'A page for each station below the element selected in the editor: what it is, its bound values with their limits and alarms, and the values read now; as a PDF.'}">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE749;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>
+                                    </MenuItem>
                                     <MenuItem x:Name="CheckBindingsButton" Header="{l:T 'Check bindings'}" Click="CheckBindingsButton_Click"
                                               ToolTip="{l:T 'Watch every bound value (below the element selected in the editor, or all) in the list Bindings: trigger a signal at the plant and see which element reacts. Nothing is written into the document.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE73A;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>

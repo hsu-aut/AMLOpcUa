@@ -37,6 +37,12 @@ public sealed record StationProfile(string Document, IReadOnlyList<ProfilePage> 
     /// <summary>Whether a page for each child fits: two or more children hold bindings.</summary>
     public static bool PagePerChildFits(InternalElementType element) => Stations(element, BindingSet.Of(element.CAEXDocument)).Count >= 2;
 
+    /// <summary>How many children of the element hold bindings: the pages a page for each child gives.</summary>
+    public static int StationsOf(InternalElementType element) => Stations(element, BindingSet.Of(element.CAEXDocument)).Count;
+
+    /// <summary>The element's path from its instance hierarchy ("Plant/Line").</summary>
+    public static string PathOf(InternalElementType element) => DocumentServers.PathOf(element);
+
     private static List<InternalElementType> Stations(InternalElementType element, BindingSet set) =>
         element.InternalElement.Where(child => set.Bindings.Any(b => Below(b.Owner, child))).ToList();
 

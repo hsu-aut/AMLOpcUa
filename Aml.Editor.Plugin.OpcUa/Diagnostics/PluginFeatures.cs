@@ -1,4 +1,4 @@
-// The plugin's features by task, which a user shows or hides (2026-11-26):
+﻿// The plugin's features by task, which a user shows or hides (2026-11-26):
 // the controls each one stands for, by their x:Name, and the presets Simple and
 // All. The settings keep the hidden ones, so a feature a later version brings
 // is shown until it is hidden.
@@ -38,7 +38,7 @@ public static class PluginFeatures
     public static readonly IReadOnlyDictionary<PluginFeature, string[]> Controls = new Dictionary<PluginFeature, string[]>
     {
         [PluginFeature.LiveValues] = ["LiveButton", "SnapshotButton"],
-        [PluginFeature.Watch] = ["WatchButton", "UnwatchButton", "SaveWatchButton", "LivePageButton", "BeforeAfterButton", "CheckBindingsButton", "WatchTab"],
+        [PluginFeature.Watch] = ["WatchButton", "UnwatchButton", "SaveWatchButton", "LivePageButton", "BeforeAfterButton", "StationProfileButton", "CheckBindingsButton", "WatchTab"],
         [PluginFeature.Events] = ["ReceiveEventsItem", "ReceiveEventsToggle", "EventsTab"],
         [PluginFeature.BindModel] = ["BindModelButton", "BindListButton", "SaveBindingsButton"],
         [PluginFeature.WriteModel] = ["WriteModelButton"],

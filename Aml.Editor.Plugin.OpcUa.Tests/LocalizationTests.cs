@@ -45,6 +45,8 @@ public class LocalizationTests
         foreach (var format in OpcUaAml.Exercises.OutcomeTexts.All) keys.Add(format);
         // And what makes a comparison before and after doubtful.
         foreach (var format in OpcUaAml.Server.DoubtTexts.All) keys.Add(format);
+        // And the headings of a station profile.
+        foreach (var text in OpcUaAml.Server.ProfileTexts.All) keys.Add(text);
         return keys;
     }
 
