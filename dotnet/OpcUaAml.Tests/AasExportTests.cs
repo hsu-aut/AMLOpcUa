@@ -94,8 +94,10 @@ public class AasExportTests
         Assert.Equal(2, result.Bindings);
     }
 
+    // Review 2026-11-29 (M8): the plugin's own connection without security does not tell that the server
+    // has no secured endpoints: the client always chooses (auto_sc).
     [Fact]
-    public void The_interface_names_the_endpoint_and_no_security_for_a_plant_without_it()
+    public void The_interface_names_the_endpoint_and_lets_the_client_choose_the_security()
     {
         var (doc, line, _, _) = Document();
 
@@ -108,9 +110,9 @@ public class AasExportTests
         var endpoint = Child<Aas.ISubmodelElementCollection>(face.Value, "EndpointMetadata");
         Assert.Equal("opc.tcp://127.0.0.1:4840/AMLOpcUa", PropertyValue(endpoint.Value, "base"));
         var definitions = Child<Aas.ISubmodelElementCollection>(endpoint.Value, "securityDefinitions");
-        Assert.Equal("nosec", PropertyValue(Child<Aas.ISubmodelElementCollection>(definitions.Value, "nosec_sc").Value, "scheme"));
+        Assert.Equal("auto", PropertyValue(Child<Aas.ISubmodelElementCollection>(definitions.Value, "auto_sc").Value, "scheme"));
         var security = Child<Aas.ISubmodelElementList>(endpoint.Value, "security");
-        Assert.Equal("nosec_sc", ((Aas.IReferenceElement)security.Value!.Single()).Value!.Keys[^1].Value);
+        Assert.Equal("auto_sc", ((Aas.IReferenceElement)security.Value!.Single()).Value!.Keys[^1].Value);
     }
 
     [Fact]
@@ -137,7 +139,7 @@ public class AasExportTests
         Assert.Equal(("Drill/Speed", "number", "1/min", "true"),
             (PropertyValue(speed.Value, "key"), PropertyValue(speed.Value, "type"), PropertyValue(speed.Value, "unit"), PropertyValue(speed.Value, "observable")));
         var range = Child<Aas.IRange>(speed.Value, "min_max");
-        Assert.Equal(("0", "3000"), (range.Min, range.Max));
+        Assert.Equal(("0", "3000", Aas.DataTypeDefXsd.Float), (range.Min, range.Max, range.ValueType));
         var forms = Child<Aas.ISubmodelElementCollection>(speed.Value, "forms");
         Assert.Equal("/?id=nsu=http://hsu-hh.de/UA/MPS500/;i=1167", PropertyValue(forms.Value, "href"));
         var gate = AidProperty(Submodel(env, "AssetInterfacesDescription", 1), "Gate");
@@ -270,5 +272,127 @@ public class AasExportTests
         var env = Aas.Jsonization.Deserialize.EnvironmentFrom(JsonNode.Parse(environment.ToJsonString())!);
 
         Assert.True(Aas.Verification.Verify(env).Count() >= 2);
+    }
+
+    private static InternalElementType Alias(InternalElementType parent, string name, string alias)
+    {
+        var element = parent.InternalElement.Append(name);
+        element.Attribute.Append("Value").AttributeDataType = "xs:double";
+        var nodeId = element.Attribute.Append(AnnexANodeId.AttributeName);
+        nodeId.Attribute.Append("ServerInstanceUri").Value = Plant;
+        nodeId.Attribute.Append("Alias").Attribute.Append("AliasName").Value = alias;
+        return element;
+    }
+
+    // Review 2026-11-29 (I1): an indirect binding (alias, browse path) has no href until a server resolved it:
+    // left out and said, never written as a path.
+    [Fact]
+    public void An_indirect_binding_not_resolved_is_left_out_and_said()
+    {
+        var (doc, line, _, _) = Document();
+        Alias(line.InternalElement["Sorting"]!, "Belt", "BeltSpeed");
+
+        var result = Export(doc, line);
+        var env = Verified(result.Environment);
+
+        Assert.Equal(["Gate"], Submodel(env, "BoundValues", 1).SubmodelElements!.Select(e => e.IdShort));
+        Assert.Contains(result.Notes, n => n.Format == AasNoteTexts.NoNode && n.Args[0] == "Belt");
+        Assert.DoesNotContain("uav_browsePath", result.Environment.ToJsonString());
+    }
+
+    [Fact]
+    public void An_indirect_binding_read_gets_the_href_of_the_node_it_led_to()
+    {
+        var (doc, line, _, _) = Document();
+        var belt = Alias(line.InternalElement["Sorting"]!, "Belt", "BeltSpeed");
+        var values = new BoundValueAnswer
+        {
+            ReadAt = "2026-11-29T10:00:00+01:00",
+            Values = [new BoundValueRow(belt.ID, "Plant/Line/Sorting/Belt", "Value", "Practice plant", $"svu={Plant};nsu={Mps500};i=55", "2.5", null, "Good") { Key = belt.Node }],
+        };
+
+        var env = Verified(Export(doc, line, values: values).Environment);
+
+        var forms = Child<Aas.ISubmodelElementCollection>(AidProperty(Submodel(env, "AssetInterfacesDescription", 1), "Belt").Value, "forms");
+        Assert.Equal($"/?id=nsu={Mps500};i=55", PropertyValue(forms.Value, "href"));
+    }
+
+    // Review 2026-11-29 (I2): nothing bound, nothing empty: the environment stays valid and says there is nothing.
+    [Fact]
+    public void An_element_without_bindings_gives_a_valid_environment_without_shells()
+    {
+        var (doc, line, _, _) = Document();
+        var store = line.InternalElement.Append("Store");
+
+        var result = Export(doc, store, perChild: false);
+
+        Assert.Equal((0, 0), (result.Shells, result.Bindings));
+        Verified(result.Environment);
+    }
+
+    // Review 2026-11-29 (I3): asked for the values read now, a binding not read has no value, not the document's.
+    [Fact]
+    public void A_binding_not_read_now_has_no_value_and_it_is_said()
+    {
+        var (doc, line, speed, gate) = Document();
+        gate.Attribute["Value"]!.Value = "true";
+        var values = new BoundValueAnswer
+        {
+            ReadAt = "2026-11-29T10:00:00+01:00",
+            Values = [new BoundValueRow(speed.ID, "Plant/Line/Drilling/Drill/Speed", "Value", "Practice plant", Node("1167").ToString(), "1450.5", "1/min", "Good") { Key = speed.Node }],
+            NotRead = 1,
+        };
+
+        var result = Export(doc, line, values: values);
+        var env = Verified(result.Environment);
+
+        Assert.Null(Child<Aas.IProperty>(Submodel(env, "BoundValues", 1).SubmodelElements, "Gate").Value);
+        Assert.Contains(result.Notes, n => n.Format == AasNoteTexts.NotReadNow && n.Args[0] == "1");
+    }
+
+    // Review 2026-11-29 (M1): what is said of one server is said once.
+    [Fact]
+    public void A_note_about_one_server_is_given_once()
+    {
+        var (doc, line, _, _) = Document();
+        Bound(line.InternalElement["Drilling"]!, "Belt", Node("1200", "urn:other:PLC"));
+        Bound(line.InternalElement["Sorting"]!, "Belt", Node("1201", "urn:other:PLC"));
+
+        var result = Export(doc, line);
+
+        Assert.Single(result.Notes, n => n.Text.Contains("urn:other:PLC", StringComparison.Ordinal));
+    }
+
+    // Review 2026-11-29 (M2): a range of a large integer is written in digits.
+    [Fact]
+    public void A_range_of_a_large_integer_is_written_in_digits()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var station = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Station");
+        var counter = Bound(station, "Counter", Node("9"), "xs:unsignedLong");
+        var c = counter.Attribute["Value"]!.Constraint.Append();
+        c.Name = "Counter";
+        var ordinal = c.New_OrdinalType();
+        ordinal.RequiredMinValue = "0";
+        ordinal.RequiredMaxValue = "1000000000000000000";
+
+        var env = Verified(Export(doc, station, perChild: false).Environment);
+
+        var range = Child<Aas.IRange>(AidProperty(Submodel(env, "AssetInterfacesDescription"), "Counter").Value, "min_max");
+        Assert.Equal(("0", "1000000000000000000"), (range.Min, range.Max));
+    }
+
+    // Review 2026-11-29 (M3): a server whose ServerUri is unknown serves every binding, as the plugin reads them.
+    [Fact]
+    public void A_server_that_names_no_ServerUri_serves_the_bindings()
+    {
+        var (doc, line, _, _) = Document();
+
+        var result = Export(doc, line, servers: Practice with { ServerUri = null });
+        var env = Verified(result.Environment);
+
+        var face = (Aas.ISubmodelElementCollection)Submodel(env, "AssetInterfacesDescription").SubmodelElements!.Single();
+        Assert.Equal("Practice plant", PropertyValue(face.Value, "title"));
+        Assert.Empty(result.Notes);
     }
 }

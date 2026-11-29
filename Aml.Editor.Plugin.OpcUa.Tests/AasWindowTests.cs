@@ -149,4 +149,27 @@ public class AasWindowTests
 
         Assert.Equal(1, asked);
     }
+
+    // Review 2026-11-29 (I2): an element with nothing bound below it gives no file, and it is said.
+    [Fact]
+    public void Nothing_bound_nothing_is_saved_and_it_is_said()
+    {
+        (bool Saved, string Message) seen = default;
+        Run(async (plugin, line, pki) =>
+        {
+            var store = line.InternalElement.Append("Store");
+            plugin.ChangeSelectedObject(store);
+            var aasx = Path.Combine(pki, "store.aasx");
+            plugin.ShowAas = async w =>
+            {
+                w.ChooseFile = () => aasx;
+                await w.SaveAsync();
+                seen = (File.Exists(aasx), w.MessageText);
+            };
+            await plugin.ShowAasWindowAsync();
+        });
+
+        Assert.False(seen.Saved);
+        Assert.Contains("No value below Store is bound", seen.Message);
+    }
 }

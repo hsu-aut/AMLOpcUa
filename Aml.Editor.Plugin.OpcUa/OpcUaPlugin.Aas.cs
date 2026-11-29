@@ -103,12 +103,28 @@ public sealed class AasWindow : Window
                 values = answer.State;
             }
             var result = AasExport.Build(document, _element, PerChild, values, _plugin.AasServers);
+            if (result.Bindings == 0)
+            {
+                DialogKit.ShowError(_message, L.T("No value below {0} is bound: there is no shell to save.", _element.Name)
+                    + (result.Notes.Count > 0 ? " " + string.Join(" ", result.Notes.Select(n => L.T(n.Format, n.Args.Cast<object?>().ToArray()))) : ""));
+                return;
+            }
             var path = (ChooseFile ?? AskFile)();
             if (path == null || _closed) { DialogKit.ShowInfo(_message, ""); return; }
-            if (string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
-                File.WriteAllText(path, AasExport.Json(result.Environment), new System.Text.UTF8Encoding(false));
-            else
-                using (var file = File.Create(path)) AasExport.WriteAasx(result.Environment, file);
+            // Written beside it first: a save that fails leaves the file there as it was.
+            var temporary = path + ".saving";
+            try
+            {
+                if (string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
+                    File.WriteAllText(temporary, AasExport.Json(result.Environment), new System.Text.UTF8Encoding(false));
+                else
+                    using (var file = File.Create(temporary)) AasExport.WriteAasx(result.Environment, file);
+                File.Move(temporary, path, overwrite: true);
+            }
+            finally
+            {
+                try { if (File.Exists(temporary)) File.Delete(temporary); } catch (Exception ex) { PluginLog.Info($"AAS: {temporary} stays: {ex.Message}"); }
+            }
             PluginLog.Info($"AAS: {result.Shells} shell(s), {result.Bindings} binding(s) saved to {path}.");
             foreach (var note in result.Notes) PluginLog.Info("  " + note.Text);
             var text = L.T("Saved {0} shell(s) with {1} binding(s) to {2}.", result.Shells, result.Bindings, Path.GetFileName(path));

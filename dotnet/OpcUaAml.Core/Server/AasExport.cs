@@ -42,8 +42,11 @@ public static class AasNoteTexts
     public const string NotConnected = "{0} is not connected: its base is the address the document names, its security is to be chosen (auto_sc).";
     public const string Unreadable = "{0}: {1} Left out.";
     public const string NoNode = "{0}: the binding names no node. Left out.";
+    public const string NotReadNow = "{0} binding(s) were not read now: they have no value.";
+    public const string IndexNodeId = "{0}: its NodeId names a namespace index of its server ({1}), which an AAS cannot resolve; its href holds on only while the server keeps that index.";
+    public const string NoId = "{0} has no ID: its shell is named after its path.";
 
-    public static readonly IReadOnlyList<string> All = [NoAddress, NotConnected, Unreadable, NoNode];
+    public static readonly IReadOnlyList<string> All = [NoAddress, NotConnected, Unreadable, NoNode, NotReadNow, IndexNodeId, NoId];
 }
 
 public static partial class AasExport
@@ -58,7 +61,7 @@ public static partial class AasExport
     private const string AasxRelationships = "http://admin-shell.io/aasx/relationships";
 
     /// <summary>One binding as the export needs it: where it is, which node on which server, its value.</summary>
-    private sealed record Bound(BoundBinding Binding, string Path, string IdShort, string? ServerUri, string? Url, string? Node, string? BrowsePath,
+    private sealed record Bound(BoundBinding Binding, string Path, string IdShort, string? ServerUri, string? Url, string Node,
         string ValueType, string AidType, double? Min, double? Max, string? Unit, string? Value);
 
     /// <summary>
@@ -84,15 +87,30 @@ public static partial class AasExport
         var submodels = new JsonArray();
         var shellNames = new HashSet<string>(StringComparer.Ordinal);
         var bindings = 0;
+        var shellCount = 0;
+        var unread = 0;
         foreach (var (page, elsewhere) in pages)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
             var bound = new List<Bound>();
             foreach (var b in set.Bindings.Where(b => StationProfile.Below(b.Owner, page) && !elsewhere.Any(s => StationProfile.Below(b.Owner, s))))
-                if (Describe(doc, b, page, names, read, alarms, notes) is { } d) bound.Add(d);
+                if (Describe(doc, b, page, names, read, values != null, alarms, notes) is { } d)
+                {
+                    bound.Add(d);
+                    if (values != null && !(read.TryGetValue(b.Key, out var r) && Good(r))) unread++;
+                }
+            // A shell without a binding would hold empty submodels: none is written.
+            if (bound.Count == 0) continue;
             bindings += bound.Count;
+            shellCount++;
 
-            var id = $"urn:aml:{page.ID}";
+            string id;
+            if (string.IsNullOrWhiteSpace(page.ID))
+            {
+                notes.Add(new AasNote(AasNoteTexts.NoId, StationProfile.PathOf(page)));
+                id = "urn:aml:path:" + Uri.EscapeDataString(StationProfile.PathOf(page));
+            }
+            else id = "urn:aml:" + Uri.EscapeDataString(page.ID.Trim());
             var (aidId, valuesId, aimcId) = ($"{id}/sm/AssetInterfacesDescription", $"{id}/sm/BoundValues", $"{id}/sm/AssetInterfacesMappingConfiguration");
             var faces = new JsonArray();
             var sources = new Dictionary<Bound, string>();
@@ -100,14 +118,18 @@ public static partial class AasExport
             foreach (var group in bound.GroupBy(b => b.ServerUri ?? b.Url ?? ""))
             {
                 var first = group.First();
-                var server = servers.FirstOrDefault(s => first.ServerUri != null && s.ServerUri == first.ServerUri)
+                // As the plugin reads them (UaClient.Serves): a server of the ServerUri named, else one whose ServerUri is
+                // unknown; a binding naming none by its address, else the first server connected.
+                var server = servers.FirstOrDefault(s => first.ServerUri != null && s.ServerUri != null && OwnApplicationUris.Same(first.ServerUri, s.ServerUri))
+                             ?? servers.FirstOrDefault(s => first.ServerUri != null && s.ServerUri == null)
                              ?? servers.FirstOrDefault(s => first.ServerUri == null && first.Url != null && SameUrl(s.EndpointUrl, first.Url))
-                             ?? (first.ServerUri == null && first.Url == null && servers.Count == 1 ? servers[0] : null);
-                var url = server?.EndpointUrl ?? first.Url ?? remembered.FirstOrDefault(n => first.ServerUri != null && n.ServerUri == first.ServerUri)?.Url;
+                             ?? (first.ServerUri == null && first.Url == null ? servers.FirstOrDefault() : null);
+                var url = server?.EndpointUrl ?? first.Url
+                          ?? remembered.FirstOrDefault(n => first.ServerUri != null && n.ServerUri != null && OwnApplicationUris.Same(first.ServerUri, n.ServerUri))?.Url;
                 var title = server?.Name ?? first.ServerUri ?? first.Url ?? "OPC UA server";
                 if (server == null) notes.Add(new AasNote(url == null ? AasNoteTexts.NoAddress : AasNoteTexts.NotConnected, title));
                 var face = Unique("InterfaceOPCUA", faceNames);
-                faces.Add(Interface(face, title, url, server is { Secured: false } ? "nosec" : "auto", aidId, group.ToList()));
+                faces.Add(Interface(face, title, url, aidId, group.ToList()));
                 foreach (var b in group) sources[b] = face;
             }
 
@@ -130,27 +152,39 @@ public static partial class AasExport
                 }).ToArray()),
             });
         }
-        var environment = new JsonObject { ["assetAdministrationShells"] = shells, ["submodels"] = submodels };
-        return new AasExportResult(environment, pages.Count, bindings, notes.Distinct().ToList());
+        if (unread > 0)
+            notes.Add(new AasNote(AasNoteTexts.NotReadNow, unread.ToString(CultureInfo.InvariantCulture)));
+        // Nothing bound, nothing written: an environment holds no empty lists.
+        var environment = new JsonObject();
+        if (shells.Count > 0) environment["assetAdministrationShells"] = shells;
+        if (submodels.Count > 0) environment["submodels"] = submodels;
+        return new AasExportResult(environment, shellCount, bindings, notes.DistinctBy(n => n.Text).ToList());
     }
 
     private static bool Good(BoundValueRow r) => r.Value != null && r.Status.StartsWith("Good", StringComparison.Ordinal);
 
-    private static bool SameUrl(string a, string b) => string.Equals(a.TrimEnd('/'), b.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+    private static bool SameUrl(string a, string b) => Normalize(a) == Normalize(b);
+
+    private static string Normalize(string u) => u.TrimEnd('/').ToLowerInvariant().Replace("://127.0.0.1", "://localhost");
 
     private static Bound? Describe(CAEXDocument doc, BoundBinding b, InternalElementType page, HashSet<string> names,
-        Dictionary<XElement, BoundValueRow> read, IReadOnlyList<AlarmElement> alarms, List<AasNote> notes)
+        Dictionary<XElement, BoundValueRow> read, bool readNow, IReadOnlyList<AlarmElement> alarms, List<AasNote> notes)
     {
         var path = StationProfile.RelativePath(b.Owner, page) + (b.ElementValue || b.Attribute == null ? "" : "/" + StationProfile.AttributePathOf(b.Attribute));
-        string? serverUri = null, url = null, node = null, browsePath = null;
+        string? serverUri = null, url = null, node = null;
         try
         {
             if (b.ElementValue)
             {
-                if (AnnexANodeId.IndirectOf(b.Owner) is { } indirect) (serverUri, browsePath) = (indirect.ServerUri, indirect.ToString());
+                // An alias or a browse path names its node through the server: known only once read (below).
+                if (AnnexANodeId.IndirectOf(b.Owner) is { } indirect) serverUri = indirect.ServerUri;
                 else if (AnnexANodeId.Of(b.Owner) is { } address) (serverUri, node) = (address.ServerUri, (address with { ServerUri = null }).ToString());
             }
-            else if (b.Attribute != null && LegacyOpcUaVariable.IsBound(b.Attribute)) (url, node) = LegacyOpcUaVariable.Read(b.Attribute);
+            else if (b.Attribute != null && LegacyOpcUaVariable.IsBound(b.Attribute))
+            {
+                (url, node) = LegacyOpcUaVariable.Read(b.Attribute);
+                if (!node.StartsWith("nsu=", StringComparison.Ordinal)) notes.Add(new AasNote(AasNoteTexts.IndexNodeId, path, node));
+            }
             else if (b.Attribute != null)
             {
                 var (address, source) = BprDataVariable.Read(b.Attribute, doc);
@@ -163,9 +197,9 @@ public static partial class AasExport
             return null;
         }
         read.TryGetValue(b.Key, out var row);
-        // A browse path is resolved by the server: the node it led to when the values were read.
+        // An indirect NodeId is resolved by the server: the node it led to when the values were read.
         if (node == null && row != null) node = StripServer(row.Node);
-        if (node == null && browsePath == null)
+        if (node == null)
         {
             notes.Add(new AasNote(AasNoteTexts.NoNode, path));
             return null;
@@ -173,8 +207,9 @@ public static partial class AasExport
         var type = b.Attribute?.AttributeDataType;
         var (valueType, aidType) = Types(type);
         var range = LimitWatch.OfBinding(b.Owner, b.Attribute, b.ElementValue, StationProfile.Unresolved, alarms).FirstOrDefault(l => l.Kind == LimitKind.Range);
-        var value = row != null && Good(row) ? row.Value : b.Attribute?.Value;
-        return new Bound(b, path, Unique(IdShort(path), names), serverUri, url, node, browsePath, valueType, aidType,
+        // Asked for the values read now, a binding not read has none: the document's would pass for live.
+        var value = row != null && Good(row) ? row.Value : readNow ? null : b.Attribute?.Value;
+        return new Bound(b, path, Unique(IdShort(path), names), serverUri, url, node, valueType, aidType,
             aidType is "number" or "integer" ? range?.Min : null, aidType is "number" or "integer" ? range?.Max : null,
             string.IsNullOrEmpty(b.Attribute?.Unit) ? row?.Unit : b.Attribute.Unit, Fit(value, valueType));
     }
@@ -244,13 +279,20 @@ public static partial class AasExport
 
     private static string Unique(string name, HashSet<string> taken)
     {
+        // Room for the number: an idShort has 128 characters at most.
+        if (name.Length > 120) name = name[..120];
         var candidate = name;
         for (var n = 2; !taken.Add(candidate); n++) candidate = $"{name}_{n}";
         return candidate;
     }
 
-    private static JsonObject Interface(string idShort, string title, string? url, string scheme, string aidId, IReadOnlyList<Bound> bound)
+    /// <summary>
+    /// An interface. Its security is auto_sc: the client chooses the endpoint (AID 2.26); the plugin's own connection
+    /// without security does not tell that the server has no secured endpoints (review 2026-11-29).
+    /// </summary>
+    private static JsonObject Interface(string idShort, string title, string? url, string aidId, IReadOnlyList<Bound> bound)
     {
+        const string scheme = "auto";
         var schemeName = scheme + "_sc";
         var endpoint = new JsonArray(
             Prop("base", Td + "baseURI", url is { Length: > 0 } ? url : null),
@@ -265,21 +307,20 @@ public static partial class AasExport
                 },
             ]),
             Collection("securityDefinitions", Td + "definesSecurityScheme", null,
-                Collection(schemeName, $"https://www.w3.org/2019/wot/security#{(scheme == "nosec" ? "NoSecurityScheme" : "AutoSecurityScheme")}", null,
+                Collection(schemeName, "https://www.w3.org/2019/wot/security#AutoSecurityScheme", null,
                     Prop("scheme", "https://www.w3.org/2019/wot/security#SecurityScheme", scheme))));
         var properties = new JsonArray(bound.Select(b => (JsonNode?)AidProperty(b)).ToArray());
         return Collection(idShort, Aid + "Interface", [UaBinding, "https://www.w3.org/2019/wot/td"],
             Prop("title", Td + "title", title),
             Collection("EndpointMetadata", Aid + "EndpointMetadata", null, endpoint.Select(e => e!.DeepClone()).ToArray()),
             Collection("InteractionMetadata", Aid + "InteractionMetadata", [Td + "InteractionAffordance"],
-                Collection("properties", Td + "hasPropertyAffordance", null, properties.Select(e => e!.DeepClone()).ToArray())));
+                // AID 2.8 names it hasPropertyAffordance, AID 2.6 PropertyAffordance: the second as supplemental.
+                Collection("properties", Td + "hasPropertyAffordance", [Td + "PropertyAffordance"], properties.Select(e => e!.DeepClone()).ToArray())));
     }
 
     private static JsonObject AidProperty(Bound b)
     {
-        var forms = new List<JsonNode>();
-        if (b.Node != null) forms.Add(Prop("href", "https://www.w3.org/2019/wot/hypermedia#hasTarget", "/?id=" + b.Node.Replace("#", "%23").Replace("&", "%26")));
-        if (b.BrowsePath != null) forms.Add(Prop("uav_browsePath", UaBinding + "browsePath", b.BrowsePath));
+        var forms = new List<JsonNode> { Prop("href", "https://www.w3.org/2019/wot/hypermedia#hasTarget", "/?id=" + b.Node.Replace("#", "%23").Replace("&", "%26")) };
         var children = new List<JsonNode>
         {
             Prop("key", Aid + "key", b.Path),
@@ -294,8 +335,11 @@ public static partial class AasExport
             var supplemental = new List<string>();
             if (b.Min != null) supplemental.Add("https://www.w3.org/2019/wot/json-schema#minimum");
             if (b.Max != null) supplemental.Add("https://www.w3.org/2019/wot/json-schema#maximum");
-            var rangeType = b.AidType == "integer" ? "xs:integer" : "xs:double";
-            string? Bound(double? x) => x is not { } v ? null : rangeType == "xs:integer" ? Math.Round(v).ToString("R", CultureInfo.InvariantCulture) : v.ToString("R", CultureInfo.InvariantCulture);
+            // AID 2.11: a float for a number, an integer for an integer; in digits, never "1E+18".
+            var rangeType = b.AidType == "integer" ? "xs:integer" : "xs:float";
+            string? Bound(double? x) => x is not { } v || !double.IsFinite(v) ? null
+                : rangeType == "xs:integer" ? new BigInteger(Math.Round(v)).ToString(CultureInfo.InvariantCulture)
+                : float.IsFinite((float)v) ? ((float)v).ToString("R", CultureInfo.InvariantCulture) : null;
             var range = new JsonObject
             {
                 ["modelType"] = "Range",

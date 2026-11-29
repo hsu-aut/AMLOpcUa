@@ -16,7 +16,7 @@ submodels.
 |----------|----------|---------|
 | AssetInterfacesDescription | IDTA 02017-1-1 (AID 1.1, April 2026) | an interface per OPC UA server the bindings name; a property per binding |
 | BoundValues | own (`urn:hsu-aut:AMLOpcUa:BoundValues:1:0`) | a property per binding with the value |
-| AssetInterfacesMappingConfiguration | IDTA 02027 (AIMC 2.0, June 2026) | a configuration per binding from its AID property to its BoundValues property |
+| AssetInterfacesMappingConfiguration | IDTA 02027 (AIMC 2.0, May 2026) | a configuration per binding from its AID property to its BoundValues property |
 
 ### Asset Interfaces Description
 
@@ -24,26 +24,32 @@ submodels.
   `https://admin-shell.io/idta/AssetInterfacesDescription/1/0/Interface`, supplemental
   `http://opcfoundation.org/UA/WoT-Binding/` and `https://www.w3.org/2019/wot/td`; title = the name of
   the server connected, else its ServerUri or address.
-- EndpointMetadata: `base` = the endpoint of the server connected that serves the bindings, else the
-  address the document names for it (AID Annex C.1: `opc.tcp://<address>:<port>[/<resourcePath>]`).
-  Security: `nosec_sc` when the connection has no security, else `auto_sc` (the client chooses the
-  endpoint with GetEndpoints, AID 2.26). The schemes' semanticIds are WoT's
-  (`https://www.w3.org/2019/wot/security#NoSecurityScheme`, `…#AutoSecurityScheme`); AID leaves them open.
+- EndpointMetadata: `base` = the endpoint of the server connected that serves the bindings (as the
+  plugin reads them: the ServerUri named, or a server whose ServerUri is unknown), else the address
+  the document names for it (AID Annex C.1: `opc.tcp://<address>:<port>[/<resourcePath>]`); unknown,
+  `base` has no value and the message says so. Security: always `auto_sc`, the client chooses the
+  endpoint with GetEndpoints (AID 2.26): that the plugin itself connected without security does not
+  tell that the server has no secured endpoints. Its semanticId is WoT's
+  (`https://www.w3.org/2019/wot/security#AutoSecurityScheme`); AID leaves it open.
 - A property per binding (idShort from the element's path below the shell's element): `key` = that
   path, `title`, `observable` = true, `type` from the attribute's data type (number, integer, boolean,
-  string), `unit`, `min_max` from a range the document sets (CAEX constraint), and `forms.href` =
-  `/?id=<NodeId>` with the NodeId in the `nsu=` form and `#`, `&` escaped (AID Annex C.2). A NodeId
-  given as a browse path (Annex A, indirect) gives `uav_browsePath`, and, when the values were read,
-  the href of the node it led to. Older bindings (aml-opcua-variable) keep their `ns=` NodeId and name
-  their server by address.
+  string), `unit`, `min_max` from a range the document sets (CAEX constraint; xs:float for a number,
+  xs:integer for an integer, AID 2.11), and `forms.href` = `/?id=<NodeId>` with the NodeId in the
+  `nsu=` form and `#`, `&` escaped (AID Annex C.2). A NodeId given as an alias or a browse path
+  (Annex A, indirect) has a node only once a server resolved it: with the values read now it gets
+  the href of the node it led to, else it is left out and the message says so (href is required;
+  `uav_browsePath` wants a path from the Root node, which Annex A's paths are not). Older bindings
+  (aml-opcua-variable) keep their `ns=` NodeId, which an AAS cannot resolve (it has no namespace
+  table); the message says so. The `properties` collection has AID 2.8's semanticId
+  `td#hasPropertyAffordance` and AID 2.6's `td#PropertyAffordance` as supplemental.
 
 ### BoundValues
 
 A property per binding, with the same idShort as its AID property; `valueType` from the attribute's
 data type (xs:double, xs:float, xs:decimal, the integer types, xs:boolean; anything else xs:string);
-`value` = the value read now (with **With the values read now**, a server connected), else the
-value the document holds; a value that does not fit its type is left out. The description is the
-element's path.
+`value` = the value read now (with **With the values read now**, a server connected; a binding
+not read then has no value, and the message counts them), else the value the document holds; a value
+that does not fit its type is left out. The description is the element's path.
 
 ### Asset Interfaces Mapping Configuration
 
@@ -54,8 +60,10 @@ BoundValues property, `SinkId` the same). No transformation.
 ## Identifiers
 
 Taken from the element's ID, so an export repeated gives the same identifiers:
-`urn:aml:<ID>` (globalAssetId), `…/aas`, `…/sm/AssetInterfacesDescription`, `…/sm/BoundValues`,
-`…/sm/AssetInterfacesMappingConfiguration`. idShorts are made valid: every run of characters that
+`urn:aml:<ID>` (globalAssetId; the ID percent-encoded; an element without ID by its path,
+`urn:aml:path:<path>`), `…/aas`, `…/sm/AssetInterfacesDescription`, `…/sm/BoundValues`,
+`…/sm/AssetInterfacesMappingConfiguration`. A shell is written only for an element with bindings; with
+none below the element selected, nothing is saved. idShorts are made valid: every run of characters that
 are no letter, digit or underscore one underscore, `B_` before a name that does not start with a
 letter, unique by `_2`, `_3`.
 
