@@ -1,0 +1,211 @@
+// A small HTTP server that only answers reading (moved out of the live page, idea 26, for the AAS
+// served live, idea 29 stage B, 2026-11-29). Over TcpListener: HttpListener needs a URL reservation
+// with administrator rights for anything but localhost. One request per connection, then it closes.
+// Off the caller's thread throughout (it is the editor's UI thread): accepting, reading and stopping
+// never wait for it. At most MaxConnections at once, each given two seconds for its request.
+
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+
+namespace OpcUaAml.Server;
+
+/// <summary>An answer: status, content type, body, and headers of its own (each ending in CRLF).</summary>
+public sealed record HttpAnswer(int Status, string ContentType, string Body, string ExtraHeaders = "");
+
+public abstract class ReadOnlyHttpServer : IAsyncDisposable
+{
+    /// <summary>Connections served at once; one more is closed at once (a slow or silent client cannot gather them).</summary>
+    public const int MaxConnections = 64;
+
+    private const int MaxRequest = 8 * 1024;
+    private static readonly TimeSpan RequestTime = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan WriteTime = TimeSpan.FromSeconds(3);
+
+    private readonly TcpListener _listener;
+    private readonly CancellationTokenSource _stop = new();
+    private int _open;
+
+    public int Port { get; }
+
+    /// <summary>Whether other computers reach it, not only this one.</summary>
+    public bool Network { get; }
+
+    /// <summary>Connections being served now.</summary>
+    public int Open => Volatile.Read(ref _open);
+
+    /// <summary>Cancelled when the server stops.</summary>
+    protected CancellationToken Stopping => _stop.Token;
+
+    protected ReadOnlyHttpServer(TcpListener listener, bool network)
+    {
+        _listener = listener;
+        Network = network;
+        Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    /// <summary>A started listener at <paramref name="port"/> (0: any free one), on this computer only unless <paramref name="network"/>.</summary>
+    protected static TcpListener Listen(int port, bool network)
+    {
+        TcpListener listener;
+        if (network)
+        {
+            listener = new TcpListener(IPAddress.IPv6Any, port);
+            listener.Server.DualMode = true;
+        }
+        else listener = new TcpListener(IPAddress.Loopback, port);
+        listener.Start();
+        return listener;
+    }
+
+    /// <summary>Starts taking connections; called once the server is ready to answer.</summary>
+    protected void Begin() => _ = Task.Run(AcceptAsync);
+
+    /// <summary>The answer to a request; <paramref name="target"/> is the path with its query.</summary>
+    protected abstract Task<HttpAnswer> AnswerAsync(string method, string target);
+
+    /// <summary>The addresses others reach it at: this computer's IPv4 addresses (with a gateway first, none link-local) and its name.</summary>
+    protected static IReadOnlyList<string> OwnHosts()
+    {
+        var hosts = new List<string>();
+        try
+        {
+            hosts.AddRange(NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .Select(n => n.GetIPProperties())
+                .OrderByDescending(p => p.GatewayAddresses.Count > 0)
+                .SelectMany(p => p.UnicastAddresses)
+                .Select(a => a.Address)
+                .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !a.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                .Select(a => a.ToString()).Distinct());
+        }
+        catch (NetworkInformationException) { /* the name does */ }
+        try { hosts.Add(Dns.GetHostName()); }
+        catch (SocketException) { /* the addresses do */ }
+        return hosts;
+    }
+
+    private async Task AcceptAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            TcpClient client;
+            try { client = await _listener.AcceptTcpClientAsync(_stop.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            catch (ObjectDisposedException) { return; }
+            catch (SocketException) when (_stop.IsCancellationRequested) { return; }
+            if (Interlocked.Increment(ref _open) > MaxConnections)
+            {
+                Interlocked.Decrement(ref _open);
+                client.Dispose();
+                continue;
+            }
+            _ = Task.Run(() => ServeAsync(client));
+        }
+    }
+
+    private async Task ServeAsync(TcpClient client)
+    {
+        try
+        {
+            using (client)
+            {
+                var stream = client.GetStream();
+                (string Method, string Target)? request;
+                using (var reading = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token))
+                {
+                    reading.CancelAfter(RequestTime);
+                    request = await ReadRequestAsync(stream, reading.Token).ConfigureAwait(false);
+                }
+                var answer = request == null ? new HttpAnswer(400, "text/plain", "Bad request.") : await AnswerAsync(request.Value.Method, request.Value.Target).ConfigureAwait(false);
+                using var writing = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                writing.CancelAfter(WriteTime);
+                await WriteAsync(stream, answer, writing.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The client went, took too long or sent too much, or the server stopped: nothing to answer.
+        }
+        finally { Interlocked.Decrement(ref _open); }
+    }
+
+    private static async Task<(string Method, string Target)?> ReadRequestAsync(NetworkStream stream, CancellationToken ct)
+    {
+        var buffer = new byte[MaxRequest];
+        var length = 0;
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(length, buffer.Length - length), ct).ConfigureAwait(false);
+            if (read == 0) return null;
+            // Only what just came can end the head: no rescanning of the whole buffer at every byte.
+            var from = Math.Max(0, length - 3);
+            length += read;
+            var end = -1;
+            for (var i = from; i < length - 1 && end < 0; i++)
+                if (buffer[i] == '\n' && (buffer[i + 1] == '\n' || (buffer[i + 1] == '\r' && i + 2 < length && buffer[i + 2] == '\n'))) end = i;
+            if (end >= 0)
+            {
+                var first = Array.IndexOf(buffer, (byte)'\n', 0, length);
+                var line = Encoding.ASCII.GetString(buffer, 0, first).TrimEnd('\r').Split(' ');
+                if (line.Length < 3 || !line[2].StartsWith("HTTP/", StringComparison.Ordinal)) return null;
+                return (line[0], line[1]);
+            }
+            if (length == buffer.Length) return null;
+        }
+    }
+
+    private static async Task WriteAsync(NetworkStream stream, HttpAnswer answer, CancellationToken ct)
+    {
+        var bytes = Encoding.UTF8.GetBytes(answer.Body);
+        var reason = answer.Status switch
+        {
+            200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed",
+            503 => "Service Unavailable", 504 => "Gateway Timeout", _ => "Internal Server Error",
+        };
+        var head = $"HTTP/1.1 {answer.Status} {reason}\r\nContent-Type: {answer.ContentType}\r\nContent-Length: {bytes.Length}\r\n"
+                   + "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
+                   + answer.ExtraHeaders + (answer.Status == 405 ? "Allow: GET\r\n" : "") + "Connection: close\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct).ConfigureAwait(false);
+        await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
+        await stream.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Stops at once: no new connection is taken from here on. What is under way ends by itself.</summary>
+    public ValueTask DisposeAsync()
+    {
+        if (_stop.IsCancellationRequested) return ValueTask.CompletedTask;
+        _stop.Cancel();
+        _listener.Stop();
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// One call shared by the requests within a time: the call under way, or one done less than
+/// <c>fresh</c> ago, else a new one with <c>deadline</c>.
+/// </summary>
+public sealed class SharedCall<T>(Func<CancellationToken, Task<T>> call, TimeSpan fresh, TimeSpan deadline, CancellationToken stopping)
+{
+    private readonly object _gate = new();
+    private Task<T>? _call;
+    private DateTime _started;
+
+    public Task<T> Get()
+    {
+        lock (_gate)
+        {
+            if (_call != null && (!_call.IsCompleted || (DateTime.UtcNow - _started < fresh && _call.IsCompletedSuccessfully))) return _call;
+            _started = DateTime.UtcNow;
+            var cts = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+            cts.CancelAfter(deadline);
+            _call = Task.Run(async () =>
+            {
+                try { return await call(cts.Token).ConfigureAwait(false); }
+                finally { cts.Dispose(); }
+            });
+            return _call;
+        }
+    }
+}

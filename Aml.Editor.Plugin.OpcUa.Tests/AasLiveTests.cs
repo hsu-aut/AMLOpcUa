@@ -1,0 +1,142 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json.Nodes;
+using System.Windows;
+using Aml.Editor.Plugin.OpcUa;
+using Aml.Engine.CAEX;
+using OpcUaAml.Addressing;
+using OpcUaAml.Server;
+using static PluginTests.LessonHarness;
+
+namespace PluginTests;
+
+/// <summary>Idea 29, stage B (2026-11-29): the shells served live from the AAS window, the values read when asked.</summary>
+public class AasLiveTests
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+    private static void Run(Func<OpcUaPlugin, InternalElementType, Task> body, bool plant = true)
+    {
+        ProvideConverter();
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-aaslive-").FullName;
+        try
+        {
+            OnUiThread(async () =>
+            {
+                var window = new Window { Width = 1000, Height = 800, ShowInTaskbar = false, Left = -4000 };
+                var plugin = new OpcUaPlugin { ClientPkiRoot = Path.Combine(pki, "client") };
+                window.Content = plugin;
+                try
+                {
+                    window.Show();
+                    var document = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+                    var station = document.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Drilling");
+                    var speed = station.InternalElement.Append("Speed");
+                    speed.Attribute.Append("Value").AttributeDataType = "xs:double";
+                    AnnexANodeId.Write(speed, new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.Numeric, "1167"));
+                    plugin.DocumentLoaded(document);
+                    plugin.ChangeSelectedObject(station);
+                    if (plant)
+                    {
+                        await plugin.StartPracticePlantAsync(FreePort(), Path.Combine(pki, "server"));
+                        var url = plugin.PracticePlant!.EndpointUrl;
+                        var client = await UaClient.ConnectAsync(new UaConnectOptions { EndpointUrl = url, UseSecurity = false, PkiRoot = Path.Combine(pki, "client") });
+                        await plugin.AttachClientAsync(client, url);
+                    }
+                    await body(plugin, station);
+                }
+                finally
+                {
+                    await plugin.StopAasServerAsync();
+                    await plugin.DisconnectAsync();
+                    await plugin.StopPracticePlantAsync();
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(pki, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static string ValuesPath(InternalElementType station) =>
+        $"/submodels/{AasApi.Encode($"urn:aml:{Uri.EscapeDataString(station.ID)}/sm/BoundValues")}/$value";
+
+    [Fact]
+    public void Served_live_the_values_are_read_when_asked()
+    {
+        (HttpStatusCode Status, string Body, string Addresses) seen = default;
+        Run(async (plugin, station) =>
+        {
+            plugin.ShowAas = async w =>
+            {
+                await w.StartServingAsync(port: 0);
+                var answer = await Http.GetAsync(plugin.AasServer!.Urls[0] + ValuesPath(station));
+                seen = (answer.StatusCode, await answer.Content.ReadAsStringAsync(), w.AddressText);
+            };
+            await plugin.ShowAasWindowAsync();
+        });
+
+        Assert.Equal(HttpStatusCode.OK, seen.Status);
+        Assert.True(JsonNode.Parse(seen.Body)!["Speed"]!.GetValue<double>() > 0);
+        Assert.Contains("http://127.0.0.1:", seen.Addresses);
+    }
+
+    [Fact]
+    public void Without_a_server_connected_serving_is_not_offered()
+    {
+        bool enabled = true;
+        Run(async plugin =>
+        {
+            plugin.ShowAas = w => { enabled = w.ServeEnabled; return Task.CompletedTask; };
+            await plugin.ShowAasWindowAsync();
+        }, plant: false);
+
+        Assert.False(enabled);
+    }
+
+    [Fact]
+    public void An_element_removed_meanwhile_is_answered_as_unavailable()
+    {
+        HttpStatusCode status = default;
+        Run(async (plugin, station) =>
+        {
+            plugin.ShowAas = async w =>
+            {
+                await w.StartServingAsync(port: 0);
+                var path = ValuesPath(station);
+                station.Remove();
+                status = (await Http.GetAsync(plugin.AasServer!.Urls[0] + path)).StatusCode;
+            };
+            await plugin.ShowAasWindowAsync();
+        });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+    }
+
+    [Fact]
+    public void Stopped_the_shells_are_no_longer_served()
+    {
+        (bool Running, Type? Failure) seen = default;
+        Run(async (plugin, station) =>
+        {
+            plugin.ShowAas = async w =>
+            {
+                await w.StartServingAsync(port: 0);
+                var url = plugin.AasServer!.Urls[0] + ValuesPath(station);
+                await w.StopServingAsync();
+                try { await Http.GetAsync(url); }
+                catch (Exception ex) { seen.Failure = ex.GetType(); }
+                seen.Running = plugin.AasServer != null;
+            };
+            await plugin.ShowAasWindowAsync();
+        });
+
+        Assert.False(seen.Running);
+        Assert.Equal(typeof(HttpRequestException), seen.Failure);
+    }
+
+    private static void Run(Func<OpcUaPlugin, Task> body, bool plant) => Run((p, _) => body(p), plant);
+}

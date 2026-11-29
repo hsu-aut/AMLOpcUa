@@ -9,7 +9,7 @@ minor versions.
 
 ### Added
 
-- **Asset Administration Shell…** (Server › More ▾): the bindings as AAS, a shell per station, with an Asset Interfaces Description (IDTA 02017-1-1), the values, and an Asset Interfaces Mapping Configuration (IDTA 02027, 2.0) between them; as AASX or JSON (docs/aas.md).
+- **Asset Administration Shell…** (Server › More ▾): the bindings as AAS, a shell per station, with an Asset Interfaces Description (IDTA 02017-1-1), the values, and an Asset Interfaces Mapping Configuration (IDTA 02027, 2.0) between them; as AASX or JSON, or served live as an AAS repository for reading (AAS API, Part 2) with the values read at each request (docs/aas.md).
 - **Station profile as PDF…** (Server › More ▾): a page per station below the element selected, with its properties, its bound values with their limits and alarms, and the values read now when a server is connected.
 - **Before and after…** (Server › More ▾): keep the state of every bound value as a file, compare with it later (changed, added, missing, not read, same), with a tolerance for numbers; what makes a comparison doubtful (servers that did not answer, bindings no server read, another document) is said beside it; the comparison as CSV in the notation of the spreadsheet.
 - **Live values as a web page…** (Server › More ▾): the bound values of the document as a small read-only page for a browser, on this computer or, when asked, in the network; the address carries a key.

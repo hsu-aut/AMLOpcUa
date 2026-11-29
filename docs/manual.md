@@ -1488,7 +1488,9 @@ BoundValues with the values (read now with **With the values read now**, a serve
 Asset Interfaces Mapping Configuration (IDTA 02027, 2.0) from each variable to its value, so that an
 AAS runtime keeps the values live. **Save…** writes an AASX package or, with the extension .json,
 the AAS environment as JSON. What could not be done as asked (a server not connected, a binding
-without a node) is said below. Details in [aas.md](aas.md).
+without a node) is said below. **Serve live** serves the shells as an AAS repository for reading
+(AAS API, Part 2) at the base address shown, with the values read at each request, until you stop
+it or close the editor; it needs a server connected. Details in [aas.md](aas.md).
 
 ### Live values as a web page
 

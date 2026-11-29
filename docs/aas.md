@@ -76,8 +76,39 @@ letter, unique by `_2`, `_3`.
 The tests read every environment with the reference library AasCore.Aas3_0 and check it against the
 metamodel's constraints.
 
+## Served live
+
+**Serve live** in the same window serves the shells as an AAS repository and a Submodel repository
+for reading (IDTA 01002, Part 2, HTTP/REST), at `http://127.0.0.1:48481/<key>` (with **Also for other
+computers in the network** also at this computer's addresses and name). An AAS client takes that
+as its base address. Every request builds the shells from the document as it is then, with the
+values read then (requests within a second share one reading). It runs until **Stop serving** or
+the editor closes; it needs a server connected.
+
+Served (GET only; other methods 405):
+
+| Path | Answer |
+|------|--------|
+| `/shells` | the shells, as a page (`paging_metadata`, `result`); `idShort`, `limit`, `cursor` |
+| `/shells/{id}` | a shell |
+| `/shells/{id}/asset-information` | its asset information |
+| `/shells/{id}/submodel-refs` | its references to submodels, as a page |
+| `/shells/{id}/submodels/{sm}…` | a submodel of the shell, and below it as under `/submodels/{sm}` |
+| `/submodels` | the submodels, as a page; `idShort`, `semanticId`, `limit`, `cursor` |
+| `/submodels/{sm}` | a submodel |
+| `/submodels/{sm}/$value` | its values in the value-only form (`{"Speed": 1450.5}`) |
+| `/submodels/{sm}/submodel-elements` | its elements, as a page |
+| `/submodels/{sm}/submodel-elements/{idShortPath}` | an element (`A.B`, `List[0]`) |
+| `…/{idShortPath}/$value` | its value in the value-only form |
+| `/description` | no profile claimed |
+
+Ids and the semanticId filter are base64url without padding. Errors come as
+`{"messages":[{"code","messageType","text","timestamp"}]}`: 400 (no base64url, no idShortPath),
+403 (no key), 404, 405, 503 (the element is gone, no server connected, a command running),
+504 (the values took longer than six seconds). The read profiles of Part 2 (SSP-002) are not claimed:
+`$metadata`, `$reference`, `$path`, `level` and `extent` are not served.
+
 ## Not yet
 
-- Serving the shells live (AAS HTTP API) from the plugin: stage B.
 - Writing (AID 1.1 covers reading and observing only), methods, events.
 - The security of an OPC UA server in detail (`opcua_channel_sc`, `opcua_authentication_sc`).

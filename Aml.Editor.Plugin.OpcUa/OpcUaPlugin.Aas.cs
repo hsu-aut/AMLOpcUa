@@ -1,9 +1,11 @@
-// Server › More › Asset Administration Shell… (idea 29, stage A, 2026-11-29): the bindings below the
-// element selected as Asset Administration Shells, a shell per station, each with an Asset
-// Interfaces Description, the values (read now when a server is connected) and an Asset Interfaces
-// Mapping Configuration between the two (OpcUaAml.Server.AasExport); saved as AASX or as JSON.
+// Server › More › Asset Administration Shell… (idea 29, 2026-11-29): the bindings below the element
+// selected as Asset Administration Shells, a shell per station, each with an Asset Interfaces
+// Description, the values (read now when a server is connected) and an Asset Interfaces Mapping
+// Configuration between the two (OpcUaAml.Server.AasExport); saved as AASX or as JSON (stage A), or
+// served live as an AAS repository for reading, the values read when asked (AasHttpServer, stage B).
 
 using System.IO;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using Aml.Editor.Plugin.OpcUa.Diagnostics;
@@ -30,6 +32,65 @@ public partial class OpcUaPlugin
     /// <summary>The servers connected, as an AAS export names them.</summary>
     internal IReadOnlyList<AasServer> AasServers =>
         _connections.Select(c => new AasServer(c.Name, c.Client.EndpointUrl, c.Client.Secured, c.Client.ServerUri)).ToList();
+
+    /// <summary>Port of the shells served unless changed (the live page has 48480).</summary>
+    internal const int AasPort = 48481;
+
+    private AasHttpServer? _aasServer;
+    private (InternalElementType Element, bool PerChild)? _aasServed;
+
+    /// <summary>The shells served, or null.</summary>
+    internal AasHttpServer? AasServer => _aasServer;
+
+    /// <summary>The element whose shells are served, or null.</summary>
+    internal InternalElementType? AasServedElement => _aasServer == null ? null : _aasServed?.Element;
+
+    /// <summary>
+    /// Serves the shells of <paramref name="element"/> live; <paramref name="port"/> 0 takes any free one. Shells served
+    /// before stop once the new ones run (at the same port, first).
+    /// </summary>
+    internal async Task<AasHttpServer> StartAasServerAsync(InternalElementType element, bool perChild, int port, bool network)
+    {
+        var old = _aasServer;
+        if (old != null && old.Port == port) await StopAasServerAsync();
+        var server = await AasHttpServer.StartAsync(port, network, EnvironmentForServerAsync);
+        if (_aasServer is { } running && !ReferenceEquals(running, server)) await running.DisposeAsync();
+        _aasServer = server;
+        _aasServed = (element, perChild);
+        PluginLog.Info($"Asset Administration Shells of {StationProfile.PathOf(element)} served at {string.Join(", ", server.Urls.Select(u => u[..u.LastIndexOf('/')]))}{(network ? ", to the network" : "")}.");
+        return server;
+    }
+
+    internal async Task StopAasServerAsync()
+    {
+        if (_aasServer is not { } server) return;
+        _aasServer = null;
+        _aasServed = null;
+        await server.DisposeAsync();
+        PluginLog.Info("Asset Administration Shells no longer served.");
+    }
+
+    /// <summary>
+    /// The shells as they are now, with the values read now: built on the UI thread, where the document may be read,
+    /// at background priority so the editor's input comes first; what keeps them from being given says why.
+    /// </summary>
+    private Task<JsonObject> EnvironmentForServerAsync(CancellationToken ct) =>
+        Dispatcher.InvokeAsync(async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_released || _aasServed is not var (element, perChild)) throw new AasUnavailableException("The shells are no longer served.");
+            var document = _document;
+            if (document == null || !ReferenceEquals(element.CAEXDocument, document) || element.Node.Parent == null)
+                throw new AasUnavailableException("The element of the shells is no longer in the document open.");
+            if (_connections.Count == 0) throw new AasUnavailableException("No server is connected: the values cannot be read.");
+            // A command changing the document between two of its steps would be read half done.
+            if (_busy) throw new AasUnavailableException("A command is running; ask again in a moment.");
+            var answer = await BoundValueQuery.ReadAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
+                new BoundValueElement(element.ID, StationProfile.PathOf(element)), int.MaxValue, () => DateTimeOffset.Now, ct);
+            if (!ReferenceEquals(document, _document)) throw new AasUnavailableException("Another document was opened meanwhile.");
+            if (answer.Refused != null) throw new AasUnavailableException(string.Join(" ", answer.Problems));
+            return AasExport.Build(document, element, perChild, answer, AasServers).Environment;
+        }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
 }
 
 /// <summary>Choose the element and the shells, save them as AASX or JSON.</summary>
@@ -42,6 +103,9 @@ public sealed class AasWindow : Window
     private readonly TextBlock _elementText = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _message = DialogKit.Message();
     private readonly Button _save = DialogKit.Action(L.T("Save…"), primary: true);
+    private readonly Button _serve = DialogKit.Action(L.T("Serve live"));
+    private readonly CheckBox _network = new() { Margin = new Thickness(0, 6, 0, 0) };
+    private readonly TextBox _addresses = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), Margin = new Thickness(0, 6, 0, 0) };
     private bool _saving, _closed;
     private CancellationTokenSource? _reading;
 
@@ -51,6 +115,9 @@ public sealed class AasWindow : Window
     internal bool PerChild { get => _perChild.IsChecked == true; set => _perChild.IsChecked = value; }
     internal bool WithValues { get => _values.IsChecked == true; set => _values.IsChecked = value; }
     internal string MessageText => string.Concat(_message.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
+    internal bool ServeEnabled => _serve.IsEnabled;
+    internal bool Network { get => _network.IsChecked == true; set => _network.IsChecked = value; }
+    internal string AddressText => _addresses.Text;
 
     public AasWindow(OpcUaPlugin plugin)
     {
@@ -77,9 +144,55 @@ public sealed class AasWindow : Window
 
         _save.IsEnabled = _element != null;
         _save.Click += async (_, __) => await SaveAsync();
+
+        body.Children.Add(new TextBlock { Text = L.T("Serve live"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 0) });
+        body.Children.Add(new TextBlock
+        {
+            Text = L.T("As an AAS repository for reading (AAS API, Part 2): a client given the base address below reads the shells, with the values read at each request."),
+            TextWrapping = TextWrapping.Wrap, Foreground = DialogKit.Muted,
+        });
+        _network.Content = L.T("Also for other computers in the network");
+        body.Children.Add(_network);
+        body.Children.Add(_addresses);
+        _serve.Click += async (_, __) => { if (_plugin.AasServer == null) await StartServingAsync(); else await StopServingAsync(); };
+        ShowServing();
         DialogKit.Frame(this, "", DialogKit.Exchange, L.T("Asset Administration Shell"),
             L.T("The bindings as Asset Administration Shells, one for each station: an Asset Interfaces Description of the OPC UA variables, the values, and a Mapping Configuration between them, so that an AAS runtime keeps the values live. As AASX or JSON."),
-            body, _message, _save, DialogKit.Action(L.T("Close"), cancel: true));
+            body, _message, _save, _serve, DialogKit.Action(L.T("Close"), cancel: true));
+    }
+
+    private void ShowServing()
+    {
+        var server = _plugin.AasServer;
+        _serve.Content = server == null ? L.T("Serve live") : L.T("Stop serving");
+        _serve.IsEnabled = server != null || (_element != null && _plugin.AnyConnected);
+        _network.IsEnabled = server == null;
+        _addresses.Visibility = server == null ? Visibility.Collapsed : Visibility.Visible;
+        _addresses.Text = server == null ? "" : L.T("Base address: {0}", string.Join("\n", server.Urls))
+            + (_plugin.AasServedElement is { } served && served.Node != _element?.Node ? "\n" + L.T("Serves the shells of {0}.", StationProfile.PathOf(served)) : "");
+        if (server == null && _element != null && !_plugin.AnyConnected) _serve.ToolTip = L.T("Connect to a server first: the values are read at each request.");
+    }
+
+    internal async Task StartServingAsync(int port = OpcUaPlugin.AasPort)
+    {
+        if (_element == null || !_plugin.AnyConnected) return;
+        try
+        {
+            await _plugin.StartAasServerAsync(_element, PerChild, port, Network);
+            DialogKit.ShowInfo(_message, L.T("Served live until you stop it or close the editor."));
+        }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            DialogKit.ShowError(_message, L.T("The port {0} is taken: {1}", port, ex.Message));
+        }
+        ShowServing();
+    }
+
+    internal async Task StopServingAsync()
+    {
+        await _plugin.StopAasServerAsync();
+        DialogKit.ShowInfo(_message, L.T("No longer served."));
+        ShowServing();
     }
 
     internal async Task SaveAsync()

@@ -369,6 +369,9 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         // The page of live values goes with the plugin: it stops at once, nothing is waited for.
         _ = _livePage?.DisposeAsync().AsTask();
         _livePage = null;
+        // So do the shells served live.
+        _ = _aasServer?.DisposeAsync().AsTask();
+        _aasServer = null;
         RefreshAssistantPipe();
         try { _closing.Cancel(); }
         catch (ObjectDisposedException) { /* shutting down */ }

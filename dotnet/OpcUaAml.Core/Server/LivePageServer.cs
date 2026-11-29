@@ -4,11 +4,9 @@
 // address (?t=…) keeps chance visitors out; it is no password. On this computer only unless
 // network is asked for.
 //
-// A small HTTP server of its own over TcpListener: HttpListener needs a URL reservation with
-// administrator rights for anything but localhost. One request per connection, then it closes.
-// Off the caller's thread throughout (it is the editor's UI thread): accepting, reading and
-// stopping never wait for it (review 2026-11-29). At most MaxConnections at once, each given two
-// seconds for its request; tablets asking within a second share one read of the values.
+// Served by ReadOnlyHttpServer (TcpListener, one request per connection, at most MaxConnections,
+// two seconds for a request; moved there for the AAS served live, 2026-11-29); tablets asking
+// within a second share one read of the values (SharedCall).
 
 using System.Net;
 using System.Net.NetworkInformation;
@@ -25,56 +23,31 @@ public sealed record LivePageTexts(string Language, string Connecting, string No
     public static LivePageTexts English { get; } = new("en", "Connecting …", "No values", "value(s), read", "from", "No answer");
 }
 
-public sealed class LivePageServer : IAsyncDisposable
+public sealed class LivePageServer : ReadOnlyHttpServer
 {
     /// <summary>Connections served at once; one more is closed at once (a slow or silent client cannot gather them).</summary>
-    public const int MaxConnections = 64;
+    public new const int MaxConnections = ReadOnlyHttpServer.MaxConnections;
 
-    private const int MaxRequest = 8 * 1024;
-    private static readonly TimeSpan RequestTime = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ValuesTime = TimeSpan.FromSeconds(4);
-    private static readonly TimeSpan WriteTime = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan Shared = TimeSpan.FromSeconds(1);
 
-    private readonly TcpListener _listener;
-    private readonly Func<CancellationToken, Task<string>> _values;
     private readonly string _page;
-    private readonly CancellationTokenSource _stop = new();
-    private readonly object _gate = new();
-    private Task<string>? _read;
-    private DateTime _readStarted;
-    private int _open;
-    private Task? _accepting;
+    private readonly SharedCall<string> _read;
 
     /// <summary>The key every request has to carry (?t=…).</summary>
     public string Token { get; }
 
-    public int Port { get; }
-
-    /// <summary>Whether other computers reach it, not only this one.</summary>
-    public bool Network { get; }
-
     /// <summary>The addresses to open, with the key: this computer's, and with network its addresses and name too.</summary>
     public IReadOnlyList<string> Urls { get; }
 
-    /// <summary>Connections being served now.</summary>
-    public int Open => Volatile.Read(ref _open);
-
     private LivePageServer(TcpListener listener, bool network, string title, Func<CancellationToken, Task<string>> values, LivePageTexts texts)
+        : base(listener, network)
     {
-        _listener = listener;
-        _values = values;
-        Network = network;
         Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
-        Port = ((IPEndPoint)listener.LocalEndpoint).Port;
         _page = LivePage.Html(title, Token, texts);
+        _read = new SharedCall<string>(values, Shared, ValuesTime, Stopping);
         var urls = new List<string> { $"http://127.0.0.1:{Port}/?t={Token}" };
-        if (network)
-        {
-            urls.AddRange(OwnAddresses().Select(a => $"http://{a}:{Port}/?t={Token}"));
-            try { urls.Add($"http://{Dns.GetHostName()}:{Port}/?t={Token}"); }
-            catch (SocketException) { /* the addresses do */ }
-        }
+        if (network) urls.AddRange(OwnHosts().Select(h => $"http://{h}:{Port}/?t={Token}"));
         Urls = urls;
     }
 
@@ -85,14 +58,7 @@ public sealed class LivePageServer : IAsyncDisposable
     public static Task<LivePageServer> StartAsync(int port, bool network, string title, Func<CancellationToken, Task<string>> values,
         LivePageTexts? texts = null)
     {
-        TcpListener listener;
-        if (network)
-        {
-            listener = new TcpListener(IPAddress.IPv6Any, port);
-            listener.Server.DualMode = true;
-        }
-        else listener = new TcpListener(IPAddress.Loopback, port);
-        listener.Start();
+        var listener = Listen(port, network);
         LivePageServer server;
         try { server = new LivePageServer(listener, network, title, values, texts ?? LivePageTexts.English); }
         catch
@@ -100,160 +66,34 @@ public sealed class LivePageServer : IAsyncDisposable
             listener.Stop();
             throw;
         }
-        server._accepting = Task.Run(server.AcceptAsync);
+        server.Begin();
         return Task.FromResult(server);
     }
 
-    /// <summary>This computer's IPv4 addresses, those of adapters with a gateway first; no link-local ones (169.254).</summary>
-    private static IEnumerable<string> OwnAddresses()
+    private const string PageHeaders =
+        "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n";
+
+    protected override async Task<HttpAnswer> AnswerAsync(string method, string target)
     {
+        var q = target.IndexOf('?');
+        var path = q < 0 ? target : target[..q];
+        string? token = null;
+        if (q >= 0)
+            foreach (var pair in target[(q + 1)..].Split('&'))
+                if (pair.StartsWith("t=", StringComparison.Ordinal)) token = Uri.UnescapeDataString(pair[2..]);
+        if (path is not ("/" or "/index.html" or "/values")) return new HttpAnswer(404, "text/plain", "Not found.", PageHeaders);
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(token ?? ""), Encoding.ASCII.GetBytes(Token)))
+            return new HttpAnswer(403, "text/plain", "The address lacks its key; open the one the plugin shows.", PageHeaders);
+        if (method != "GET") return new HttpAnswer(405, "text/plain", "Only reading.", PageHeaders);
+        if (path != "/values") return new HttpAnswer(200, "text/html; charset=utf-8", _page, PageHeaders);
         try
         {
-            return NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-                .Select(n => n.GetIPProperties())
-                .OrderByDescending(p => p.GatewayAddresses.Count > 0)
-                .SelectMany(p => p.UnicastAddresses)
-                .Select(a => a.Address)
-                .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !a.ToString().StartsWith("169.254.", StringComparison.Ordinal))
-                .Select(a => a.ToString()).Distinct().ToList();
+            var json = await _read.Get().WaitAsync(ValuesTime, Stopping).ConfigureAwait(false);
+            return new HttpAnswer(200, "application/json; charset=utf-8", json, PageHeaders);
         }
-        catch (NetworkInformationException) { return []; }
-    }
-
-    private async Task AcceptAsync()
-    {
-        while (!_stop.IsCancellationRequested)
-        {
-            TcpClient client;
-            try { client = await _listener.AcceptTcpClientAsync(_stop.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
-            catch (ObjectDisposedException) { return; }
-            catch (SocketException) when (_stop.IsCancellationRequested) { return; }
-            if (Interlocked.Increment(ref _open) > MaxConnections)
-            {
-                Interlocked.Decrement(ref _open);
-                client.Dispose();
-                continue;
-            }
-            _ = Task.Run(() => ServeAsync(client));
-        }
-    }
-
-    private async Task ServeAsync(TcpClient client)
-    {
-        try
-        {
-            using (client)
-            {
-                var stream = client.GetStream();
-                (string Method, string Path, string? Token)? request;
-                using (var reading = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token))
-                {
-                    reading.CancelAfter(RequestTime);
-                    request = await ReadRequestAsync(stream, reading.Token).ConfigureAwait(false);
-                }
-                var (status, type, body) = request == null ? (400, "text/plain", "Bad request.") : await AnswerAsync(request.Value).ConfigureAwait(false);
-                using var writing = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-                writing.CancelAfter(WriteTime);
-                await WriteAsync(stream, status, type, body, writing.Token).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
-        {
-            // The client went, took too long or sent too much, or the server stopped: nothing to answer.
-        }
-        finally { Interlocked.Decrement(ref _open); }
-    }
-
-    private static async Task<(string Method, string Path, string? Token)?> ReadRequestAsync(NetworkStream stream, CancellationToken ct)
-    {
-        var buffer = new byte[MaxRequest];
-        var length = 0;
-        while (true)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(length, buffer.Length - length), ct).ConfigureAwait(false);
-            if (read == 0) return null;
-            // Only what just came can end the head: no rescanning of the whole buffer at every byte.
-            var from = Math.Max(0, length - 3);
-            length += read;
-            var end = -1;
-            for (var i = from; i < length - 1 && end < 0; i++)
-                if (buffer[i] == '\n' && (buffer[i + 1] == '\n' || (buffer[i + 1] == '\r' && i + 2 < length && buffer[i + 2] == '\n'))) end = i;
-            if (end >= 0)
-            {
-                var first = Array.IndexOf(buffer, (byte)'\n', 0, length);
-                var line = Encoding.ASCII.GetString(buffer, 0, first).TrimEnd('\r').Split(' ');
-                if (line.Length < 3 || !line[2].StartsWith("HTTP/", StringComparison.Ordinal)) return null;
-                var target = line[1];
-                var q = target.IndexOf('?');
-                var path = q < 0 ? target : target[..q];
-                string? token = null;
-                if (q >= 0)
-                    foreach (var pair in target[(q + 1)..].Split('&'))
-                        if (pair.StartsWith("t=", StringComparison.Ordinal)) token = Uri.UnescapeDataString(pair[2..]);
-                return (line[0], path, token);
-            }
-            if (length == buffer.Length) return null;
-        }
-    }
-
-    private async Task<(int, string, string)> AnswerAsync((string Method, string Path, string? Token) request)
-    {
-        if (request.Path is not ("/" or "/index.html" or "/values")) return (404, "text/plain", "Not found.");
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(request.Token ?? ""), Encoding.ASCII.GetBytes(Token)))
-            return (403, "text/plain", "The address lacks its key; open the one the plugin shows.");
-        if (request.Method != "GET") return (405, "text/plain", "Only reading.");
-        if (request.Path != "/values") return (200, "text/html; charset=utf-8", _page);
-        var read = SharedRead();
-        try
-        {
-            var json = await read.WaitAsync(ValuesTime, _stop.Token).ConfigureAwait(false);
-            return (200, "application/json; charset=utf-8", json);
-        }
-        catch (TimeoutException) { return (504, "text/plain; charset=utf-8", "The plugin did not answer in time."); }
-        catch (OperationCanceledException) when (!_stop.IsCancellationRequested) { return (504, "text/plain; charset=utf-8", "The plugin did not answer in time."); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { return (500, "text/plain; charset=utf-8", ex.Message); }
-    }
-
-    /// <summary>The read under way or done less than a second ago, else a new one with four seconds.</summary>
-    private Task<string> SharedRead()
-    {
-        lock (_gate)
-        {
-            if (_read != null && (!_read.IsCompleted || (DateTime.UtcNow - _readStarted < Shared && _read.IsCompletedSuccessfully))) return _read;
-            _readStarted = DateTime.UtcNow;
-            var deadline = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-            deadline.CancelAfter(ValuesTime);
-            _read = Task.Run(async () =>
-            {
-                try { return await _values(deadline.Token).ConfigureAwait(false); }
-                finally { deadline.Dispose(); }
-            });
-            return _read;
-        }
-    }
-
-    private static async Task WriteAsync(NetworkStream stream, int status, string type, string body, CancellationToken ct)
-    {
-        var bytes = Encoding.UTF8.GetBytes(body);
-        var reason = status switch { 200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", 504 => "Gateway Timeout", _ => "Internal Server Error" };
-        var head = $"HTTP/1.1 {status} {reason}\r\nContent-Type: {type}\r\nContent-Length: {bytes.Length}\r\n"
-                   + "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
-                   + "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n"
-                   + (status == 405 ? "Allow: GET\r\n" : "") + "Connection: close\r\n\r\n";
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct).ConfigureAwait(false);
-        await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
-        await stream.FlushAsync(ct).ConfigureAwait(false);
-    }
-
-    /// <summary>Stops at once: no new connection is taken from here on. What is under way ends by itself.</summary>
-    public ValueTask DisposeAsync()
-    {
-        if (_stop.IsCancellationRequested) return ValueTask.CompletedTask;
-        _stop.Cancel();
-        _listener.Stop();
-        return ValueTask.CompletedTask;
+        catch (TimeoutException) { return new HttpAnswer(504, "text/plain; charset=utf-8", "The plugin did not answer in time.", PageHeaders); }
+        catch (OperationCanceledException) when (!Stopping.IsCancellationRequested) { return new HttpAnswer(504, "text/plain; charset=utf-8", "The plugin did not answer in time.", PageHeaders); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return new HttpAnswer(500, "text/plain; charset=utf-8", ex.Message, PageHeaders); }
     }
 }
 
