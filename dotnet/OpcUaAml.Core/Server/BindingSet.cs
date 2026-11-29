@@ -20,7 +20,14 @@ public sealed class BindingSet
 {
     private readonly Dictionary<XElement, (string What, string Binding)> _entries;
 
-    private BindingSet(Dictionary<XElement, (string What, string Binding)> entries) => _entries = entries;
+    private BindingSet(Dictionary<XElement, (string What, string Binding)> entries, IReadOnlyList<BoundBinding> bindings)
+    {
+        _entries = entries;
+        Bindings = bindings;
+    }
+
+    /// <summary>Each binding, in document order: the element that holds it, its attribute, and what it is bound to.</summary>
+    public IReadOnlyList<BoundBinding> Bindings { get; }
 
     /// <summary>How many values are bound.</summary>
     public int Count => _entries.Count;
@@ -39,16 +46,26 @@ public sealed class BindingSet
     public static BindingSet Of(CAEXDocument doc)
     {
         var entries = new Dictionary<XElement, (string, string)>();
+        var bindings = new List<BoundBinding>();
         foreach (var ie in doc.CAEXFile.InstanceHierarchy.SelectMany(ih => ih.Descendants<InternalElementType>()))
         {
             if (ie.Attribute["Value"] != null && Binding(() => AnnexANodeId.IndirectOf(ie)?.ToString() ?? AnnexANodeId.Of(ie)?.ToString()) is { } nodeId)
+            {
                 entries[ie.Node] = (ie.Name, nodeId);
+                bindings.Add(new BoundBinding(ie, ie.Attribute["Value"], true, nodeId));
+            }
             foreach (var legacy in AllAttributes(ie).Where(LegacyOpcUaVariable.IsBound))
+            {
                 entries[legacy.Node] = ($"{ie.Name}/{legacy.Name}", Binding(() => LegacyOpcUaVariable.Read(legacy).ToString()) ?? "");
+                bindings.Add(new BoundBinding(ie, legacy, false, entries[legacy.Node].Item2));
+            }
             foreach (var dv in ie.Attribute.Where(BprDataVariable.IsDataVariable))
+            {
                 entries[dv.Node] = ($"{ie.Name}/{dv.Name}", Binding(() => BprDataVariable.Read(dv, doc).ToString()) ?? "");
+                bindings.Add(new BoundBinding(ie, dv, false, entries[dv.Node].Item2));
+            }
         }
-        return new BindingSet(entries);
+        return new BindingSet(entries, bindings);
     }
 
     /// <summary>A binding as text; one the document holds but cannot be read is a binding all the same.</summary>
@@ -72,3 +89,9 @@ public sealed class BindingSet
     private static IEnumerable<AttributeType> AllAttributes(IObjectWithAttributes owner) =>
         owner.Attribute.SelectMany(a => new[] { a }.Concat(AllAttributes(a)));
 }
+
+/// <summary>
+/// A binding as the document holds it: the element, the attribute bound (its Value for an element's
+/// NodeId, which <paramref name="ElementValue"/> says), and the binding as text.
+/// </summary>
+public sealed record BoundBinding(InternalElementType Owner, AttributeType? Attribute, bool ElementValue, string Binding);

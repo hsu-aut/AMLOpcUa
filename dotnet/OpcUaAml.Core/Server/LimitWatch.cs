@@ -226,19 +226,42 @@ public static class LimitWatch
         return limits;
     }
 
-    private static Limit? FromConstraint(ValueSnapshot.Target t, string path, AttributeValueRequirementType c)
+    private static Limit? FromConstraint(ValueSnapshot.Target t, string path, AttributeValueRequirementType c) => FromConstraint(t.Owner, path, t.Address, c);
+
+    /// <summary>
+    /// The limits the document sets for one binding, without a server: the constraints of its
+    /// attribute and, for the Value of an element, the alarms that watch the element. The address
+    /// is what the document says, unresolved.
+    /// </summary>
+    public static IReadOnlyList<Limit> OfBinding(InternalElementType owner, AttributeType? attribute, bool elementValue, UaNodeAddress address, IReadOnlyList<AlarmElement> alarms)
+    {
+        var path = BindingCheck.PathOf(owner, elementValue ? owner.Name : $"{owner.Name}/{attribute?.Name}");
+        var limits = new List<Limit>();
+        if (attribute != null)
+            foreach (var c in attribute.Constraint)
+                if (FromConstraint(owner, path, address, c) is { } limit) limits.Add(limit);
+        if (elementValue)
+            foreach (var a in alarms.Where(a => a.Input?.Node == owner.Node && AlarmElements.Problem(a) == null))
+            {
+                var kind = a.Kind switch { AlarmKind.High => LimitKind.AlarmHigh, AlarmKind.Low => LimitKind.AlarmLow, _ => LimitKind.AlarmState };
+                limits.Add(new Limit(owner, path, address, kind) { Bound = a.Limit, Normal = a.Normal, Name = a.Element.Name, Message = a.Message });
+            }
+        return limits;
+    }
+
+    private static Limit? FromConstraint(InternalElementType owner, string path, UaNodeAddress address, AttributeValueRequirementType c)
     {
         if (c.OrdinalScaledType is { Node: not null } ordinal)
         {
             var min = Limit.Number(ordinal.RequiredMinValue);
             var max = Limit.Number(ordinal.RequiredMaxValue);
             if (Limit.Number(ordinal.RequiredValue) is { } exactly) min = max = exactly;
-            return min == null && max == null ? null : new Limit(t.Owner, path, t.Address, LimitKind.Range) { Min = min, Max = max, Name = c.Name ?? "" };
+            return min == null && max == null ? null : new Limit(owner, path, address, LimitKind.Range) { Min = min, Max = max, Name = c.Name ?? "" };
         }
         if (c.NominalScaledType is { Node: not null } nominal)
         {
             var allowed = nominal.RequiredValue.Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
-            return allowed.Count == 0 ? null : new Limit(t.Owner, path, t.Address, LimitKind.Allowed) { Allowed = allowed, Name = c.Name ?? "" };
+            return allowed.Count == 0 ? null : new Limit(owner, path, address, LimitKind.Allowed) { Allowed = allowed, Name = c.Name ?? "" };
         }
         return null;
     }
