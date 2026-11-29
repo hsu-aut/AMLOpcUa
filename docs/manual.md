@@ -1451,8 +1451,15 @@ again and lists every binding: *changed* first, then *added* (bound now, not the
 (bound then, not now), *not read* (the server did not give a good value) and *same*. A binding is
 one value of one element at one node; an element bound to another node since is missing there and
 added here. Numbers are equal within the tolerance given (0: exactly), texts without case;
-**Only what differs** hides the same ones. **Save comparison…** writes the list as CSV with
-semicolons, for a spreadsheet or the commissioning report.
+**Only what differs** hides the same ones. **Save comparison…** writes the list as CSV in the
+notation of your spreadsheet (its list separator and decimal sign), for the commissioning report;
+each line names the node and the status before and after.
+
+The state is kept only when every server connected answered; bindings no server connected reads
+are not in it, and the message says how many. What makes a comparison doubtful is said in red
+above the list: a server that did not answer, bindings read by no server then or now (they show as
+added or missing), a state cut short, other servers than then, or a state kept of another
+document. Reading can be cancelled; while it runs the buttons wait.
 
 ### Live values as a web page
 

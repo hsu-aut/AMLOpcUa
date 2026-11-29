@@ -51,7 +51,7 @@ public class ValueComparisonTests
 
         var change = Assert.Single(ValueComparison.Compare(before, after));
         Assert.Equal(ValueChangeKind.NotRead, change.Kind);
-        Assert.Equal("BadNodeIdUnknown", change.Status);
+        Assert.Equal(("Good", "BadNodeIdUnknown"), (change.StatusBefore, change.StatusAfter));
     }
 
     [Fact]
@@ -73,14 +73,92 @@ public class ValueComparisonTests
     }
 
     [Fact]
-    public void The_comparison_is_written_as_csv_with_semicolons()
+    public void The_comparison_is_written_as_csv_in_the_notation_of_the_culture()
     {
-        var changes = ValueComparison.Compare(State("t1", Row("Plant/Speed", "1200", unit: "1/min")), State("t2", Row("Plant/Speed", "1450;5", unit: "1/min")));
+        var changes = ValueComparison.Compare(State("t1", Row("Plant/Speed", "1200.5", unit: "1/min")), State("t2", Row("Plant/Speed", "1450;5", unit: "1/min")));
 
-        var csv = ValueComparison.Csv(changes, "t1", "t2");
+        var lines = ValueComparison.Csv(changes, "t1", "t2", System.Globalization.CultureInfo.GetCultureInfo("de-DE")).TrimEnd().Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
 
-        var lines = csv.TrimEnd().Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
-        Assert.Equal("Change;Element;Attribute;Before (t1);After (t2);Unit;Node;Status", lines[0]);
-        Assert.Equal("changed;Plant/Speed;Value;1200;\"1450;5\";1/min;nsu=urn:p;i=1;Good", lines[1].Replace("\"nsu=urn:p;i=1\"", "nsu=urn:p;i=1"));
+        Assert.Equal("Change;Element;Attribute;Before (t1);After (t2);Unit;Node;Status before;Status after", lines[0]);
+        Assert.Equal("changed;Plant/Speed;Value;1200,5;\"1450;5\";1/min;\"nsu=urn:p;i=1\";Good;Good", lines[1]);
+    }
+
+    // Review 2026-11-29 (I2): the same key twice is paired in order; a change of the second is not lost.
+    [Fact]
+    public void Two_bindings_with_the_same_key_are_paired_in_order()
+    {
+        var before = State("t1", Row("Plant/X", "1"), Row("Plant/X", "2"));
+        var after = State("t2", Row("Plant/X", "1"), Row("Plant/X", "5"));
+
+        Assert.Equal(new[] { ValueChangeKind.Changed, ValueChangeKind.Same }, ValueComparison.Compare(before, after).Select(c => c.Kind));
+    }
+
+    // Review 2026-11-29 (M1, M2, M5): NaN equals NaN, large integers are compared exactly, a tolerance is a finite number of 0 or more.
+    [Fact]
+    public void Numbers_that_doubles_do_not_tell_apart_are_compared_as_they_are()
+    {
+        var before = State("t1", Row("A", "NaN"), Row("B", "Infinity"), Row("C", "9007199254740993"));
+        var after = State("t2", Row("A", "NaN"), Row("B", "Infinity"), Row("C", "9007199254740992"));
+
+        Assert.Equal(new[] { ("C", ValueChangeKind.Changed), ("A", ValueChangeKind.Same), ("B", ValueChangeKind.Same) },
+            ValueComparison.Compare(before, after).Select(c => (c.Path, c.Kind)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ValueComparison.Compare(before, after, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ValueComparison.Compare(before, after, double.NaN));
+    }
+
+    // Review 2026-11-29 (C1, I1, I3): what makes a comparison doubtful is said beside it.
+    [Fact]
+    public void What_makes_a_comparison_doubtful_is_said()
+    {
+        var before = new BoundValueAnswer { ReadAt = "t1", Servers = [new("Plant PLC", "opc.tcp://plc1:4840")], Values = [Row("A", "1")], Truncated = true };
+        var after = new BoundValueAnswer
+        {
+            ReadAt = "t2", Servers = [new("Practice plant", "opc.tcp://127.0.0.1:4840")], Values = [],
+            NotRead = 3, Problems = ["opc.tcp://plc2:4840 did not answer in time."],
+        };
+
+        var doubts = ValueComparison.Doubts(before, after, "Line 1", "Line 2").Select(d => d.Text).ToList();
+
+        Assert.Contains(doubts, d => d.Contains("did not answer", StringComparison.Ordinal));
+        Assert.Contains(doubts, d => d.Contains("3 binding(s)", StringComparison.Ordinal));
+        Assert.Contains(doubts, d => d.Contains("cut", StringComparison.Ordinal));
+        Assert.Contains(doubts, d => d.Contains("Plant PLC", StringComparison.Ordinal) && d.Contains("Practice plant", StringComparison.Ordinal));
+        Assert.Contains(doubts, d => d.Contains("Line 1", StringComparison.Ordinal) && d.Contains("Line 2", StringComparison.Ordinal));
+        Assert.Empty(ValueComparison.Doubts(State("t1", Row("A", "1")), State("t2", Row("A", "2")), "Same", "Same"));
+    }
+
+    // Review 2026-11-29 (I3): a state names the document it was kept of.
+    [Fact]
+    public void A_state_names_its_document()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"state-{Guid.NewGuid():N}.json");
+        try
+        {
+            ValueComparison.Save(State("t1", Row("A", "1")), path, "Plant line 1");
+
+            var (state, document) = ValueComparison.LoadWithDocument(path);
+
+            Assert.Equal("Plant line 1", document);
+            Assert.Equal("A", Assert.Single(state.Values).Path);
+        }
+        finally { File.Delete(path); }
+    }
+
+    // Review 2026-11-29 (I4): a file edited by hand, or of a later version, is refused, not compared.
+    [Theory]
+    [InlineData("{\"readAt\":\"t\",\"values\":null}")]
+    [InlineData("{\"readAt\":\"t\",\"values\":[null]}")]
+    [InlineData("{\"readAt\":\"t\",\"values\":[{}]}")]
+    [InlineData("{\"version\":99,\"readAt\":\"t\",\"values\":[]}")]
+    [InlineData("{\"readAt\":\"x\"}")]
+    public void A_file_that_is_no_usable_state_is_refused(string json)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"state-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, json);
+            Assert.Throws<FormatException>(() => ValueComparison.Load(path));
+        }
+        finally { File.Delete(path); }
     }
 }

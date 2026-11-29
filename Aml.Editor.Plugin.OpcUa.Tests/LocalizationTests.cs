@@ -43,6 +43,8 @@ public class LocalizationTests
         foreach (var format in OpcUaAml.Server.Limit.RuleFormats) keys.Add(format);
         // And what the check of an exercise found.
         foreach (var format in OpcUaAml.Exercises.OutcomeTexts.All) keys.Add(format);
+        // And what makes a comparison before and after doubtful.
+        foreach (var format in OpcUaAml.Server.DoubtTexts.All) keys.Add(format);
         return keys;
     }
 

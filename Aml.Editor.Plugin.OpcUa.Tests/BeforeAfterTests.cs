@@ -148,4 +148,96 @@ public class BeforeAfterTests
 
         Assert.Contains("junk.json", message);
     }
+
+    // Review 2026-11-29 (I3): a state kept of another document is compared, and the window says so.
+    [Fact]
+    public void A_state_of_another_document_is_said_beside_the_comparison()
+    {
+        string doubts = "";
+        Run(async (plugin, client, pki) =>
+        {
+            var state = Path.Combine(pki, "before.json");
+            plugin.ShowBeforeAfter = async w =>
+            {
+                w.ChooseStateToSave = () => state;
+                w.ChooseStateToCompare = () => state;
+                await w.SaveStateAsync();
+                File.WriteAllText(state, File.ReadAllText(state).Replace("\"document\": \"", "\"document\": \"Line 2 of "));
+                await w.CompareAsync();
+                doubts = w.DoubtsText;
+            };
+            await plugin.ShowBeforeAfterWindowAsync();
+        });
+
+        Assert.Contains("Line 2 of", doubts);
+    }
+
+    // Review 2026-11-29 (C1): a binding no server connected reads is said when the state is kept.
+    [Fact]
+    public void Keeping_a_state_says_what_no_server_read()
+    {
+        string message = "";
+        Run(async (plugin, client, pki) =>
+        {
+            var document = plugin.Document!;
+            var other = document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement.Append("Elsewhere");
+            other.Attribute.Append("Value");
+            AnnexANodeId.Write(other, new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.Numeric, "1142", "urn:elsewhere:Plant"));
+            plugin.ShowBeforeAfter = async w =>
+            {
+                w.ChooseStateToSave = () => Path.Combine(pki, "before.json");
+                await w.SaveStateAsync();
+                message = w.MessageText;
+            };
+            await plugin.ShowBeforeAfterWindowAsync();
+        });
+
+        Assert.Contains("read by no server", message);
+    }
+
+    // Review 2026-11-29 (I6): a second click while values are read starts nothing.
+    [Fact]
+    public void A_second_click_while_reading_starts_nothing()
+    {
+        int asked = 0;
+        Run(async (plugin, client, pki) =>
+        {
+            var state = Path.Combine(pki, "before.json");
+            plugin.ShowBeforeAfter = async w =>
+            {
+                w.ChooseStateToSave = () => state;
+                await w.SaveStateAsync();
+                w.ChooseStateToCompare = () => { asked++; return state; };
+                var first = w.CompareAsync();
+                var second = w.CompareAsync();
+                await Task.WhenAll(first, second);
+            };
+            await plugin.ShowBeforeAfterWindowAsync();
+        });
+
+        Assert.Equal(1, asked);
+    }
+
+    // Review 2026-11-29 (I7, editor run): a line names its node, and reads as words, not as a class name.
+    [Fact]
+    public void A_line_names_its_node_and_reads_as_words()
+    {
+        string line = "";
+        Run(async (plugin, client, pki) =>
+        {
+            var state = Path.Combine(pki, "before.json");
+            plugin.ShowBeforeAfter = async w =>
+            {
+                w.ChooseStateToSave = () => state;
+                w.ChooseStateToCompare = () => state;
+                await w.SaveStateAsync();
+                await w.CompareAsync();
+                line = w.Lines.Single();
+            };
+            await plugin.ShowBeforeAfterWindowAsync();
+        });
+
+        Assert.StartsWith("same: Plant/Drill/SpindleSpeed", line);
+        Assert.Contains("i=1167", line);
+    }
 }
