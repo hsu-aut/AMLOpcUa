@@ -160,4 +160,46 @@ public class StationProfileWindowTests
 
         Assert.Equal(1, printed);
     }
+
+    // Review 2026-11-29 (I4): whatever stops WebView2 from printing, the profile is saved as a web page.
+    [Fact]
+    public void Any_failure_of_printing_saves_a_web_page()
+    {
+        (bool Html, string Message) seen = default;
+        Run(async (plugin, _, pki) =>
+        {
+            var pdf = Path.Combine(pki, "profile.pdf");
+            plugin.ShowStationProfile = async w =>
+            {
+                w.ChooseFile = () => pdf;
+                w.Print = (_, _) => throw new InvalidOperationException("PrintToPdf is not supported");
+                await w.SaveAsync();
+                seen = (File.Exists(Path.ChangeExtension(pdf, ".html")), w.MessageText);
+            };
+            await plugin.ShowStationProfileWindowAsync();
+        });
+
+        Assert.True(seen.Html);
+        Assert.Contains("PrintToPdf is not supported", seen.Message);
+    }
+
+    // Review 2026-11-29 (I3): an element the query does not find by its ID is found by its path.
+    [Fact]
+    public void An_element_without_an_ID_still_gets_its_values()
+    {
+        string html = "";
+        Run(async (plugin, line, pki) =>
+        {
+            line.ID = "";
+            plugin.ShowStationProfile = async w =>
+            {
+                w.ChooseFile = () => Path.Combine(pki, "profile.pdf");
+                w.Print = (h, _) => { html = h; return Task.CompletedTask; };
+                await w.SaveAsync();
+            };
+            await plugin.ShowStationProfileWindowAsync();
+        }, plant: true);
+
+        Assert.Contains("Values read", html);
+    }
 }

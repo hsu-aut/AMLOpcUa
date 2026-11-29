@@ -69,7 +69,11 @@ public sealed record BoundValueRequest(int Version, BoundValueElement? Element, 
 public sealed record BoundValueServer(string Name, string Url);
 
 /// <summary>One bound value: its element, the attribute bound, the server and node, the value read (null when it could not be), its unit, the server's status.</summary>
-public sealed record BoundValueRow(string Id, string Path, string Attribute, string Server, string Node, string? Value, string? Unit, string Status);
+public sealed record BoundValueRow(string Id, string Path, string Attribute, string Server, string Node, string? Value, string? Unit, string Status)
+{
+    /// <summary>What keeps the binding in the document (BindingSet's key); not in the JSON, for telling apart bindings of one name.</summary>
+    internal XElement? Key { get; init; }
+}
 
 /// <summary>
 /// The answer: the values read, or why none (<see cref="Refused"/>: "off", "busy", "not connected",
@@ -144,7 +148,7 @@ public static class BoundValueQuery
                 {
                     var d = described[i];
                     var r = results[i];
-                    rows.Add((new BoundValueRow(d.Id, d.Path, d.Attribute, name, d.Node, r.Good ? r.ValueText : null, d.Unit, r.Status), d.Key));
+                    rows.Add((new BoundValueRow(d.Id, d.Path, d.Attribute, name, d.Node, r.Good ? r.ValueText : null, d.Unit, r.Status) { Key = d.Key }, d.Key));
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

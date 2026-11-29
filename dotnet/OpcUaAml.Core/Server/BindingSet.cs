@@ -52,17 +52,17 @@ public sealed class BindingSet
             if (ie.Attribute["Value"] != null && Binding(() => AnnexANodeId.IndirectOf(ie)?.ToString() ?? AnnexANodeId.Of(ie)?.ToString()) is { } nodeId)
             {
                 entries[ie.Node] = (ie.Name, nodeId);
-                bindings.Add(new BoundBinding(ie, ie.Attribute["Value"], true, nodeId));
+                bindings.Add(new BoundBinding(ie, ie.Attribute["Value"], true, nodeId, ie.Node));
             }
             foreach (var legacy in AllAttributes(ie).Where(LegacyOpcUaVariable.IsBound))
             {
                 entries[legacy.Node] = ($"{ie.Name}/{legacy.Name}", Binding(() => LegacyOpcUaVariable.Read(legacy).ToString()) ?? "");
-                bindings.Add(new BoundBinding(ie, legacy, false, entries[legacy.Node].Item2));
+                bindings.Add(new BoundBinding(ie, legacy, false, entries[legacy.Node].Item2, legacy.Node));
             }
             foreach (var dv in ie.Attribute.Where(BprDataVariable.IsDataVariable))
             {
                 entries[dv.Node] = ($"{ie.Name}/{dv.Name}", Binding(() => BprDataVariable.Read(dv, doc).ToString()) ?? "");
-                bindings.Add(new BoundBinding(ie, dv, false, entries[dv.Node].Item2));
+                bindings.Add(new BoundBinding(ie, dv, false, entries[dv.Node].Item2, dv.Node));
             }
         }
         return new BindingSet(entries, bindings);
@@ -92,6 +92,7 @@ public sealed class BindingSet
 
 /// <summary>
 /// A binding as the document holds it: the element, the attribute bound (its Value for an element's
-/// NodeId, which <paramref name="ElementValue"/> says), and the binding as text.
+/// NodeId, which <paramref name="ElementValue"/> says), the binding as text, and what keeps it in the document
+/// (the element for a NodeId, else the attribute), as BoundValueRow.Key.
 /// </summary>
-public sealed record BoundBinding(InternalElementType Owner, AttributeType? Attribute, bool ElementValue, string Binding);
+public sealed record BoundBinding(InternalElementType Owner, AttributeType? Attribute, bool ElementValue, string Binding, XElement Key);

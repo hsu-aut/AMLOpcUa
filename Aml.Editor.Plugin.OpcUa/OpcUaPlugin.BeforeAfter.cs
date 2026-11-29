@@ -45,9 +45,10 @@ public partial class OpcUaPlugin
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
         var state = await BoundValueQuery.ReadAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
-            under == null ? null : new BoundValueElement(under.ID, null), int.MaxValue, () => DateTimeOffset.Now, deadline.Token);
+            under == null ? null : new BoundValueElement(under.ID, StationProfile.PathOf(under)), int.MaxValue, () => DateTimeOffset.Now, deadline.Token);
         ct.ThrowIfCancellationRequested();
         if (!ReferenceEquals(document, _document)) return (null, L.T("Another document was opened meanwhile."));
+        if (state.Refused != null) return (null, L.T("The values could not be read: {0}", string.Join(" ", state.Problems)));
         return (state, null);
     }
 

@@ -96,7 +96,7 @@ public class StationProfileTests(DiDocument di) : IClassFixture<DiDocument>
         {
             ReadAt = "2026-11-29T10:00:00+01:00",
             Servers = [new BoundValueServer("Practice plant", "opc.tcp://127.0.0.1:4840")],
-            Values = [new BoundValueRow(speed.ID, "ProfileValues/Line/Drilling/Drill/Speed", "Value", "Practice plant", Node(1167).ToString(), "1450", "1/min", "Good")],
+            Values = [new BoundValueRow(speed.ID, "ProfileValues/Line/Drilling/Drill/Speed", "Value", "Practice plant", Node(1167).ToString(), "1450", "1/min", "Good") { Key = speed.Node }],
         };
 
         var profile = StationProfile.Build(di.Document, line, pagePerChild: true, values, document: "Plant");
@@ -119,7 +119,7 @@ public class StationProfileTests(DiDocument di) : IClassFixture<DiDocument>
         Assert.DoesNotContain("<script>alert", html);
         Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt; &amp; more", html);
         Assert.Contains("page-break-before", html);
-        Assert.Contains("Page 2 of 2", html);
+        Assert.Contains("Station 2 of 2", html);
         Assert.Contains("Values not read: no server connected.", html);
         Assert.Contains("allowed 0 to 3000", html);
     }
@@ -145,5 +145,47 @@ public class StationProfileTests(DiDocument di) : IClassFixture<DiDocument>
 
         Assert.Empty(Assert.Single(profile.Pages).Bindings);
         Assert.Contains("No value of it is bound.", StationProfile.Html(profile, En, "0.6.0"));
+    }
+
+    // Review 2026-11-29 (I1): a line with values of its own keeps them on a page of its own, first.
+    [Fact]
+    public void A_line_with_values_of_its_own_gets_its_own_page_first()
+    {
+        var (_, line, _) = Plant("ProfileOwn");
+        AnnexANodeId.Write(line, Node(1059));
+        line.Attribute.Append("Value").Value = "3";
+
+        var profile = StationProfile.Build(di.Document, line, pagePerChild: true, values: null, document: "Plant");
+
+        Assert.Equal(["Line", "Drilling", "Sorting"], profile.Pages.Select(p => p.Name));
+        Assert.Equal(["Line"], profile.Pages[0].Bindings.Select(b => b.Path));
+        // Its bound Value and its NodeId are no properties.
+        Assert.Empty(profile.Pages[0].Properties);
+    }
+
+    // Review 2026-11-29 (I2, M2): two attributes of one name on one element, each bound, are told apart.
+    [Fact]
+    public void Two_bound_attributes_of_one_name_on_one_element_are_told_apart()
+    {
+        var ih = di.Hierarchy("ProfileLegacy");
+        var axis = ih.InternalElement.Append("Axes");
+        foreach (var (outer, node) in new[] { ("Axis1", "ns=2;i=11"), ("Axis2", "ns=2;i=12") })
+        {
+            var position = axis.Attribute.Append(outer).Attribute.Append("Position");
+            var binding = position.Attribute.Append("aml-opcua-variable");
+            binding.Attribute.Append("ServerAddress").Value = "opc.tcp://plc:4840";
+            binding.Attribute.Append("VariableNodeId").Value = node;
+        }
+        var keys = BindingSet.Of(di.Document).Bindings.Where(b => b.Owner.Node == axis.Node).Select(b => b.Key).ToList();
+        var values = new BoundValueAnswer
+        {
+            ReadAt = "2026-11-29T10:00:00+01:00",
+            Values = keys.Select((k, i) => new BoundValueRow(axis.ID, "ProfileLegacy/Axes", "Position", "PLC", "ns=2;i=1" + (i + 1), (i + 1).ToString(CultureInfo.InvariantCulture), null, "Good") { Key = k }).ToList(),
+        };
+
+        var page = StationProfile.Build(di.Document, axis, pagePerChild: false, values, document: "Plant").Pages.Single();
+
+        Assert.Equal([("Axis1/Position", "1"), ("Axis2/Position", "2")], page.Bindings.Select(b => (b.Attribute, b.Value)));
+        Assert.Empty(page.Properties);
     }
 }

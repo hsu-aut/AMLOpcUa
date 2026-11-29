@@ -1469,7 +1469,10 @@ with the plant's documentation. Each page shows an element: its name, path, role
 description, its properties (attributes with a value that are not bound) and its bound values with
 unit, node and the limits and alarms the document sets for them. **A page for each element below
 that holds bindings** gives a line a page per station; it is ticked when two or more hold
-bindings. **With the values read now** (only with a server connected) reads the bound values below
+bindings. What the selected element holds itself (its own bound values and properties) then gets a
+page of its own, first. The foot counts the stations ("Station 2 of 5"); a station with many
+bindings goes on over more than one sheet. Bindings no server connected reads are counted in the
+notes on the last page. **With the values read now** (only with a server connected) reads the bound values below
 the element and puts each beside its binding; the foot of each page says when and from which
 server. Without a server the profile is made all the same, without values.
 

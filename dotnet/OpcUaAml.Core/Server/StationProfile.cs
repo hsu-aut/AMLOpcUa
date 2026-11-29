@@ -32,7 +32,7 @@ public sealed record ProfilePage(string Name, string Path, string Id, string? Ro
 
 /// <summary>The profile: its pages, the document, and when and from where the values were read (null: not read).</summary>
 public sealed record StationProfile(string Document, IReadOnlyList<ProfilePage> Pages, string? ReadAt, IReadOnlyList<string> Servers,
-    IReadOnlyList<string> Notes)
+    IReadOnlyList<string> Notes, int NotRead = 0)
 {
     /// <summary>Whether a page for each child fits: two or more children hold bindings.</summary>
     public static bool PagePerChildFits(InternalElementType element) => Stations(element, BindingSet.Of(element.CAEXDocument)).Count >= 2;
@@ -51,37 +51,47 @@ public sealed record StationProfile(string Document, IReadOnlyList<ProfilePage> 
 
     /// <summary>
     /// The profile of <paramref name="element"/>: a page for it, or with <paramref name="pagePerChild"/> a page for each
-    /// child that holds bindings (the element itself when none does). <paramref name="values"/> are the values read now, or null.
+    /// child that holds bindings, after a page for the element itself when it holds bindings or properties of its own
+    /// (the element alone when no child holds bindings). <paramref name="values"/> are the values read now, or null.
     /// </summary>
     public static StationProfile Build(CAEXDocument doc, InternalElementType element, bool pagePerChild, BoundValueAnswer? values, string document)
     {
         var set = BindingSet.Of(doc);
         var alarms = AlarmElements.In(doc);
-        var pages = pagePerChild ? Stations(element, set) : [];
-        if (pages.Count == 0) pages = [element];
-        var read = values?.Values.GroupBy(v => (v.Id, v.Attribute)).ToDictionary(g => g.Key, g => g.First()) ?? [];
-        return new StationProfile(document, pages.Select(p => Page(p, set, alarms, read)).ToList(), values?.ReadAt,
-            values?.Servers.Select(s => s.Name).ToList() ?? [], values?.Problems ?? []);
+        var stations = pagePerChild ? Stations(element, set) : [];
+        // The value of a binding read from several servers (one that names none serves all): a good one first.
+        var read = values?.Values.Where(v => v.Key != null).GroupBy(v => v.Key!)
+            .ToDictionary(g => g.Key, g => g.OrderBy(v => v.Value != null && v.Status.StartsWith("Good", StringComparison.Ordinal) ? 0 : 1).First()) ?? [];
+        var pages = new List<ProfilePage>();
+        var own = Page(element, set, alarms, read, stations);
+        if (stations.Count == 0 || own.Bindings.Count > 0 || own.Properties.Count > 0) pages.Add(own);
+        pages.AddRange(stations.Select(s => Page(s, set, alarms, read, [])));
+        return new StationProfile(document, pages, values?.ReadAt, values?.Servers.Select(s => s.Name).ToList() ?? [], values?.Problems ?? [],
+            values?.NotRead ?? 0);
     }
 
     private static readonly UaNodeAddress Unresolved = new("", UaIdType.String, "");
 
+    /// <summary>The page of an element: what is bound below it, but not below the stations that have pages of their own.</summary>
     private static ProfilePage Page(InternalElementType element, BindingSet set, IReadOnlyList<AlarmElement> alarms,
-        Dictionary<(string, string), BoundValueRow> read)
+        Dictionary<System.Xml.Linq.XElement, BoundValueRow> read, IReadOnlyList<InternalElementType> elsewhere)
     {
         var bindings = new List<ProfileBinding>();
-        foreach (var b in set.Bindings.Where(b => Below(b.Owner, element)))
+        foreach (var b in set.Bindings.Where(b => Below(b.Owner, element) && !elsewhere.Any(s => Below(b.Owner, s))))
         {
-            var attribute = b.ElementValue ? "Value" : b.Attribute?.Name ?? "Value";
+            var attribute = b.ElementValue || b.Attribute == null ? "Value" : AttributePath(b.Attribute);
             var limits = LimitWatch.OfBinding(b.Owner, b.Attribute, b.ElementValue, Unresolved, alarms)
                 .Select(l => new ProfileRule(l.RuleParts.Format, l.RuleParts.Args)).ToList();
-            read.TryGetValue((b.Owner.ID, attribute), out var row);
+            read.TryGetValue(b.Key, out var row);
             bindings.Add(new ProfileBinding(Relative(b.Owner, element), attribute, string.IsNullOrEmpty(b.Attribute?.Unit) ? row?.Unit : b.Attribute.Unit,
                 b.Binding, limits, row?.Server, row?.Value, row?.Status));
         }
+        // Bound attributes, and what holds a binding inside, are no properties: their values are the bound values'.
+        var bound = set.Bindings.Where(b => b.Owner.Node == element.Node).Select(b => b.ElementValue ? b.Attribute?.Node : b.Key)
+            .Where(n => n != null).ToHashSet();
         var properties = element.Attribute
-            .Where(a => a.Name != AnnexANodeId.AttributeName && !LegacyOpcUaVariable.IsBound(a) && !BprDataVariable.IsDataVariable(a))
-            .SelectMany(a => Flat(a, a.Name))
+            .Where(a => a.Name != AnnexANodeId.AttributeName && !BprDataVariable.IsDataVariable(a))
+            .SelectMany(a => Flat(a, a.Name, bound!))
             .ToList();
         return new ProfilePage(element.Name, DocumentServers.PathOf(element), element.ID,
             element.RoleRequirements.FirstOrDefault()?.RefBaseRoleClassPath is { Length: > 0 } role ? role : null,
@@ -90,11 +100,20 @@ public sealed record StationProfile(string Document, IReadOnlyList<ProfilePage> 
     }
 
     /// <summary>An attribute and those inside it that have a value, by their path ("Dimensions/Width").</summary>
-    private static IEnumerable<ProfileProperty> Flat(AttributeType a, string path)
+    private static IEnumerable<ProfileProperty> Flat(AttributeType a, string path, HashSet<System.Xml.Linq.XElement> bound)
     {
+        if (bound.Contains(a.Node) || a.Name == LegacyOpcUaVariable.SubAttribute) yield break;
         if (!string.IsNullOrWhiteSpace(a.Value)) yield return new ProfileProperty(path, a.Value, string.IsNullOrEmpty(a.Unit) ? null : a.Unit);
         foreach (var inner in a.Attribute)
-            foreach (var p in Flat(inner, path + "/" + inner.Name)) yield return p;
+            foreach (var p in Flat(inner, path + "/" + inner.Name, bound)) yield return p;
+    }
+
+    /// <summary>An attribute's path within its element ("Axis1/Position").</summary>
+    private static string AttributePath(AttributeType attribute)
+    {
+        var parts = new List<string>();
+        for (CAEXBasicObject? o = attribute; o is AttributeType a; o = a.CAEXParent as CAEXBasicObject) parts.Insert(0, a.Name);
+        return string.Join("/", parts);
     }
 
     private static string Relative(InternalElementType owner, InternalElementType page)
@@ -173,14 +192,15 @@ public sealed record StationProfile(string Document, IReadOnlyList<ProfilePage> 
                 html.Append("</tbody></table>");
             }
 
-            if (i == profile.Pages.Count - 1 && profile.Notes.Count > 0)
+            if (i == profile.Pages.Count - 1 && (profile.Notes.Count > 0 || profile.NotRead > 0))
             {
                 html.Append("<h2>").Append(E(T(ProfileTexts.Notes))).Append("</h2><ul>");
+                if (profile.NotRead > 0) html.Append("<li>").Append(E(T(ProfileTexts.NotReadCount, profile.NotRead))).Append("</li>");
                 foreach (var n in profile.Notes) html.Append("<li>").Append(E(n)).Append("</li>");
                 html.Append("</ul>");
             }
             html.Append("<p class=\"foot\">").Append(E(T(ProfileTexts.DocumentIs, profile.Document))).Append(" · ").Append(E(read))
-                .Append(" · ").Append(E(T(ProfileTexts.MadeWith, version))).Append(" · ").Append(E(T(ProfileTexts.PageOf, i + 1, profile.Pages.Count)))
+                .Append(" · ").Append(E(T(ProfileTexts.MadeWith, version))).Append(" · ").Append(E(T(ProfileTexts.StationOf, i + 1, profile.Pages.Count)))
                 .Append("</p></section>");
         }
         return html.Append("</body></html>").ToString();
@@ -207,8 +227,9 @@ public static class ProfileTexts
     public const string ReadFrom = "Values read {0} from {1}.";
     public const string DocumentIs = "Document {0}";
     public const string MadeWith = "AMLOpcUa {0}";
-    public const string PageOf = "Page {0} of {1}";
+    public const string StationOf = "Station {0} of {1}";
+    public const string NotReadCount = "{0} binding(s) were read by no server connected: their values are missing.";
 
     public static readonly IReadOnlyList<string> All =
-        [Title, Role, Class, Id, Properties, BoundValues, NoneBound, Element, Value, Unit, Limits, Node, Notes, NotRead, ReadFrom, DocumentIs, MadeWith, PageOf];
+        [Title, Role, Class, Id, Properties, BoundValues, NoneBound, Element, Value, Unit, Limits, Node, Notes, NotRead, ReadFrom, DocumentIs, MadeWith, StationOf, NotReadCount];
 }

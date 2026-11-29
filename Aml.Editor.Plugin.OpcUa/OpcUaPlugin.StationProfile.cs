@@ -107,7 +107,7 @@ public partial class OpcUaPlugin
         {
             view.Dispose();
             host.Close();
-            try { File.Delete(page); } catch (IOException) { }
+            try { File.Delete(page); } catch (Exception ex) { PluginLog.Info($"Station profile: {page} stays: {ex.Message}"); }
         }
     }
 }
@@ -122,7 +122,8 @@ public sealed class StationProfileWindow : Window
     private readonly TextBlock _elementText = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _message = DialogKit.Message();
     private readonly Button _save = DialogKit.Action(L.T("Save as PDF…"), primary: true);
-    private bool _saving;
+    private bool _saving, _closed;
+    private CancellationTokenSource? _reading;
 
     internal Func<string?>? ChooseFile { get; set; }
 
@@ -158,6 +159,7 @@ public sealed class StationProfileWindow : Window
         body.Children.Add(_values);
 
         _save.IsEnabled = _element != null;
+        Closed += (_, __) => { _closed = true; _reading?.Cancel(); };
         _save.Click += async (_, __) => await SaveAsync();
         DialogKit.Frame(this, "", DialogKit.Verify, L.T("Station profile"),
             L.T("A page for each station: what it is, its properties, its bound values with their limits and alarms, and the values read now; as a PDF to print or file."),
@@ -175,14 +177,19 @@ public sealed class StationProfileWindow : Window
             if (WithValues)
             {
                 DialogKit.ShowInfo(_message, L.T("Reading the values …"));
-                var (state, why) = await _plugin.ReadStateAsync(CancellationToken.None, _element);
-                if (state == null) { DialogKit.ShowError(_message, why!); return; }
-                values = state;
+                using var reading = _reading = new CancellationTokenSource();
+                (BoundValueAnswer? State, string? Why) answer;
+                try { answer = await _plugin.ReadStateAsync(reading.Token, _element); }
+                catch (OperationCanceledException) { return; }
+                finally { _reading = null; }
+                if (_closed) return;
+                if (answer.State == null) { DialogKit.ShowError(_message, answer.Why!); return; }
+                values = answer.State;
             }
             var profile = StationProfile.Build(document, _element, PagePerChild, values, _plugin.DocumentNameForFiles);
             var html = StationProfile.Html(profile, (format, args) => L.T(format, args), OpcUaPlugin.PluginVersion);
             var path = (ChooseFile ?? AskFile)();
-            if (path == null) { DialogKit.ShowInfo(_message, ""); return; }
+            if (path == null || _closed) { DialogKit.ShowInfo(_message, ""); return; }
             DialogKit.ShowInfo(_message, L.T("Printing the profile …"));
             try
             {
@@ -190,7 +197,9 @@ public sealed class StationProfileWindow : Window
                 PluginLog.Info($"Station profile of {profile.Pages.Count} page(s) saved to {path}.");
                 DialogKit.ShowInfo(_message, L.T("Saved {0} page(s) to {1}.", profile.Pages.Count, Path.GetFileName(path)));
             }
-            catch (Exception ex) when (ex is WebView2RuntimeNotFoundException or System.Runtime.InteropServices.COMException)
+            // Whatever keeps WebView2 from printing (no runtime, one without PrintToPdf, a profile folder it cannot use):
+            // the page is saved, to print from a browser.
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 var page = Path.ChangeExtension(path, ".html");
                 File.WriteAllText(page, html, new System.Text.UTF8Encoding(true));
@@ -198,8 +207,9 @@ public sealed class StationProfileWindow : Window
                 DialogKit.ShowError(_message, L.T("No PDF: WebView2 could not print ({0}). Saved as a web page to {1}; print it from a browser.", ex.Message, Path.GetFileName(page)));
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            PluginLog.Error("Station profile", ex);
             DialogKit.ShowError(_message, L.T("Saving failed: {0}", ex.Message));
         }
         finally

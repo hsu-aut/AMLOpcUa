@@ -1,4 +1,4 @@
-﻿// The plugin's features by task, which a user shows or hides (2026-11-26):
+// The plugin's features by task, which a user shows or hides (2026-11-26):
 // the controls each one stands for, by their x:Name, and the presets Simple and
 // All. The settings keep the hidden ones, so a feature a later version brings
 // is shown until it is hidden.
