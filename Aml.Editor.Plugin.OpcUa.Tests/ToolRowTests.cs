@@ -43,7 +43,7 @@ public class ToolRowTests
             return Task.CompletedTask;
         });
 
-        Assert.Equal(["PreviewButton", "CheckServerButton", "CheckSecurityButton", "BindModelButton", "BindListButton", "SaveBindingsButton", "SnapshotButton", "WriteModelButton", "ReceiveEventsItem", "SaveWatchButton", "LivePageButton", "BeforeAfterButton", "CheckBindingsButton", "WriteButton", "CallButton"], server);
+        Assert.Equal(["PreviewButton", "CheckServerButton", "CheckSecurityButton", "BindModelButton", "BindListButton", "SaveBindingsButton", "SnapshotButton", "WriteModelButton", "ReceiveEventsItem", "SaveWatchButton", "LivePageButton", "BeforeAfterButton", "StationProfileButton", "CheckBindingsButton", "WriteButton", "CallButton"], server);
         Assert.Equal(["CloudButton", "OpcfButton", "SaveDescriptorItem", "CheckDescriptorItem", "LinkButton"], namespaces);
     }
 
