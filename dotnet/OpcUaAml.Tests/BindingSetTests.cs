@@ -117,4 +117,17 @@ public class BindingSetTests
 
         Assert.True(BindingSet.Of(doc).SameAs(before));
     }
+
+    // Idea 25 review (2026-11-29): the presentation keeps values live only where no binding of the user's lies.
+    [Fact]
+    public void Bindings_outside_a_hierarchy_are_counted()
+    {
+        var (doc, _, lamp) = Plant();
+        var own = doc.CAEXFile.InstanceHierarchy["OpcUaServer"]!;
+        Bound(lamp, "Brightness", Start);
+
+        Assert.Equal(1, BindingSet.Of(doc).CountOutside(own));
+        Assert.Equal(2, BindingSet.Of(doc).CountOutside(null));
+        Assert.Equal(0, BindingSet.Of(CAEXDocument.New_CAEXDocument()).CountOutside(null));
+    }
 }

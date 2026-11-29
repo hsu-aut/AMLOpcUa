@@ -298,8 +298,12 @@ presentation*), keeps the values live, watches the drill spindle's speed and sho
 then it tidies up (live values off, disconnected, its hierarchy removed) and starts again, about
 once a minute. A click, a key, the mouse wheel or a touch anywhere in the editor stops it at once
 and leaves the plugin as it is, connected, for the visitor to go on with; **Stop the
-presentation** in the panel and closing the panel do so too. It needs an open CAEX 3.0 document,
-best a new, empty one, and never connects to any server but the practice plant.
+presentation** in the panel and closing the panel do so too. That first click or key only takes
+over; it does not also press the button under it. A lesson or an exercise open in the panel is set
+aside and comes back afterwards. The presentation starts only in an open CAEX 3.0 document
+without bindings of its own (keeping values live, it would write the plant's values into them),
+best a new, empty one, and only with no server connected; it connects to the practice plant and
+nothing else, and tidies up only what it made.
 
 A **?** sits beside each part of the plugin: the namespace commands, the
 namespace list, the **Check** tab, the connection, the server commands, "What

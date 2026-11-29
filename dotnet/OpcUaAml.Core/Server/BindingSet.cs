@@ -28,6 +28,13 @@ public sealed class BindingSet
     /// <summary>What each binding is kept by, in document order: the element for a NodeId, else the attribute.</summary>
     internal IEnumerable<XElement> Keys => _entries.Keys;
 
+    /// <summary>
+    /// How many values are bound outside <paramref name="hierarchy"/> (all, when null): the plugin's
+    /// presentation keeps values live only in a document whose bindings are all its own.
+    /// </summary>
+    public int CountOutside(InstanceHierarchyType? hierarchy) =>
+        hierarchy == null ? _entries.Count : _entries.Keys.Count(k => !k.AncestorsAndSelf().Contains(hierarchy.Node));
+
     /// <summary>The bound values of the document's instance hierarchies.</summary>
     public static BindingSet Of(CAEXDocument doc)
     {

@@ -251,6 +251,8 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             Dispatcher.Invoke(DocumentUnLoaded);
             return;
         }
+        // A presentation acts in the document; closed, it ends (review 2026-11-29).
+        StopBooth();
         Watch(null);
         _document = null;
         ForgetStaleExerciseResult();
@@ -363,6 +365,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
     {
         if (_released) return;
         _released = true;
+        StopBooth();
         RefreshAssistantPipe();
         try { _closing.Cancel(); }
         catch (ObjectDisposedException) { /* shutting down */ }

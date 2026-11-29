@@ -2,10 +2,12 @@
 // for a booth. Each scene says in the tutorial panel what is shown, frames the control it is
 // about, and does it with the plugin's own commands on the practice plant: start it, connect,
 // take a station into an instance hierarchy of the presentation's own, keep values live, watch
-// one, show the alarms; then it tidies up (live off, disconnected, its hierarchy removed) and
-// starts again. A click, a key, the wheel or a touch anywhere in the editor stops it at once and
-// leaves the plugin as it is, for the visitor to go on with. Never against a server but the
-// practice plant, never in a document of another edition.
+// one, show the alarms; then it tidies up what it made (its live values, its watched value, its
+// connection, its hierarchy) and starts again. A click, a key, the wheel or a touch anywhere in
+// the editor stops it at once; that input is held back, so it does not also press what lies under
+// it, and the plugin is handed over as it is. It starts only with no server connected and in a
+// document without bindings of its own (Live follows every binding of a document, and would
+// write the plant's values into them; review 2026-11-29), never in a document of another edition.
 
 using System.Windows;
 using System.Windows.Controls;
@@ -28,6 +30,12 @@ public partial class OpcUaPlugin
 
     private CancellationTokenSource? _booth;
 
+    // What this presentation made, so its tidying up touches nothing else.
+    private UaClient? _boothClient;
+    private InstanceHierarchyType? _boothHierarchy;
+    private WatchRow? _boothWatch;
+    private bool _boothLive;
+
     /// <summary>How long scenes are held, as a share of their time (tests run quickly).</summary>
     internal double BoothPace { get; set; } = 1.0;
 
@@ -46,7 +54,15 @@ public partial class OpcUaPlugin
 
     internal int WatchedCount => _watchRows.Count;
 
-    private async void BoothButton_Click(object sender, RoutedEventArgs e) => await StartBoothAsync();
+    private async void BoothButton_Click(object sender, RoutedEventArgs e)
+    {
+        try { await StartBoothAsync(); }
+        catch (Exception ex)
+        {
+            PluginLog.Error("The presentation failed", ex);
+            SetStatus(L.T("The presentation stopped: {0}", ex.Message));
+        }
+    }
 
     /// <summary>Whether an input means a person takes over: a click, a key, the wheel, a touch, a pen. Moving the mouse does not.</summary>
     internal static bool TakesOver(RoutedEvent input) =>
@@ -57,7 +73,10 @@ public partial class OpcUaPlugin
 
     private void OnBoothInput(object sender, PreProcessInputEventArgs e)
     {
-        if (e.StagingItem.Input.RoutedEvent is { } input && TakesOver(input)) BoothTakenOver();
+        if (e.StagingItem.Input.RoutedEvent is not { } input || !TakesOver(input)) return;
+        // The first touch only takes over: it would otherwise also press the framed button under it.
+        e.Cancel();
+        BoothTakenOver();
     }
 
     /// <summary>A person took over: the presentation stops where it is.</summary>
@@ -73,7 +92,8 @@ public partial class OpcUaPlugin
         if (_booth is not { } booth) return;
         _booth = null;
         InputManager.Current.PreProcessInput -= OnBoothInput;
-        booth.Cancel();
+        // Not inside the input pipeline: what the stack registered on the token runs later.
+        Dispatcher.BeginInvoke(() => { try { booth.Cancel(); } catch (AggregateException ex) { PluginLog.Error("Stopping the presentation", ex); } });
         PluginLog.Info("Presentation stopped.");
     }
 
@@ -92,17 +112,33 @@ public partial class OpcUaPlugin
             SetStatus(L.T("A command is running; start the presentation when it is done."));
             return;
         }
+        if (_connections.Count > 0)
+        {
+            SetStatus(L.T("Disconnect first: the presentation connects to the practice plant only, and disconnects at the end of each round."));
+            return;
+        }
+        if (BindingSet.Of(document).CountOutside(document.CAEXFile.InstanceHierarchy[BoothHierarchy]) > 0)
+        {
+            SetStatus(L.T("This document has bindings of its own: keeping values live, the presentation would write the plant's values into them. Open a new, empty document for it."));
+            return;
+        }
         var ask = AskBooth ?? (() => DialogKit.Confirm(Window.GetWindow(this), "", DialogKit.Exchange, L.T("Present the plugin?"),
             L.T("The plugin presents itself in a loop, for a booth: it starts the practice plant, connects, takes a station into an instance hierarchy of its own ('{0}'), keeps values live, watches one and shows the alarms; at the end of each round it removes that hierarchy and starts again. A click or a key anywhere in the editor stops it and hands the plugin over.", BoothHierarchy),
             L.T("Present")));
         if (!ask()) return;
 
+        // A lesson or an exercise in the panel is set aside, and comes back afterwards.
+        var (lesson, step, exercise) = (_lesson, _step, _exercise);
+        _lesson = null;
+        _exercise = null;
+        _tourTimer?.Stop();
+
         var booth = _booth = new CancellationTokenSource();
-        InputManager.Current.PreProcessInput += OnBoothInput;
-        PluginLog.Info("Presentation started.");
         var scenes = BoothScenes(document);
         try
         {
+            InputManager.Current.PreProcessInput += OnBoothInput;
+            PluginLog.Info("Presentation started.");
             for (var round = 0; round < rounds && !booth.IsCancellationRequested; round++)
                 for (var i = 0; i < scenes.Count && !booth.IsCancellationRequested; i++)
                 {
@@ -112,13 +148,18 @@ public partial class OpcUaPlugin
                     ShowBoothScene(scene, i, scenes.Count);
                     BoothSceneShown?.Invoke(i, scene.Caption);
                     if (booth.IsCancellationRequested) break;
+                    // The plugin's commands wait while a scene acts: a visitor's click lands on the presentation, not beside it.
+                    SetBusy(true, null);
                     try { await scene.Act(booth.Token); }
-                    catch (OperationCanceledException) { break; }
+                    catch (Exception) when (booth.IsCancellationRequested) { break; }
                     catch (Exception ex)
                     {
                         // A scene that fails is logged; the round goes on, the tidying up at its end puts things straight.
                         PluginLog.Error($"Presentation scene '{scene.Caption}' failed", ex);
                     }
+                    finally { SetBusy(false, null); }
+                    // The plant could not start: there is nothing to present.
+                    if (i == 0 && _plant == null) { StopBooth(); break; }
                     try { await Task.Delay(TimeSpan.FromSeconds(scene.Seconds * BoothPace), booth.Token); }
                     catch (OperationCanceledException) { break; }
                 }
@@ -126,8 +167,13 @@ public partial class OpcUaPlugin
         finally
         {
             if (ReferenceEquals(_booth, booth)) StopBooth();
-            booth.Dispose();
-            if (_lesson == null && _exercise == null && TourPanel.Visibility == Visibility.Visible) ShowTour();
+            // A presentation started since owns the panel now.
+            if (_booth == null)
+            {
+                (_lesson, _step, _exercise) = (lesson, step, exercise);
+                if (_lesson != null) _tourTimer?.Start();
+                if (TourPanel.Visibility == Visibility.Visible) ShowTour();
+            }
         }
     }
 
@@ -138,34 +184,46 @@ public partial class OpcUaPlugin
         new(L.T("Connect: the plugin reads the plant's address space, every station, every drive and sensor."),
             "AddressTree", "ServerTab", async ct =>
             {
-                if (_plant is not { } plant || _connections.Count > 0) return;
+                if (_plant is not { } plant || _boothClient != null) return;
                 var client = await UaClient.ConnectAsync(ClientPkiRoot == null
                     ? new UaConnectOptions { EndpointUrl = plant.EndpointUrl, UseSecurity = false }
                     : new UaConnectOptions { EndpointUrl = plant.EndpointUrl, UseSecurity = false, PkiRoot = ClientPkiRoot }, ct);
+                // Taken over, or the plugin closed, while connecting: the connection goes again.
+                if (ct.IsCancellationRequested || _released) { await client.DisposeAsync(); ct.ThrowIfCancellationRequested(); return; }
+                _boothClient = client;
                 await AttachClientAsync(client, plant.EndpointUrl);
             }, 6),
         new(L.T("Take into document: the station ST30 becomes AutomationML elements, each with the NodeId of its variable (OPC 10000-83, Annex A)."),
             "MirrorButton", "ServerTab", async ct =>
             {
-                if (_client is not { } client) return;
+                if (_boothClient is not { } client) return;
                 var station = (await client.BrowseAsync(await client.ResolveAsync("/MPS500", ct), ct)).FirstOrDefault(n => n.BrowseName == "ST30_Processing");
+                ct.ThrowIfCancellationRequested();
                 if (station == null) return;
-                InstanceHierarchyType? ih = null;
                 OpcUaAml.Import.EditorServices.Quietly(document, () =>
-                    ih = document.CAEXFile.InstanceHierarchy[BoothHierarchy] ?? document.CAEXFile.InstanceHierarchy.Append(BoothHierarchy));
+                    _boothHierarchy = document.CAEXFile.InstanceHierarchy[BoothHierarchy] ?? document.CAEXFile.InstanceHierarchy.Append(BoothHierarchy));
                 var result = await AddressSpaceMirror.MirrorSelectionAsync(client,
-                    new MirrorSelection { Items = { new MirrorItem(station.Address, MirrorScope.Subtree) } }, ih!, new MirrorOptions(), ct);
+                    new MirrorSelection { Items = { new MirrorItem(station.Address, MirrorScope.Subtree) } }, _boothHierarchy!, new MirrorOptions(), ct);
                 RefreshInDocument();
+                ct.ThrowIfCancellationRequested();
                 Selected?.Invoke(this, new SelectionEventArgs(result.Server));
             }, 8),
         new(L.T("Live: the document holds the plant's values now, and they change as the plant runs."),
-            "LiveButton", "ServerTab", async _ => { if (_live == null) await StartLiveAsync(quiet: true); }, 8),
+            "LiveButton", "ServerTab", async ct =>
+            {
+                if (_live != null || _boothClient == null) return;
+                await StartLiveAsync(quiet: true);
+                _boothLive = _live != null;
+                ct.ThrowIfCancellationRequested();
+            }, 8),
         new(L.T("Watch a value: the speed of the drill spindle, as the plant reports it."),
             "WatchTab", "ServerTab", async ct =>
             {
-                if (_client is not { } client || _watchRows.Count > 0) return;
+                if (_boothClient is not { } client || _boothWatch != null) return;
                 var speed = await client.ResolveAsync("/MPS500/ST30_Processing/MD_Drilling_unit/DV_Drill_spindle/Speed", ct);
-                _watchRows.Add(new WatchRow { Address = speed, Node = "Speed", Client = client, Server = NameOfServer(client) });
+                ct.ThrowIfCancellationRequested();
+                _boothWatch = new WatchRow { Address = speed, Node = "Speed", Client = client, Server = NameOfServer(client) };
+                _watchRows.Add(_boothWatch);
                 LiveTabs.SelectedItem = WatchTab;
                 await RestartWatchAsync();
                 UpdateServerState();
@@ -176,21 +234,32 @@ public partial class OpcUaPlugin
             null, "ServerTab", async _ => await TidyBoothAsync(document), 4),
     ];
 
-    /// <summary>Live off, the watch emptied, disconnected, the presentation's hierarchy removed. The practice plant runs on.</summary>
+    /// <summary>What this presentation made goes: its live values, its watched value, its connection, its hierarchy. The practice plant runs on.</summary>
     private async Task TidyBoothAsync(CAEXDocument document)
     {
-        if (_live != null) await StopLiveAsync();
-        if (_watchRows.Count > 0)
+        // The plugin's own commands tidy up, and they wait while it is busy: the scene's hold is lifted.
+        SetBusy(false, null);
+        if (_boothLive && _live != null) await StopLiveAsync();
+        _boothLive = false;
+        if (_boothWatch is { } row)
         {
-            _watchRows.Clear();
-            _recording.Clear();
+            _watchRows.Remove(row);
+            _boothWatch = null;
             await RestartWatchAsync();
         }
-        await DisconnectAsync();
-        if (document.CAEXFile.InstanceHierarchy[BoothHierarchy] is { } ih)
+        if (_boothClient is { } client)
         {
-            OpcUaAml.Import.EditorServices.Quietly(document, () => ih.Remove());
-            RefreshInDocument();
+            _boothClient = null;
+            await DisconnectAsync(client);
+        }
+        if (_boothHierarchy is { } ih)
+        {
+            _boothHierarchy = null;
+            if (ReferenceEquals(ih.CAEXDocument, document) && ih.Node.Parent != null)
+            {
+                OpcUaAml.Import.EditorServices.Quietly(document, () => ih.Remove());
+                RefreshInDocument();
+            }
         }
         UpdateServerState();
     }
