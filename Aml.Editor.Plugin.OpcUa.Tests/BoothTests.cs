@@ -189,7 +189,9 @@ public class BoothTests
         {
             plugin.BoothSceneShown += (index, _) =>
             {
-                if (index == 1) plugin.Dispatcher.BeginInvoke(plugin.BoothTakenOver, System.Windows.Threading.DispatcherPriority.Background);
+                // At once, before the scene connects: posted at a low priority it came, under load, only after
+                // the connect had finished, and a connection made before the takeover stays by design.
+                if (index == 1) plugin.BoothTakenOver();
             };
             await plugin.StartBoothAsync(rounds: 1);
             await Task.Delay(1500);
