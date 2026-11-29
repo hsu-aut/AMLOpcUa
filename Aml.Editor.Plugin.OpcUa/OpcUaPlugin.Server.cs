@@ -154,8 +154,11 @@ public partial class OpcUaPlugin : ISupportsSelection
         var list = LiveTabs.SelectedItem == EventsTab ? EventList : LiveTabs.SelectedItem == BindingsTab ? CheckList
             : LiveTabs.SelectedItem == LimitsTab ? LimitList : WatchList;
         var frame = LiveTabs.IsVisible && list.IsVisible ? Math.Max(0, LiveTabs.ActualHeight - list.ActualHeight) : 70;
-        // Column header and two rows, each a line of the list's font with its padding.
-        var twoRows = frame + 3 * (list.FontSize * 1.35 + 10);
+        // Column header and two rows, as high as a row of the list is (measured where one is shown:
+        // the editor's rows are taller than the font says), and the scroll bar under them.
+        var row = list.Items.Count > 0 && list.ItemContainerGenerator.ContainerFromIndex(0) is FrameworkElement { ActualHeight: > 0 } first
+            ? first.ActualHeight : list.FontSize * 1.35 + 10;
+        var twoRows = frame + 3 * row + SystemParameters.HorizontalScrollBarHeight;
         var max = Math.Max(LiveLeast, Math.Max(free - AddressRoom, Math.Min(twoRows, free - AddressLeast)));
         if (double.IsNaN(max) || Math.Abs(LiveTabs.MaxHeight - max) < 2) return;
         LiveTabs.MaxHeight = max;
