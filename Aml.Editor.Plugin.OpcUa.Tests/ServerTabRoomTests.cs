@@ -16,9 +16,11 @@ namespace PluginTests;
 public class ServerTabRoomTests
 {
     [Theory]
-    [InlineData(560, 120, 40)]   // the editor maximized at 150 %: the address space was 18 high
-    [InlineData(500, 100, 0)]    // the user's editor window: it was 0; the address space comes first
-    public void The_address_space_keeps_room_beside_the_events_in_a_small_pane(int height, int least, int rows)
+    [InlineData(560, 120, 40, 0)]   // the editor maximized at 150 %: the address space was 18 high
+    [InlineData(500, 100, 0, 0)]    // the user's editor window: it was 0; the address space comes first
+    // The editor's theme makes tabs, headers, rows and buttons much taller; a larger font does too.
+    [InlineData(860, 120, 70, 20)]
+    public void The_address_space_keeps_room_beside_the_events_in_a_small_pane(int height, int least, int rows, int font)
     {
         double tree = 0, live = 0, list = 0;
         var settings = PluginSettings.Load(out _);
@@ -33,6 +35,7 @@ public class ServerTabRoomTests
             {
                 var window = new Window { Width = 1000, Height = height, ShowInTaskbar = false, Left = -4000 };
                 var plugin = new OpcUaPlugin { ClientPkiRoot = Path.Combine(pki, "client") };
+                if (font > 0) plugin.FontSize = font;
                 window.Content = plugin;
                 try
                 {

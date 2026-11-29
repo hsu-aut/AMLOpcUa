@@ -124,8 +124,12 @@ public partial class OpcUaPlugin : ISupportsSelection
     /// <summary>What the address space gets when there is room enough, and what it keeps when there is little.</summary>
     internal const double AddressRoom = 170, AddressLeast = 120;
 
-    /// <summary>The lists below: their tab, two rows, the line and buttons under them; and what they keep at the very least.</summary>
-    private const double LiveTwoRows = 130, LiveLeast = 90;
+    /// <summary>
+    /// What a list below needs for its column header and two rows, beside the frame around it
+    /// (tab, scroll bar, the line and buttons under it), measured: the editor's theme makes all
+    /// of it much taller than WPF's own (editor run 2026-11-29); and what the lists keep at least.
+    /// </summary>
+    private const double LiveLeast = 90;
 
     private void ServerGrid_SizeChanged(object sender, SizeChangedEventArgs e) => KeepAddressRoom();
 
@@ -140,14 +144,19 @@ public partial class OpcUaPlugin : ISupportsSelection
     private void KeepAddressRoom()
     {
         if (!ServerGrid.IsLoaded || ServerGrid.RowDefinitions.Count < 6) return;
-        var above = 0.0;
-        for (var i = 0; i < 4; i++) above += ServerGrid.RowDefinitions[i].ActualHeight;
-        // The address space's own margins and hint line.
-        var free = ServerGrid.ActualHeight - above - 40;
-        // Room enough: the address space gets its 170 and the lists the rest. Tight: it gives way to
-        // 120, so the lists keep two rows (editor run: the events had none left). Tighter still,
-        // the address space comes first.
-        var max = Math.Max(LiveLeast, Math.Max(free - AddressRoom, Math.Min(LiveTwoRows, free - AddressLeast)));
+        var rows = ServerGrid.RowDefinitions;
+        // The address space's row and the lists' row share what the toolbars above leave; of the
+        // first, its hint line and margins are no room for the tree. Both measured: the editor's
+        // theme makes them taller than WPF's own.
+        var around = AddressTree.IsVisible ? Math.Max(0, rows[4].ActualHeight - AddressTree.ActualHeight) : 40;
+        // The lists' margin, and a little to spare so the tree is not a pixel short.
+        var free = rows[4].ActualHeight + rows[5].ActualHeight - around - 10;
+        var list = LiveTabs.SelectedItem == EventsTab ? EventList : LiveTabs.SelectedItem == BindingsTab ? CheckList
+            : LiveTabs.SelectedItem == LimitsTab ? LimitList : WatchList;
+        var frame = LiveTabs.IsVisible && list.IsVisible ? Math.Max(0, LiveTabs.ActualHeight - list.ActualHeight) : 70;
+        // Column header and two rows, each a line of the list's font with its padding.
+        var twoRows = frame + 3 * (list.FontSize * 1.35 + 10);
+        var max = Math.Max(LiveLeast, Math.Max(free - AddressRoom, Math.Min(twoRows, free - AddressLeast)));
         if (double.IsNaN(max) || Math.Abs(LiveTabs.MaxHeight - max) < 2) return;
         LiveTabs.MaxHeight = max;
     }
