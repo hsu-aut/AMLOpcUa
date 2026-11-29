@@ -50,6 +50,15 @@ public partial class OpcUaPlugin
 
     internal bool BoothRunning => _booth != null;
 
+    /// <summary>
+    /// Throws when the presentation was stopped. Its token is cancelled a moment later, off the
+    /// input pipeline (StopBooth); what a scene does after an await is checked against both.
+    /// </summary>
+    private void StillPresenting(CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || _booth == null || _released) throw new OperationCanceledException(ct);
+    }
+
     internal bool LiveRunning => _live != null;
 
     internal int WatchedCount => _watchRows.Count;
@@ -151,13 +160,14 @@ public partial class OpcUaPlugin
                     // The plugin's commands wait while a scene acts: a visitor's click lands on the presentation, not beside it.
                     SetBusy(true, null);
                     try { await scene.Act(booth.Token); }
-                    catch (Exception) when (booth.IsCancellationRequested) { break; }
+                    catch (Exception) when (booth.IsCancellationRequested || !ReferenceEquals(_booth, booth)) { break; }
                     catch (Exception ex)
                     {
                         // A scene that fails is logged; the round goes on, the tidying up at its end puts things straight.
                         PluginLog.Error($"Presentation scene '{scene.Caption}' failed", ex);
                     }
                     finally { SetBusy(false, null); }
+                    if (!ReferenceEquals(_booth, booth)) break;
                     // The plant could not start: there is nothing to present.
                     if (i == 0 && _plant == null) { StopBooth(); break; }
                     try { await Task.Delay(TimeSpan.FromSeconds(scene.Seconds * BoothPace), booth.Token); }
@@ -189,7 +199,8 @@ public partial class OpcUaPlugin
                     ? new UaConnectOptions { EndpointUrl = plant.EndpointUrl, UseSecurity = false }
                     : new UaConnectOptions { EndpointUrl = plant.EndpointUrl, UseSecurity = false, PkiRoot = ClientPkiRoot }, ct);
                 // Taken over, or the plugin closed, while connecting: the connection goes again.
-                if (ct.IsCancellationRequested || _released) { await client.DisposeAsync(); ct.ThrowIfCancellationRequested(); return; }
+                try { StillPresenting(ct); }
+                catch (OperationCanceledException) { await client.DisposeAsync(); throw; }
                 _boothClient = client;
                 await AttachClientAsync(client, plant.EndpointUrl);
             }, 6),
@@ -198,14 +209,14 @@ public partial class OpcUaPlugin
             {
                 if (_boothClient is not { } client) return;
                 var station = (await client.BrowseAsync(await client.ResolveAsync("/MPS500", ct), ct)).FirstOrDefault(n => n.BrowseName == "ST30_Processing");
-                ct.ThrowIfCancellationRequested();
+                StillPresenting(ct);
                 if (station == null) return;
                 OpcUaAml.Import.EditorServices.Quietly(document, () =>
                     _boothHierarchy = document.CAEXFile.InstanceHierarchy[BoothHierarchy] ?? document.CAEXFile.InstanceHierarchy.Append(BoothHierarchy));
                 var result = await AddressSpaceMirror.MirrorSelectionAsync(client,
                     new MirrorSelection { Items = { new MirrorItem(station.Address, MirrorScope.Subtree) } }, _boothHierarchy!, new MirrorOptions(), ct);
                 RefreshInDocument();
-                ct.ThrowIfCancellationRequested();
+                StillPresenting(ct);
                 Selected?.Invoke(this, new SelectionEventArgs(result.Server));
             }, 8),
         new(L.T("Live: the document holds the plant's values now, and they change as the plant runs."),
@@ -214,14 +225,14 @@ public partial class OpcUaPlugin
                 if (_live != null || _boothClient == null) return;
                 await StartLiveAsync(quiet: true);
                 _boothLive = _live != null;
-                ct.ThrowIfCancellationRequested();
+                StillPresenting(ct);
             }, 8),
         new(L.T("Watch a value: the speed of the drill spindle, as the plant reports it."),
             "WatchTab", "ServerTab", async ct =>
             {
                 if (_boothClient is not { } client || _boothWatch != null) return;
                 var speed = await client.ResolveAsync("/MPS500/ST30_Processing/MD_Drilling_unit/DV_Drill_spindle/Speed", ct);
-                ct.ThrowIfCancellationRequested();
+                StillPresenting(ct);
                 _boothWatch = new WatchRow { Address = speed, Node = "Speed", Client = client, Server = NameOfServer(client) };
                 _watchRows.Add(_boothWatch);
                 LiveTabs.SelectedItem = WatchTab;
