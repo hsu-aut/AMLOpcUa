@@ -9,6 +9,7 @@ minor versions.
 
 ### Added
 
+- **Before and after…** (Server › More ▾): keep the state of every bound value as a file, compare with it later (changed, added, missing, not read, same), with a tolerance for numbers; the comparison as CSV.
 - **Live values as a web page…** (Server › More ▾): the bound values of the document as a small read-only page for a browser, on this computer or, when asked, in the network; the address carries a key.
 - **Present (booth mode)…** (Settings ▾): the plugin presents itself in a loop on the practice plant, scene by scene with large captions, and hands over at the first click or key.
 - **Exercises** (Tutorial): tasks for teaching, checked on request in the document and the plant, with a hint per point not met; two for the practice plant, more as JSON files a lecturer writes (docs/exercises.md); **Save result…** writes a report to hand in.

@@ -760,6 +760,10 @@
                                               ToolTip="{l:T 'Show the bound values of this document as a page a browser opens, on a tablet beside the plant for instance; only reading.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE774;" Foreground="{DynamicResource Exchange}"/></MenuItem.Icon>
                                     </MenuItem>
+                                    <MenuItem x:Name="BeforeAfterButton" Header="{l:T 'Before and after…'}" Click="BeforeAfterButton_Click"
+                                              ToolTip="{l:T 'Keep the state of every bound value before work on the plant, and compare with it afterwards: what changed, what is new, what is gone.'}">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE81C;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>
+                                    </MenuItem>
                                     <MenuItem x:Name="CheckBindingsButton" Header="{l:T 'Check bindings'}" Click="CheckBindingsButton_Click"
                                               ToolTip="{l:T 'Watch every bound value (below the element selected in the editor, or all) in the list Bindings: trigger a signal at the plant and see which element reacts. Nothing is written into the document.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE73A;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>

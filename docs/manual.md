@@ -1442,6 +1442,18 @@ plant has no findings. On the command line: `uaaml check-server <endpoint>
 errors, for a script or a pipeline; a `--below` the server does not have, or
 one that is no object or variable, is an error too.
 
+### Before and after
+
+Before work on the plant (new parameters, a conversion, commissioning) **Server › More ▾ › Before
+and after…** keeps the state of every bound value: **Keep the state now…** reads them from the
+servers connected and saves them as a JSON file. Afterwards **Compare with a state…** reads them
+again and lists every binding: *changed* first, then *added* (bound now, not then), *missing*
+(bound then, not now), *not read* (the server did not give a good value) and *same*. A binding is
+one value of one element at one node; an element bound to another node since is missing there and
+added here. Numbers are equal within the tolerance given (0: exactly), texts without case;
+**Only what differs** hides the same ones. **Save comparison…** writes the list as CSV with
+semicolons, for a spreadsheet or the commissioning report.
+
 ### Live values as a web page
 
 **Server › More ▾ › Live values as a web page…** shows the bound values of the open document as a
