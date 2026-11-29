@@ -132,7 +132,9 @@ public class AddressTreeServerTests
 
         Assert.True(expandable, "the node has no placeholder for its children any more");
         Assert.True(collapsed);
-        Assert.StartsWith("The server did not answer", status);
+        // Either the failed browse says so, or the connection watch, which may come first under
+        // load: both tell the server stopped answering instead of leaving the node empty unsaid.
+        Assert.Matches(@"^(The server did not answer|opc\.tcp://\S+ does not answer any more)", status);
     }
 
     [Fact]
