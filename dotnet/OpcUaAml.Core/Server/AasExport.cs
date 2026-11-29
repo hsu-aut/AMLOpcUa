@@ -1,0 +1,431 @@
+// Asset Administration Shell with the values bound (idea 29, stage A, 2026-11-29): a shell per
+// station (cut as the station profile cuts its pages), each with three submodels:
+// - AssetInterfacesDescription (IDTA 02017-1-1): an interface per OPC UA server the bindings name,
+//   its endpoint and security, and a property per binding with the node in forms.href (Annex C.2:
+//   "/?id=<nodeId>", # and & escaped), type, unit and the range the document sets;
+// - BoundValues: a property per binding with the value read now (or the document's);
+// - AssetInterfacesMappingConfiguration (IDTA 02027, 2.0): a configuration per binding from its AID
+//   property (source) to its BoundValues property (sink).
+// An AAS runtime that reads AID and AIMC keeps the values live with no second binding. Written as
+// AAS v3 JSON (System.Text.Json nodes, no AAS library at run time) and as AASX (IDTA 01005, Part 5).
+
+using System.Globalization;
+using System.IO.Packaging;
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using Aml.Engine.CAEX;
+using OpcUaAml.Addressing;
+using OpcUaAml.Alarms;
+
+namespace OpcUaAml.Server;
+
+/// <summary>A server connected: its name, endpoint, whether the connection is secured, its ServerUri.</summary>
+public sealed record AasServer(string Name, string EndpointUrl, bool Secured, string? ServerUri);
+
+/// <summary>The environment, how many shells and bindings it holds, and what the export could not do as asked.</summary>
+public sealed record AasExportResult(JsonObject Environment, int Shells, int Bindings, IReadOnlyList<string> Notes);
+
+public static partial class AasExport
+{
+    public const string AidSubmodel = "https://admin-shell.io/idta/AssetInterfacesDescription/1/1/Submodel";
+    public const string AimcSubmodel = "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel";
+    public const string BoundValuesSubmodel = "urn:hsu-aut:AMLOpcUa:BoundValues:1:0";
+    private const string Aid = "https://admin-shell.io/idta/AssetInterfacesDescription/1/0/";
+    private const string Aimc = "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/";
+    private const string Td = "https://www.w3.org/2019/wot/td#";
+    private const string UaBinding = "http://opcfoundation.org/UA/WoT-Binding/";
+    private const string AasxRelationships = "http://admin-shell.io/aasx/relationships";
+
+    /// <summary>One binding as the export needs it: where it is, which node on which server, its value.</summary>
+    private sealed record Bound(BoundBinding Binding, string Path, string IdShort, string? ServerUri, string? Url, string? Node, string? BrowsePath,
+        string ValueType, string AidType, double? Min, double? Max, string? Unit, string? Value);
+
+    /// <summary>
+    /// The shells of <paramref name="element"/>: one for it, or with <paramref name="shellPerChild"/> one for each child that
+    /// holds bindings (after one for the element itself when it holds bindings of its own). <paramref name="values"/> are the
+    /// values read now (null: the document's); <paramref name="servers"/> those connected.
+    /// </summary>
+    public static AasExportResult Build(CAEXDocument doc, InternalElementType element, bool shellPerChild, BoundValueAnswer? values, IReadOnlyList<AasServer> servers)
+    {
+        var set = BindingSet.Of(doc);
+        var alarms = AlarmElements.In(doc);
+        var remembered = DocumentServers.Of(doc).Named;
+        var read = values?.Values.Where(v => v.Key != null).GroupBy(v => v.Key!)
+            .ToDictionary(g => g.Key, g => g.OrderBy(v => Good(v) ? 0 : 1).First()) ?? new Dictionary<XElement, BoundValueRow>();
+        var notes = new List<string>();
+        var stations = shellPerChild ? StationProfile.Stations(element, set) : [];
+        var pages = new List<(InternalElementType Element, IReadOnlyList<InternalElementType> Elsewhere)>();
+        if (stations.Count == 0 || set.Bindings.Any(b => StationProfile.Below(b.Owner, element) && !stations.Any(s => StationProfile.Below(b.Owner, s))))
+            pages.Add((element, stations));
+        pages.AddRange(stations.Select(s => (s, (IReadOnlyList<InternalElementType>)[])));
+
+        var shells = new JsonArray();
+        var submodels = new JsonArray();
+        var shellNames = new HashSet<string>(StringComparer.Ordinal);
+        var bindings = 0;
+        foreach (var (page, elsewhere) in pages)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            var bound = new List<Bound>();
+            foreach (var b in set.Bindings.Where(b => StationProfile.Below(b.Owner, page) && !elsewhere.Any(s => StationProfile.Below(b.Owner, s))))
+                if (Describe(doc, b, page, names, read, alarms, notes) is { } d) bound.Add(d);
+            bindings += bound.Count;
+
+            var id = $"urn:aml:{page.ID}";
+            var (aidId, valuesId, aimcId) = ($"{id}/sm/AssetInterfacesDescription", $"{id}/sm/BoundValues", $"{id}/sm/AssetInterfacesMappingConfiguration");
+            var faces = new JsonArray();
+            var sources = new Dictionary<Bound, string>();
+            var faceNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var group in bound.GroupBy(b => b.ServerUri ?? b.Url ?? ""))
+            {
+                var first = group.First();
+                var server = servers.FirstOrDefault(s => first.ServerUri != null && s.ServerUri == first.ServerUri)
+                             ?? servers.FirstOrDefault(s => first.ServerUri == null && first.Url != null && SameUrl(s.EndpointUrl, first.Url))
+                             ?? (first.ServerUri == null && first.Url == null && servers.Count == 1 ? servers[0] : null);
+                var url = server?.EndpointUrl ?? first.Url ?? remembered.FirstOrDefault(n => first.ServerUri != null && n.ServerUri == first.ServerUri)?.Url;
+                var title = server?.Name ?? first.ServerUri ?? first.Url ?? "OPC UA server";
+                if (server == null) notes.Add(url == null
+                    ? $"{title} is not connected and the document names no address of it: the interface has no base."
+                    : $"{title} is not connected: its base is the address the document names, its security is to be chosen (auto_sc).");
+                var face = Unique("InterfaceOPCUA", faceNames);
+                faces.Add(Interface(face, title, url, server is { Secured: false } ? "nosec" : "auto", aidId, group.ToList()));
+                foreach (var b in group) sources[b] = face;
+            }
+
+            submodels.Add(Submodel(aidId, "AssetInterfacesDescription", AidSubmodel, faces));
+            submodels.Add(Submodel(valuesId, "BoundValues", BoundValuesSubmodel, new JsonArray(bound.Select(ValueProperty).ToArray<JsonNode?>())));
+            submodels.Add(Submodel(aimcId, "AssetInterfacesMappingConfiguration", AimcSubmodel, new JsonArray(
+                List("MappingConfigurations", Aimc + "1/0/MappingConfigurations", Aimc + "2/0/MappingConfiguration", "SubmodelElementCollection",
+                    bound.Select(b => Mapping(b, aidId, sources[b], valuesId))))));
+            shells.Add(new JsonObject
+            {
+                ["modelType"] = "AssetAdministrationShell",
+                ["id"] = $"{id}/aas",
+                ["idShort"] = Unique(IdShort(page.Name), shellNames),
+                ["description"] = Text(StationProfile.PathOf(page)),
+                ["assetInformation"] = new JsonObject { ["assetKind"] = "Instance", ["globalAssetId"] = id },
+                ["submodels"] = new JsonArray(new[] { aidId, valuesId, aimcId }.Select(s => (JsonNode?)new JsonObject
+                {
+                    ["type"] = "ModelReference",
+                    ["keys"] = new JsonArray(Key("Submodel", s)),
+                }).ToArray()),
+            });
+        }
+        var environment = new JsonObject { ["assetAdministrationShells"] = shells, ["submodels"] = submodels };
+        return new AasExportResult(environment, pages.Count, bindings, notes.Distinct().ToList());
+    }
+
+    private static bool Good(BoundValueRow r) => r.Value != null && r.Status.StartsWith("Good", StringComparison.Ordinal);
+
+    private static bool SameUrl(string a, string b) => string.Equals(a.TrimEnd('/'), b.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+
+    private static Bound? Describe(CAEXDocument doc, BoundBinding b, InternalElementType page, HashSet<string> names,
+        Dictionary<XElement, BoundValueRow> read, IReadOnlyList<AlarmElement> alarms, List<string> notes)
+    {
+        var path = StationProfile.RelativePath(b.Owner, page) + (b.ElementValue || b.Attribute == null ? "" : "/" + StationProfile.AttributePathOf(b.Attribute));
+        string? serverUri = null, url = null, node = null, browsePath = null;
+        try
+        {
+            if (b.ElementValue)
+            {
+                if (AnnexANodeId.IndirectOf(b.Owner) is { } indirect) (serverUri, browsePath) = (indirect.ServerUri, indirect.ToString());
+                else if (AnnexANodeId.Of(b.Owner) is { } address) (serverUri, node) = (address.ServerUri, (address with { ServerUri = null }).ToString());
+            }
+            else if (b.Attribute != null && LegacyOpcUaVariable.IsBound(b.Attribute)) (url, node) = LegacyOpcUaVariable.Read(b.Attribute);
+            else if (b.Attribute != null)
+            {
+                var (address, source) = BprDataVariable.Read(b.Attribute, doc);
+                (serverUri, url, node) = (address.ServerUri, source.EndpointUrl, (address with { ServerUri = null }).ToString());
+            }
+        }
+        catch (Exception ex) when (ex is AddressingException or FormatException)
+        {
+            notes.Add($"{path}: {ex.Message} Left out.");
+            return null;
+        }
+        read.TryGetValue(b.Key, out var row);
+        // A browse path is resolved by the server: the node it led to when the values were read.
+        if (node == null && row != null) node = StripServer(row.Node);
+        if (node == null && browsePath == null)
+        {
+            notes.Add($"{path}: the binding names no node. Left out.");
+            return null;
+        }
+        var type = b.Attribute?.AttributeDataType;
+        var (valueType, aidType) = Types(type);
+        var range = LimitWatch.OfBinding(b.Owner, b.Attribute, b.ElementValue, StationProfile.Unresolved, alarms).FirstOrDefault(l => l.Kind == LimitKind.Range);
+        var value = row != null && Good(row) ? row.Value : b.Attribute?.Value;
+        return new Bound(b, path, Unique(IdShort(path), names), serverUri, url, node, browsePath, valueType, aidType,
+            aidType is "number" or "integer" ? range?.Min : null, aidType is "number" or "integer" ? range?.Max : null,
+            string.IsNullOrEmpty(b.Attribute?.Unit) ? row?.Unit : b.Attribute.Unit, Fit(value, valueType));
+    }
+
+    private static string StripServer(string node) => Regex.Replace(node, "^svu=[^;]*;", "");
+
+    /// <summary>The XSD type of the value in AAS and its type in AID, from the attribute's data type; anything else is a string.</summary>
+    private static (string ValueType, string AidType) Types(string? type) => (type ?? "").Trim() switch
+    {
+        "xs:double" or "xs:float" or "xs:decimal" => (type!.Trim(), "number"),
+        "xs:int" or "xs:integer" or "xs:long" or "xs:short" or "xs:byte" or "xs:unsignedInt" or "xs:unsignedLong" or "xs:unsignedShort" or "xs:unsignedByte"
+            or "xs:nonNegativeInteger" or "xs:positiveInteger" or "xs:negativeInteger" or "xs:nonPositiveInteger" => (type!.Trim(), "integer"),
+        "xs:boolean" => ("xs:boolean", "boolean"),
+        _ => ("xs:string", "string"),
+    };
+
+    /// <summary>The value in the lexical form of its type, or null when it is none (an AAS value must fit its type).</summary>
+    private static string? Fit(string? value, string valueType)
+    {
+        if (value == null) return null;
+        var v = value.Trim();
+        switch (valueType)
+        {
+            case "xs:string": return value.Length == 0 ? null : value;
+            case "xs:boolean":
+                return v.ToLowerInvariant() switch { "true" or "1" => "true", "false" or "0" => "false", _ => null };
+            case "xs:double" or "xs:float":
+                return double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)
+                    && (valueType == "xs:double" || float.IsFinite((float)d)) ? v : null;
+            case "xs:decimal":
+                return decimal.TryParse(v, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _) ? v : null;
+        }
+        if (!BigInteger.TryParse(v, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var i)) return null;
+        var (min, max) = valueType switch
+        {
+            "xs:int" => (int.MinValue, int.MaxValue),
+            "xs:long" => (long.MinValue, long.MaxValue),
+            "xs:short" => (short.MinValue, short.MaxValue),
+            "xs:byte" => (sbyte.MinValue, sbyte.MaxValue),
+            "xs:unsignedInt" => (0, uint.MaxValue),
+            "xs:unsignedLong" => (0, (BigInteger)ulong.MaxValue),
+            "xs:unsignedShort" => (0, ushort.MaxValue),
+            "xs:unsignedByte" => (0, byte.MaxValue),
+            "xs:nonNegativeInteger" => (0, (BigInteger?)null),
+            "xs:positiveInteger" => (1, (BigInteger?)null),
+            "xs:negativeInteger" => ((BigInteger?)null, -1),
+            "xs:nonPositiveInteger" => ((BigInteger?)null, 0),
+            _ => ((BigInteger?)null, (BigInteger?)null),
+        };
+        return (min == null || i >= min) && (max == null || i <= max) ? i.ToString(CultureInfo.InvariantCulture) : null;
+    }
+
+    /// <summary>
+    /// A name as an idShort (AAS: a letter first, then letters, digits, underscores, two characters at least): every run of
+    /// other characters one underscore, "B_" before a name that starts otherwise, an underscore after a single letter.
+    /// </summary>
+    public static string IdShort(string name)
+    {
+        var s = InvalidRun().Replace(name, "_");
+        if (s.Length == 0 || !char.IsAsciiLetter(s[0])) s = "B_" + s;
+        if (s.Length == 1) s += "_";
+        return s.Length > 128 ? s[..128] : s;
+    }
+
+    [GeneratedRegex("[^A-Za-z0-9_]+")]
+    private static partial Regex InvalidRun();
+
+    private static string Unique(string name, HashSet<string> taken)
+    {
+        var candidate = name;
+        for (var n = 2; !taken.Add(candidate); n++) candidate = $"{name}_{n}";
+        return candidate;
+    }
+
+    private static JsonObject Interface(string idShort, string title, string? url, string scheme, string aidId, IReadOnlyList<Bound> bound)
+    {
+        var schemeName = scheme + "_sc";
+        var endpoint = new JsonArray(
+            Prop("base", Td + "baseURI", url is { Length: > 0 } ? url : null),
+            List("security", Td + "hasSecurityConfiguration", Td + "definesSecurityScheme", "ReferenceElement",
+            [
+                new JsonObject
+                {
+                    ["modelType"] = "ReferenceElement",
+                    ["semanticId"] = Semantic(Td + "definesSecurityScheme"),
+                    ["value"] = Reference(aidId, ("SubmodelElementCollection", idShort), ("SubmodelElementCollection", "EndpointMetadata"),
+                        ("SubmodelElementCollection", "securityDefinitions"), ("SubmodelElementCollection", schemeName)),
+                },
+            ]),
+            Collection("securityDefinitions", Td + "definesSecurityScheme", null,
+                Collection(schemeName, $"https://www.w3.org/2019/wot/security#{(scheme == "nosec" ? "NoSecurityScheme" : "AutoSecurityScheme")}", null,
+                    Prop("scheme", "https://www.w3.org/2019/wot/security#SecurityScheme", scheme))));
+        var properties = new JsonArray(bound.Select(b => (JsonNode?)AidProperty(b)).ToArray());
+        return Collection(idShort, Aid + "Interface", [UaBinding, "https://www.w3.org/2019/wot/td"],
+            Prop("title", Td + "title", title),
+            Collection("EndpointMetadata", Aid + "EndpointMetadata", null, endpoint.Select(e => e!.DeepClone()).ToArray()),
+            Collection("InteractionMetadata", Aid + "InteractionMetadata", [Td + "InteractionAffordance"],
+                Collection("properties", Td + "hasPropertyAffordance", null, properties.Select(e => e!.DeepClone()).ToArray())));
+    }
+
+    private static JsonObject AidProperty(Bound b)
+    {
+        var forms = new List<JsonNode>();
+        if (b.Node != null) forms.Add(Prop("href", "https://www.w3.org/2019/wot/hypermedia#hasTarget", "/?id=" + b.Node.Replace("#", "%23").Replace("&", "%26")));
+        if (b.BrowsePath != null) forms.Add(Prop("uav_browsePath", UaBinding + "browsePath", b.BrowsePath));
+        var children = new List<JsonNode>
+        {
+            Prop("key", Aid + "key", b.Path),
+            Prop("title", Td + "title", b.Binding.ElementValue ? b.Binding.Owner.Name : $"{b.Binding.Owner.Name} {b.Binding.Attribute?.Name}"),
+            Prop("observable", Td + "isObservable", "true", "xs:boolean"),
+            Collection("forms", Td + "hasForm", null, forms.ToArray()),
+            Prop("type", "https://www.w3.org/1999/02/22-rdf-syntax-ns#type", b.AidType),
+        };
+        if (b.Unit != null) children.Add(Prop("unit", "https://schema.org/unitCode", b.Unit));
+        if (b.Min != null || b.Max != null)
+        {
+            var supplemental = new List<string>();
+            if (b.Min != null) supplemental.Add("https://www.w3.org/2019/wot/json-schema#minimum");
+            if (b.Max != null) supplemental.Add("https://www.w3.org/2019/wot/json-schema#maximum");
+            var rangeType = b.AidType == "integer" ? "xs:integer" : "xs:double";
+            string? Bound(double? x) => x is not { } v ? null : rangeType == "xs:integer" ? Math.Round(v).ToString("R", CultureInfo.InvariantCulture) : v.ToString("R", CultureInfo.InvariantCulture);
+            var range = new JsonObject
+            {
+                ["modelType"] = "Range",
+                ["idShort"] = "min_max",
+                ["semanticId"] = Semantic(Aid + "minMaxRange"),
+                ["supplementalSemanticIds"] = new JsonArray(supplemental.Select(s => (JsonNode?)Semantic(s)).ToArray()),
+                ["valueType"] = rangeType,
+            };
+            if (Bound(b.Min) is { } min) range["min"] = min;
+            if (Bound(b.Max) is { } max) range["max"] = max;
+            children.Add(range);
+        }
+        return Collection(b.IdShort, Aid + "PropertyDefinition", [Td + "name"], children.ToArray());
+    }
+
+    private static JsonObject ValueProperty(Bound b)
+    {
+        var property = new JsonObject
+        {
+            ["modelType"] = "Property",
+            ["idShort"] = b.IdShort,
+            ["description"] = Text(b.Path),
+            ["valueType"] = b.ValueType,
+        };
+        if (b.Value != null) property["value"] = b.Value;
+        return property;
+    }
+
+    private static JsonObject Mapping(Bound b, string aidId, string face, string valuesId)
+    {
+        var mapping = Aimc + "2/0/MappingConfiguration";
+        return new JsonObject
+        {
+            ["modelType"] = "SubmodelElementCollection",
+            ["semanticId"] = Semantic(mapping),
+            ["value"] = new JsonArray(
+                Prop("DefaultPollingInterval", mapping + "/DefaultPollingInterval", "1", "xs:double"),
+                List("Sources", mapping + "/Sources", mapping + "/Source", "SubmodelElementCollection",
+                [
+                    new JsonObject
+                    {
+                        ["modelType"] = "SubmodelElementCollection",
+                        ["semanticId"] = Semantic(mapping + "/Source"),
+                        ["value"] = new JsonArray(
+                            ReferenceElement("Source", mapping + "/Source/Source", Reference(aidId, ("SubmodelElementCollection", face),
+                                ("SubmodelElementCollection", "InteractionMetadata"), ("SubmodelElementCollection", "properties"), ("SubmodelElementCollection", b.IdShort))),
+                            Prop("SourceId", mapping + "/Source/SourceId", b.IdShort)),
+                    },
+                ]),
+                List("Sinks", mapping + "/Sinks", mapping + "/Sink", "SubmodelElementCollection",
+                [
+                    new JsonObject
+                    {
+                        ["modelType"] = "SubmodelElementCollection",
+                        ["semanticId"] = Semantic(mapping + "/Sink"),
+                        ["value"] = new JsonArray(
+                            ReferenceElement("Sink", mapping + "/Sink/Sink", Reference(valuesId, ("Property", b.IdShort))),
+                            Prop("SinkId", mapping + "/Sink/SinkId", b.IdShort)),
+                    },
+                ])),
+        };
+    }
+
+    private static JsonObject Submodel(string id, string idShort, string semantic, JsonArray elements) => new()
+    {
+        ["modelType"] = "Submodel",
+        ["id"] = id,
+        ["idShort"] = idShort,
+        ["kind"] = "Instance",
+        ["semanticId"] = Semantic(semantic),
+        ["submodelElements"] = elements,
+    };
+
+    private static JsonObject Prop(string idShort, string semantic, string? value, string valueType = "xs:string")
+    {
+        var property = new JsonObject { ["modelType"] = "Property", ["idShort"] = idShort, ["semanticId"] = Semantic(semantic), ["valueType"] = valueType };
+        if (value != null) property["value"] = value;
+        return property;
+    }
+
+    private static JsonObject Collection(string idShort, string semantic, string[]? supplemental, params JsonNode[] children)
+    {
+        var collection = new JsonObject { ["modelType"] = "SubmodelElementCollection", ["idShort"] = idShort, ["semanticId"] = Semantic(semantic) };
+        if (supplemental != null) collection["supplementalSemanticIds"] = new JsonArray(supplemental.Select(s => (JsonNode?)Semantic(s)).ToArray());
+        if (children.Length > 0) collection["value"] = new JsonArray(children.Select(c => (JsonNode?)c).ToArray());
+        return collection;
+    }
+
+    private static JsonObject List(string idShort, string semantic, string listElement, string type, IEnumerable<JsonObject> children)
+    {
+        var list = new JsonObject
+        {
+            ["modelType"] = "SubmodelElementList",
+            ["idShort"] = idShort,
+            ["semanticId"] = Semantic(semantic),
+            ["orderRelevant"] = false,
+            ["semanticIdListElement"] = Semantic(listElement),
+            ["typeValueListElement"] = type,
+        };
+        var items = children.Select(c => (JsonNode?)c).ToArray();
+        if (items.Length > 0) list["value"] = new JsonArray(items);
+        return list;
+    }
+
+    private static JsonObject ReferenceElement(string idShort, string semantic, JsonObject reference) => new()
+    {
+        ["modelType"] = "ReferenceElement",
+        ["idShort"] = idShort,
+        ["semanticId"] = Semantic(semantic),
+        ["value"] = reference,
+    };
+
+    private static JsonObject Reference(string submodel, params (string Type, string Value)[] path) => new()
+    {
+        ["type"] = "ModelReference",
+        ["keys"] = new JsonArray(new[] { Key("Submodel", submodel) }.Concat(path.Select(p => Key(p.Type, p.Value))).Select(k => (JsonNode?)k).ToArray()),
+    };
+
+    private static JsonObject Key(string type, string value) => new() { ["type"] = type, ["value"] = value };
+
+    private static JsonObject Semantic(string iri) => new()
+    {
+        ["type"] = "ExternalReference",
+        ["keys"] = new JsonArray(Key("GlobalReference", iri)),
+    };
+
+    private static JsonArray Text(string text) => new(new JsonObject { ["language"] = "en", ["text"] = text });
+
+    /// <summary>The environment as indented JSON.</summary>
+    public static string Json(JsonObject environment) => environment.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+
+    /// <summary>
+    /// The environment as an AASX package (IDTA 01005, Part 5): the origin aasx/aasx-origin, from it the aas-spec
+    /// relationship to aasx/data.json.
+    /// </summary>
+    public static void WriteAasx(JsonObject environment, Stream to)
+    {
+        using var package = Package.Open(to, FileMode.Create, FileAccess.ReadWrite);
+        var originUri = PackUriHelper.CreatePartUri(new Uri("/aasx/aasx-origin", UriKind.Relative));
+        var origin = package.CreatePart(originUri, "text/plain", CompressionOption.Maximum);
+        using (var s = origin.GetStream(FileMode.Create)) s.Write(Encoding.UTF8.GetBytes("Intentionally empty."));
+        package.CreateRelationship(originUri, TargetMode.Internal, AasxRelationships + "/aasx-origin");
+        var dataUri = PackUriHelper.CreatePartUri(new Uri("/aasx/data.json", UriKind.Relative));
+        var data = package.CreatePart(dataUri, "application/json", CompressionOption.Maximum);
+        using (var s = data.GetStream(FileMode.Create)) s.Write(new UTF8Encoding(false).GetBytes(Json(environment)));
+        origin.CreateRelationship(dataUri, TargetMode.Internal, AasxRelationships + "/aas-spec");
+    }
+}

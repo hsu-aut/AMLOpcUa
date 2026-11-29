@@ -43,10 +43,10 @@ public sealed record StationProfile(string Document, IReadOnlyList<ProfilePage> 
     /// <summary>The element's path from its instance hierarchy ("Plant/Line").</summary>
     public static string PathOf(InternalElementType element) => DocumentServers.PathOf(element);
 
-    private static List<InternalElementType> Stations(InternalElementType element, BindingSet set) =>
+    internal static List<InternalElementType> Stations(InternalElementType element, BindingSet set) =>
         element.InternalElement.Where(child => set.Bindings.Any(b => Below(b.Owner, child))).ToList();
 
-    private static bool Below(InternalElementType owner, InternalElementType element) =>
+    internal static bool Below(InternalElementType owner, InternalElementType element) =>
         owner.Node == element.Node || owner.Node.Ancestors().Contains(element.Node);
 
     /// <summary>
@@ -70,7 +70,7 @@ public sealed record StationProfile(string Document, IReadOnlyList<ProfilePage> 
             values?.NotRead ?? 0);
     }
 
-    private static readonly UaNodeAddress Unresolved = new("", UaIdType.String, "");
+    internal static readonly UaNodeAddress Unresolved = new("", UaIdType.String, "");
 
     /// <summary>The page of an element: what is bound below it, but not below the stations that have pages of their own.</summary>
     private static ProfilePage Page(InternalElementType element, BindingSet set, IReadOnlyList<AlarmElement> alarms,
@@ -79,11 +79,11 @@ public sealed record StationProfile(string Document, IReadOnlyList<ProfilePage> 
         var bindings = new List<ProfileBinding>();
         foreach (var b in set.Bindings.Where(b => Below(b.Owner, element) && !elsewhere.Any(s => Below(b.Owner, s))))
         {
-            var attribute = b.ElementValue || b.Attribute == null ? "Value" : AttributePath(b.Attribute);
+            var attribute = b.ElementValue || b.Attribute == null ? "Value" : AttributePathOf(b.Attribute);
             var limits = LimitWatch.OfBinding(b.Owner, b.Attribute, b.ElementValue, Unresolved, alarms)
                 .Select(l => new ProfileRule(l.RuleParts.Format, l.RuleParts.Args)).ToList();
             read.TryGetValue(b.Key, out var row);
-            bindings.Add(new ProfileBinding(Relative(b.Owner, element), attribute, string.IsNullOrEmpty(b.Attribute?.Unit) ? row?.Unit : b.Attribute.Unit,
+            bindings.Add(new ProfileBinding(RelativePath(b.Owner, element), attribute, string.IsNullOrEmpty(b.Attribute?.Unit) ? row?.Unit : b.Attribute.Unit,
                 b.Binding, limits, row?.Server, row?.Value, row?.Status));
         }
         // Bound attributes, and what holds a binding inside, are no properties: their values are the bound values'.
@@ -109,14 +109,14 @@ public sealed record StationProfile(string Document, IReadOnlyList<ProfilePage> 
     }
 
     /// <summary>An attribute's path within its element ("Axis1/Position").</summary>
-    private static string AttributePath(AttributeType attribute)
+    internal static string AttributePathOf(AttributeType attribute)
     {
         var parts = new List<string>();
         for (CAEXBasicObject? o = attribute; o is AttributeType a; o = a.CAEXParent as CAEXBasicObject) parts.Insert(0, a.Name);
         return string.Join("/", parts);
     }
 
-    private static string Relative(InternalElementType owner, InternalElementType page)
+    internal static string RelativePath(InternalElementType owner, InternalElementType page)
     {
         var parts = new List<string>();
         for (CAEXBasicObject? o = owner; o is InternalElementType ie && ie.Node != page.Node; o = ie.CAEXParent as CAEXBasicObject)

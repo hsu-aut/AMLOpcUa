@@ -1,0 +1,274 @@
+using System.Globalization;
+using System.IO.Packaging;
+using System.Text.Json.Nodes;
+using Aml.Engine.CAEX;
+using OpcUaAml.Addressing;
+using OpcUaAml.Server;
+using Aas = AasCore.Aas3_0;
+
+namespace OpcUaAml.Tests;
+
+/// <summary>
+/// Idea 29, stage A (2026-11-29): an Asset Administration Shell per station, with the bindings as an
+/// Asset Interfaces Description (IDTA 02017-1-1), the values in a submodel BoundValues, and an Asset
+/// Interfaces Mapping Configuration (IDTA 02027, 2.0) from each AID property to its value; every
+/// environment checked by the reference library (AasCore.Aas3_0).
+/// </summary>
+public class AasExportTests
+{
+    private const string Mps500 = "http://hsu-hh.de/UA/MPS500/";
+    private const string Plant = "urn:AMLOpcUa:NodeSetServer";
+    private static UaNodeAddress Node(string id, string? server = Plant) => new(Mps500, UaIdType.Numeric, id, server);
+
+    private static InternalElementType Bound(InternalElementType parent, string name, UaNodeAddress address, string type = "xs:double", string? unit = null)
+    {
+        var element = parent.InternalElement.Append(name);
+        AnnexANodeId.Write(element, address);
+        var value = element.Attribute.Append("Value");
+        value.AttributeDataType = type;
+        if (unit != null) value.Unit = unit;
+        return element;
+    }
+
+    /// <summary>Line/Drilling/Drill/Speed (range 0..3000, 1/min), Line/Sorting/Gate (boolean).</summary>
+    private static (CAEXDocument Doc, InternalElementType Line, InternalElementType Speed, InternalElementType Gate) Document()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var line = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Line");
+        var speed = Bound(line.InternalElement.Append("Drilling").InternalElement.Append("Drill"), "Speed", Node("1167"), unit: "1/min");
+        var c = speed.Attribute["Value"]!.Constraint.Append();
+        c.Name = "Allowed speed";
+        var ordinal = c.New_OrdinalType();
+        ordinal.RequiredMinValue = "0";
+        ordinal.RequiredMaxValue = "3000";
+        var gate = Bound(line.InternalElement.Append("Sorting"), "Gate", Node("1074"), "xs:boolean");
+        return (doc, line, speed, gate);
+    }
+
+    private static readonly AasServer Practice = new("Practice plant", "opc.tcp://127.0.0.1:4840/AMLOpcUa", Secured: false, Plant);
+
+    private static AasExportResult Export(CAEXDocument doc, InternalElementType element, bool perChild = true, BoundValueAnswer? values = null, params AasServer[] servers) =>
+        AasExport.Build(doc, element, perChild, values, servers.Length == 0 ? [Practice] : servers);
+
+    /// <summary>The reference library reads the environment and finds nothing against the metamodel.</summary>
+    private static Aas.IEnvironment Verified(JsonObject environment)
+    {
+        var env = Aas.Jsonization.Deserialize.EnvironmentFrom(JsonNode.Parse(environment.ToJsonString())!);
+        var errors = Aas.Verification.Verify(env).Select(e => $"{Aas.Reporting.GenerateJsonPath(e.PathSegments)}: {e.Cause}").ToList();
+        Assert.Empty(errors);
+        return env;
+    }
+
+    private static Aas.ISubmodel Submodel(Aas.IEnvironment env, string idShort, int shell = 0) =>
+        env.Submodels!.Single(s => s.IdShort == idShort && env.AssetAdministrationShells![shell].Submodels!.Any(r => r.Keys[0].Value == s.Id));
+
+    private static T Child<T>(IEnumerable<Aas.ISubmodelElement>? elements, string idShort) where T : Aas.ISubmodelElement =>
+        (T)elements!.Single(e => e.IdShort == idShort);
+
+    private static Aas.ISubmodelElementCollection AidProperty(Aas.ISubmodel aid, string property)
+    {
+        var face = (Aas.ISubmodelElementCollection)aid.SubmodelElements!.Single();
+        var interaction = Child<Aas.ISubmodelElementCollection>(face.Value, "InteractionMetadata");
+        var properties = Child<Aas.ISubmodelElementCollection>(interaction.Value, "properties");
+        return Child<Aas.ISubmodelElementCollection>(properties.Value, property);
+    }
+
+    private static string? PropertyValue(IEnumerable<Aas.ISubmodelElement>? elements, string idShort) => Child<Aas.IProperty>(elements, idShort).Value;
+
+    [Fact]
+    public void A_line_gives_a_valid_shell_per_station_with_its_three_submodels()
+    {
+        var (doc, line, speed, _) = Document();
+
+        var result = Export(doc, line);
+        var env = Verified(result.Environment);
+
+        Assert.Equal(["Drilling", "Sorting"], env.AssetAdministrationShells!.Select(s => s.IdShort));
+        var drilling = env.AssetAdministrationShells![0];
+        var drillingId = line.InternalElement["Drilling"]!.ID;
+        Assert.Equal(($"urn:aml:{drillingId}/aas", $"urn:aml:{drillingId}"), (drilling.Id, drilling.AssetInformation.GlobalAssetId));
+        Assert.Equal(["AssetInterfacesDescription", "BoundValues", "AssetInterfacesMappingConfiguration"],
+            drilling.Submodels!.Select(r => env.Submodels!.Single(s => s.Id == r.Keys[0].Value).IdShort));
+        Assert.Equal("https://admin-shell.io/idta/AssetInterfacesDescription/1/1/Submodel", Submodel(env, "AssetInterfacesDescription").SemanticId!.Keys[0].Value);
+        Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel", Submodel(env, "AssetInterfacesMappingConfiguration").SemanticId!.Keys[0].Value);
+        Assert.Equal(2, result.Bindings);
+    }
+
+    [Fact]
+    public void The_interface_names_the_endpoint_and_no_security_for_a_plant_without_it()
+    {
+        var (doc, line, _, _) = Document();
+
+        var env = Verified(Export(doc, line).Environment);
+
+        var face = (Aas.ISubmodelElementCollection)Submodel(env, "AssetInterfacesDescription").SubmodelElements!.Single();
+        Assert.Equal("InterfaceOPCUA", face.IdShort);
+        Assert.Contains(face.SupplementalSemanticIds!, r => r.Keys[0].Value == "http://opcfoundation.org/UA/WoT-Binding/");
+        Assert.Equal("Practice plant", PropertyValue(face.Value, "title"));
+        var endpoint = Child<Aas.ISubmodelElementCollection>(face.Value, "EndpointMetadata");
+        Assert.Equal("opc.tcp://127.0.0.1:4840/AMLOpcUa", PropertyValue(endpoint.Value, "base"));
+        var definitions = Child<Aas.ISubmodelElementCollection>(endpoint.Value, "securityDefinitions");
+        Assert.Equal("nosec", PropertyValue(Child<Aas.ISubmodelElementCollection>(definitions.Value, "nosec_sc").Value, "scheme"));
+        var security = Child<Aas.ISubmodelElementList>(endpoint.Value, "security");
+        Assert.Equal("nosec_sc", ((Aas.IReferenceElement)security.Value!.Single()).Value!.Keys[^1].Value);
+    }
+
+    [Fact]
+    public void A_secured_server_asks_the_client_to_choose_its_endpoint()
+    {
+        var (doc, line, _, _) = Document();
+
+        var env = Verified(Export(doc, line, servers: Practice with { Secured = true }).Environment);
+
+        var face = (Aas.ISubmodelElementCollection)Submodel(env, "AssetInterfacesDescription").SubmodelElements!.Single();
+        var endpoint = Child<Aas.ISubmodelElementCollection>(face.Value, "EndpointMetadata");
+        var definitions = Child<Aas.ISubmodelElementCollection>(endpoint.Value, "securityDefinitions");
+        Assert.Equal("auto", PropertyValue(Child<Aas.ISubmodelElementCollection>(definitions.Value, "auto_sc").Value, "scheme"));
+    }
+
+    [Fact]
+    public void An_AID_property_carries_its_node_type_unit_and_range()
+    {
+        var (doc, line, _, _) = Document();
+
+        var env = Verified(Export(doc, line).Environment);
+
+        var speed = AidProperty(Submodel(env, "AssetInterfacesDescription"), "Drill_Speed");
+        Assert.Equal(("Drill/Speed", "number", "1/min", "true"),
+            (PropertyValue(speed.Value, "key"), PropertyValue(speed.Value, "type"), PropertyValue(speed.Value, "unit"), PropertyValue(speed.Value, "observable")));
+        var range = Child<Aas.IRange>(speed.Value, "min_max");
+        Assert.Equal(("0", "3000"), (range.Min, range.Max));
+        var forms = Child<Aas.ISubmodelElementCollection>(speed.Value, "forms");
+        Assert.Equal("/?id=nsu=http://hsu-hh.de/UA/MPS500/;i=1167", PropertyValue(forms.Value, "href"));
+        var gate = AidProperty(Submodel(env, "AssetInterfacesDescription", 1), "Gate");
+        Assert.Equal("boolean", PropertyValue(gate.Value, "type"));
+    }
+
+    [Fact]
+    public void A_hash_or_ampersand_in_a_node_is_escaped_in_href()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var station = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Station");
+        Bound(station, "Odd", new UaNodeAddress(Mps500, UaIdType.String, "a#b&c", Plant));
+
+        var env = Verified(Export(doc, station, perChild: false).Environment);
+
+        var forms = Child<Aas.ISubmodelElementCollection>(AidProperty(Submodel(env, "AssetInterfacesDescription"), "Odd").Value, "forms");
+        Assert.Equal("/?id=nsu=http://hsu-hh.de/UA/MPS500/;s=a%23b%26c", PropertyValue(forms.Value, "href"));
+    }
+
+    [Fact]
+    public void The_values_read_now_are_the_values_of_BoundValues()
+    {
+        var (doc, line, speed, gate) = Document();
+        var values = new BoundValueAnswer
+        {
+            ReadAt = "2026-11-29T10:00:00+01:00",
+            Values =
+            [
+                new BoundValueRow(speed.ID, "Plant/Line/Drilling/Drill/Speed", "Value", "Practice plant", Node("1167").ToString(), "1450.5", "1/min", "Good") { Key = speed.Node },
+                new BoundValueRow(gate.ID, "Plant/Line/Sorting/Gate", "Value", "Practice plant", Node("1074").ToString(), "true", null, "Good") { Key = gate.Node },
+            ],
+        };
+
+        var env = Verified(Export(doc, line, values: values).Environment);
+
+        var drill = Child<Aas.IProperty>(Submodel(env, "BoundValues").SubmodelElements, "Drill_Speed");
+        Assert.Equal(("1450.5", Aas.DataTypeDefXsd.Double), (drill.Value, drill.ValueType));
+        Assert.Equal("true", Child<Aas.IProperty>(Submodel(env, "BoundValues", 1).SubmodelElements, "Gate").Value);
+    }
+
+    [Fact]
+    public void A_value_that_does_not_fit_its_type_is_left_out()
+    {
+        var (doc, line, speed, _) = Document();
+        speed.Attribute["Value"]!.Value = "not a number";
+
+        var env = Verified(Export(doc, line).Environment);
+
+        Assert.Null(Child<Aas.IProperty>(Submodel(env, "BoundValues").SubmodelElements, "Drill_Speed").Value);
+    }
+
+    [Fact]
+    public void The_mapping_configuration_maps_each_AID_property_onto_its_value()
+    {
+        var (doc, line, _, _) = Document();
+
+        var env = Verified(Export(doc, line).Environment);
+
+        var aimc = Submodel(env, "AssetInterfacesMappingConfiguration");
+        var configurations = Child<Aas.ISubmodelElementList>(aimc.SubmodelElements, "MappingConfigurations");
+        var configuration = (Aas.ISubmodelElementCollection)configurations.Value!.Single();
+        var source = (Aas.ISubmodelElementCollection)Child<Aas.ISubmodelElementList>(configuration.Value, "Sources").Value!.Single();
+        var sink = (Aas.ISubmodelElementCollection)Child<Aas.ISubmodelElementList>(configuration.Value, "Sinks").Value!.Single();
+        var from = Child<Aas.IReferenceElement>(source.Value, "Source").Value!.Keys.Select(k => k.Value).ToList();
+        var to = Child<Aas.IReferenceElement>(sink.Value, "Sink").Value!.Keys.Select(k => k.Value).ToList();
+        Assert.Equal([Submodel(env, "AssetInterfacesDescription").Id, "InterfaceOPCUA", "InteractionMetadata", "properties", "Drill_Speed"], from);
+        Assert.Equal([Submodel(env, "BoundValues").Id, "Drill_Speed"], to);
+        Assert.Equal(PropertyValue(source.Value, "SourceId"), PropertyValue(sink.Value, "SinkId"));
+    }
+
+    [Fact]
+    public void Names_that_are_no_idShort_become_valid_and_unique_ones()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var station = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("3D Station");
+        Bound(station.InternalElement.Append("Motor 1"), "Speed (rpm)", Node("1"));
+        Bound(station.InternalElement.Append("Motor_1"), "Speed_rpm_", Node("2"));
+        Bound(station, "X", Node("3"));
+
+        var env = Verified(Export(doc, station, perChild: false).Environment);
+
+        Assert.Equal("B_3D_Station", env.AssetAdministrationShells![0].IdShort);
+        Assert.Equal(["Motor_1_Speed_rpm_", "Motor_1_Speed_rpm__2", "X_"], Submodel(env, "BoundValues").SubmodelElements!.Select(e => e.IdShort));
+    }
+
+    [Fact]
+    public void The_package_holds_the_environment_where_the_origin_points()
+    {
+        var (doc, line, _, _) = Document();
+        var result = Export(doc, line);
+        var path = Path.Combine(Directory.CreateTempSubdirectory("opcuaaml-aasx-").FullName, "line.aasx");
+
+        using (var file = File.Create(path)) AasExport.WriteAasx(result.Environment, file);
+
+        using var package = Package.Open(path, FileMode.Open, FileAccess.Read);
+        var origin = package.GetRelationshipsByType("http://admin-shell.io/aasx/relationships/aasx-origin").Single();
+        var originPart = package.GetPart(PackUriHelper.ResolvePartUri(new Uri("/", UriKind.Relative), origin.TargetUri));
+        var spec = originPart.GetRelationshipsByType("http://admin-shell.io/aasx/relationships/aas-spec").Single();
+        var data = package.GetPart(PackUriHelper.ResolvePartUri(originPart.Uri, spec.TargetUri));
+        Assert.Equal("/aasx/data.json", data.Uri.ToString());
+        using var reader = new StreamReader(data.GetStream());
+        Verified((JsonObject)JsonNode.Parse(reader.ReadToEnd())!);
+    }
+
+    [Fact]
+    public void A_binding_to_a_server_not_connected_takes_the_address_the_document_remembers()
+    {
+        var (doc, line, _, _) = Document();
+        var other = Bound(line.InternalElement["Sorting"]!, "Belt", Node("1200", "urn:other:PLC"));
+
+        var result = Export(doc, line);
+        var env = Verified(result.Environment);
+
+        var faces = Submodel(env, "AssetInterfacesDescription", 1).SubmodelElements!.Cast<Aas.ISubmodelElementCollection>().ToList();
+        Assert.Equal(["InterfaceOPCUA", "InterfaceOPCUA_2"], faces.Select(f => f.IdShort));
+        Assert.Equal("urn:other:PLC", PropertyValue(faces[1].Value, "title"));
+        Assert.Contains(result.Notes, n => n.Contains("urn:other:PLC", StringComparison.Ordinal));
+    }
+
+    // The check above is not empty: the reference library finds a wrong idShort and a value that does not fit its type.
+    [Fact]
+    public void The_reference_check_finds_what_is_wrong()
+    {
+        var (doc, line, _, _) = Document();
+        var environment = Export(doc, line).Environment;
+        environment["assetAdministrationShells"]![0]!["idShort"] = "1 bad";
+        var values = environment["submodels"]!.AsArray().First(s => (string?)s!["idShort"] == "BoundValues")!["submodelElements"]![0]!.AsObject();
+        values["value"] = "fast";
+
+        var env = Aas.Jsonization.Deserialize.EnvironmentFrom(JsonNode.Parse(environment.ToJsonString())!);
+
+        Assert.True(Aas.Verification.Verify(env).Count() >= 2);
+    }
+}
