@@ -58,10 +58,10 @@ that does not fit its type is left out. The description is the element's path.
 **Mapping (AIMC)** in the window chooses the version; 1.0 unless 2.0 is chosen. As of November 2026 the
 programs that act on AID and AIMC read 1.0 only: FA³ST Service (its AIMC processor, with OPC UA from
 1.4.0), the AASX Package Explorer (plugin AasxPluginAssetInterfaceDesc) and nodered-dmp (RWTH Aachen).
-Checked with the practice plant running (2026-11-30, the plugin's shell converted by hand): FA³ST 1.4.0-SNAPSHOT with AIMC 1.0 connected by the AID alone and kept the
+Checked with the practice plant running (2026-11-30, with shells the export wrote, AIMC 1.0 and 2.0): FA³ST 1.4.0-SNAPSHOT with AIMC 1.0 connected by the AID alone and kept the
 value live, with 2.0 it left the mapping aside; AAS-Camel-DMP (AAU, commit 67d26f8, on Eclipse BaSyx)
-with AIMC 2.0 kept it live once the properties carried the template's semanticId and the security was
-`nosec_sc`. The shells served live keep the version they were started with until stopped.
+with AIMC 2.0 kept it live (once the properties carried the template's semanticId and the security was
+`nosec_sc`, as the export now writes them); with 1.0 it left the mapping aside. The shells served live keep the version they were started with until stopped.
 
 **1.0** (IDTA 02027-1-0): `MappingConfigurations` holds one configuration per interface: an
 `InterfaceReference` to the AID interface and `MappingSourceSinkRelations`, a list of RelationshipElements,
