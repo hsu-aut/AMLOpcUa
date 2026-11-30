@@ -191,4 +191,48 @@ public class ModelValuesWindowTests
         Assert.Equal("Close", close);
         Assert.Equal("Wrote 1 value(s) into the plant, 1 refused.", footer);
     }
+
+    // Cleanup 2026-12-01 (model-to-plant M4): closed while writing, the result was lost; the window waits for it.
+    [Fact]
+    public void The_window_stays_open_while_writing()
+    {
+        (bool During, bool After) open = default;
+        OnUiThread(async () =>
+        {
+            var speed = Row("Speed", 1, ModelValueState.Differs, "7.5", "1.5");
+            var answer = new TaskCompletionSource<ModelValuesWritten>();
+            var window = new ModelValuesWindow([speed], "opc.tcp://localhost:4840", "all bound values", _ => answer.Task) { Left = -4000, ShowInTaskbar = false };
+            window.Show();
+            var writing = window.WriteAsync();
+            window.Close();
+            open.During = window.IsVisible;
+            answer.SetResult(new ModelValuesWritten([speed with { State = ModelValueState.Same }], [(speed, new UaWriteResult(true, "Good"))]));
+            await writing;
+            window.Close();
+            open.After = window.IsVisible;
+        });
+
+        Assert.True(open.During);
+        Assert.False(open.After);
+    }
+
+    // Cleanup 2026-12-01 (model-to-plant M4): ticked again after writing, the footer counts anew, not the old result.
+    [Fact]
+    public void Ticked_again_after_writing_the_footer_counts_anew()
+    {
+        string footer = "";
+        OnUiThread(async () =>
+        {
+            var speed = Row("Speed", 1, ModelValueState.Differs, "7.5", "1.5");
+            var limit = Row("Limit", 2, ModelValueState.Differs, "900", "10");
+            var window = new ModelValuesWindow([speed, limit], "opc.tcp://localhost:4840", "all bound values", _ =>
+                Task.FromResult(new ModelValuesWritten([speed with { State = ModelValueState.Same }, limit],
+                    [(speed, new UaWriteResult(true, "Good")), (limit, new UaWriteResult(false, "BadOutOfRange"))])));
+            await window.WriteAsync();
+            window.Items[1].Write = true;
+            footer = window.Summary.Text;
+        });
+
+        Assert.StartsWith("1 of 2 will be written", footer);
+    }
 }

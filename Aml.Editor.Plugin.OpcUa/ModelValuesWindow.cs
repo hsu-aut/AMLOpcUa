@@ -88,6 +88,7 @@ public sealed class ModelValuesWindow : Window
     private readonly ListView _table = new();
     private List<ModelValueItem> _items = [];
     private string? _done;
+    private bool _writing;
 
     internal TextBlock Summary { get; } = DialogKit.Message();
     internal Button WriteButton { get; } = DialogKit.Action(L.T("Write"), primary: true);
@@ -127,6 +128,8 @@ public sealed class ModelValuesWindow : Window
         body.Children.Add(_table);
 
         WriteButton.Click += async (_, _) => await WriteAsync();
+        // Closed while writing, the plant's answers would be lost (cleanup 2026-12-01): the window waits for them.
+        Closing += (_, e) => { if (_writing) e.Cancel = true; };
         DialogKit.Frame(this, "", DialogKit.Exchange, L.T("Write model values to the plant"),
             L.T("Each bound value of the model beside the plant's. Ticked rows are written into the plant; the values that differ and that the plant takes are ticked."),
             body, Summary, WriteButton, CloseButton);
@@ -141,6 +144,7 @@ public sealed class ModelValuesWindow : Window
         WriteButton.IsEnabled = false;
         CloseButton.IsEnabled = false;
         ModelValuesWritten written;
+        _writing = true;
         try { written = await _write(chosen); }
         catch (Exception ex)
         {
@@ -149,6 +153,7 @@ public sealed class ModelValuesWindow : Window
             WriteButton.IsEnabled = true;
             return;
         }
+        finally { _writing = false; }
         Written = written.Results.Count(r => r.Result.Good);
         Refused = written.Results.Count - Written;
         // One element may hold two bindings to one variable (a NodeId and a BPR DataVariable): both rows, one key.
@@ -173,7 +178,12 @@ public sealed class ModelValuesWindow : Window
         Summarize();
     }
 
-    private void ItemChanged(object? sender, PropertyChangedEventArgs e) => Summarize();
+    // Ticked again after writing: a new round, counted anew (cleanup 2026-12-01); the rows keep their results.
+    private void ItemChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        _done = null;
+        Summarize();
+    }
 
     private void Summarize()
     {
