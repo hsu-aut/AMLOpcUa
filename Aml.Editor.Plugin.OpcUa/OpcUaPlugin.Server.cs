@@ -272,6 +272,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         }
         var first = _connections.Count == 0;
         _connections.Add(new ServerConnection(client, url, NameOf(client, url)));
+        _boundValueReads++;
         ShareUnnamedBindings();
         client.ReachableChanged += reachable => Dispatcher.BeginInvoke(() =>
         {
@@ -1076,8 +1077,8 @@ public partial class OpcUaPlugin : ISupportsSelection
             var r = await client.ReadAsync(address);
             text = !r.Good ? L.T("'{0}' is bound; reading its value failed: {1}", element.Name, r.Status)
                 : !string.IsNullOrEmpty(model) && model != r.ValueText
-                    ? L.T("'{0}' is bound. The plant shows {1}, the model holds {2}.", element.Name, Shorten(r.ValueText), Shorten(model))
-                    : L.T("'{0}' is bound. The plant shows {1}.", element.Name, Shorten(r.ValueText));
+                    ? L.T("'{0}' is bound. The plant shows {1}, the model holds {2}.", element.Name, PlantValue(r.ValueText), Shorten(model))
+                    : L.T("'{0}' is bound. The plant shows {1}.", element.Name, PlantValue(r.ValueText));
         }
         catch (Exception ex)
         {
@@ -1088,6 +1089,9 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (others.Count > 0) text += L.T(" The variable is bound to {0} as well.", string.Join(", ", others.Select(ElementPath)));
         SetStatus(text + L.T(" Press Ctrl+S to save."));
     }
+
+    /// <summary>The plant's value in a sentence: "no value" for none, not a gap (cleanup 2026-12-01).</summary>
+    internal static string PlantValue(string? text) => string.IsNullOrEmpty(text) ? L.T("no value") : Shorten(text);
 
     /// <summary>A value for the status line: at most 60 characters, cut with "…".</summary>
     internal static string Shorten(string? text) =>
@@ -1102,6 +1106,8 @@ public partial class OpcUaPlugin : ISupportsSelection
     {
         var elements = only != null ? [only] : BoundTo(address, client).ToList();
         if (elements.Count == 0) return;
+        // A read after binding that ends now would say "is bound" (cleanup 2026-12-01).
+        _boundValueReads++;
         foreach (var e in elements) e.Attribute["NodeId"]?.Remove();
         RefreshBound();
         PluginLog.Info($"Unbound {string.Join(", ", elements.Select(ElementPath))} from {address}.");

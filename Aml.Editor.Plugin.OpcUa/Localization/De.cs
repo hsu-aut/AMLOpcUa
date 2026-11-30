@@ -1277,6 +1277,7 @@ internal static class De
         ["same"] = "gleich",
         ["read only"] = "nur lesbar",
         ["no value in the model"] = "kein Wert im Modell",
+        ["no value"] = "keinen Wert",
         ["no value of the variable's type"] = "kein Wert vom Typ der Variable",
         ["the variable cannot be read: {0}"] = "die Variable ist nicht lesbar: {0}",
         ["another element bound to it holds another value"] = "ein anderes Element an derselben Variable hat einen anderen Wert",

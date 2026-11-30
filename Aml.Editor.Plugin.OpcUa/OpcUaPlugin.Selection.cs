@@ -276,7 +276,8 @@ public partial class OpcUaPlugin
         // AutomationML names have them (ST30_Processing).
         MenuItem Entry(string text, InternalElementType? only)
         {
-            var m = new MenuItem { Header = new TextBlock { Text = text }, Tag = BindMenuTag };
+            // Grey while a command runs: unbinding changes the document under it (cleanup 2026-12-01).
+            var m = new MenuItem { Header = new TextBlock { Text = text }, Tag = BindMenuTag, IsEnabled = !_busy };
             m.Click += (_, __) => Unbind(address, only, client);
             return m;
         }

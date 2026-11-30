@@ -547,4 +547,56 @@ public class BindClarityTests
         Assert.NotNull(changing);
         Assert.Equal(held, later);
     }
+
+    // Cleanup 2026-12-01 (bind-clarity, deferred): a read finished after unbinding does not say the element is bound.
+    [Fact]
+    public void Unbound_before_its_value_is_read_the_status_keeps_the_unbinding()
+    {
+        string status = "";
+        var document = TwoModels(out var parts, out _);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            plugin.Unbind(AddressOf(variable), parts);
+            await plugin.BoundValueRead;
+            status = plugin.StatusText.Text;
+        });
+
+        Assert.Contains("Unbound 'PartsProduced'", status);
+        Assert.DoesNotContain("is bound", status);
+    }
+
+    // Cleanup 2026-12-01 (bind-clarity, deferred): a plant value without text is named, not left as a gap.
+    [Fact]
+    public void A_plant_value_without_text_is_said_to_be_none()
+    {
+        string none = "", empty = "", some = "";
+        OnUiThread(() => { (none, empty, some) = (OpcUaPlugin.PlantValue(null), OpcUaPlugin.PlantValue(""), OpcUaPlugin.PlantValue("12")); return Task.CompletedTask; });
+
+        Assert.Equal(("no value", "no value", "12"), (none, empty, some));
+    }
+
+    // Cleanup 2026-12-01 (bind-clarity, deferred): while a command runs, unbinding is not offered.
+    [Fact]
+    public void While_a_command_runs_unbinding_is_grey()
+    {
+        List<bool> enabled = [];
+        var document = TwoModels(out var parts, out _);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            await plugin.BoundValueRead;
+            plugin.SetBusy(true, null);
+            var menu = variable.ContextMenu!;
+            plugin.FillBindMenu(menu, AddressOf(variable));
+            enabled = menu.Items.OfType<MenuItem>().Where(m => (m.Header as TextBlock)?.Text.StartsWith("Unbind", StringComparison.Ordinal) == true).Select(m => m.IsEnabled).ToList();
+            plugin.SetBusy(false, null);
+        });
+
+        Assert.Equal([false], enabled);
+    }
 }

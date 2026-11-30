@@ -189,6 +189,7 @@ public partial class OpcUaPlugin
             return;
         }
         _connections.Remove(connection);
+        _boundValueReads++;
         ShareUnnamedBindings();
         if (ReferenceEquals(_checkedOn, connection)) LetCheckedGo();
         SetBusy(true, L.T("Disconnecting …"));
