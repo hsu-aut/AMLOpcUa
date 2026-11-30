@@ -16,7 +16,7 @@ submodels.
 |----------|----------|---------|
 | AssetInterfacesDescription | IDTA 02017-1-1 (AID 1.1, April 2026) | an interface per OPC UA server the bindings name; a property per binding |
 | BoundValues | own (`urn:hsu-aut:AMLOpcUa:BoundValues:1:0`) | a property per binding with the value |
-| AssetInterfacesMappingConfiguration | IDTA 02027 (AIMC 2.0, May 2026) | a configuration per binding from its AID property to its BoundValues property |
+| AssetInterfacesMappingConfiguration | IDTA 02027, AIMC 1.0 (2024) by default, or 2.0 (May 2026) | from each AID property to its BoundValues property |
 
 ### Asset Interfaces Description
 
@@ -53,9 +53,26 @@ that does not fit its type is left out. The description is the element's path.
 
 ### Asset Interfaces Mapping Configuration
 
+**Mapping (AIMC)** in the window chooses the version; 1.0 unless 2.0 is chosen. As of November 2026 the
+programs that act on AID and AIMC read 1.0 only: FA³ST Service (its AIMC processor, with OPC UA from
+1.4.0), the AASX Package Explorer (plugin AasxPluginAssetInterfaceDesc) and nodered-dmp (RWTH Aachen).
+FA³ST 1.4.0-SNAPSHOT was given a shell of the plugin with the practice plant running: with AIMC 1.0 it
+connected by the AID alone and kept the value live; with 2.0 it left the mapping aside. The shells served
+live keep the version they were started with until stopped.
+
+**1.0** (IDTA 02027-1-0): `MappingConfigurations` holds one configuration per interface: an
+`InterfaceReference` to the AID interface and `MappingSourceSinkRelations`, a list of RelationshipElements,
+one per binding, `first` the AID property, `second` the BoundValues property. Semantic IDs
+`…/AssetInterfacesMappingConfiguration/1/0/…`.
+
+**2.0** (IDTA 02027, May 2026):
 `MappingConfigurations` holds one configuration per binding: `DefaultPollingInterval` 1 s, one
 Source (a reference to the AID property, `SourceId` = its idShort) and one Sink (a reference to the
 BoundValues property, `SinkId` the same). No transformation.
+
+Both carry the same pairs, so the one converts into the other without loss for what the plugin writes:
+each 1.0 relation becomes a 2.0 configuration with one source and one sink, and back (2.0's polling
+interval aside). A 2.0 configuration with several sources or a transformation has no 1.0 form.
 
 ## Identifiers
 

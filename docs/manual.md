@@ -1485,8 +1485,9 @@ profile is saved as a web page next to the file asked for, to print from a brows
 Asset Administration Shells, a shell per station as the station profile cuts its pages: an Asset
 Interfaces Description (IDTA 02017, 1.1) of the OPC UA variables with endpoint and node, a submodel
 BoundValues with the values (read now with **With the values read now**, a server connected), and an
-Asset Interfaces Mapping Configuration (IDTA 02027, 2.0) from each variable to its value, so that an
-AAS runtime keeps the values live. **Save…** writes an AASX package or, with the extension .json,
+Asset Interfaces Mapping Configuration (IDTA 02027) from each variable to its value, so that an
+AAS runtime keeps the values live. **Mapping (AIMC)** chooses its version: 1.0, which FA³ST, the AASX
+Package Explorer and nodered-dmp read (as of November 2026), or 2.0, the newest; the tooltips say so. **Save…** writes an AASX package or, with the extension .json,
 the AAS environment as JSON. What could not be done as asked (a server not connected, a binding
 without a node) is said below. **Serve live** serves the shells as an AAS repository for reading
 (AAS API, Part 2) at the base address shown, with the values read at each request, until you stop
