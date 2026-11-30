@@ -120,7 +120,7 @@ public sealed class AasWindow : Window
     private readonly CheckBox _perChild = new() { Margin = new Thickness(0, 8, 0, 0) };
     private readonly CheckBox _values = new() { Margin = new Thickness(0, 6, 0, 0) };
     private readonly RadioButton _aimc10 = new() { Content = "1.0", GroupName = "Aimc", Margin = new Thickness(8, 0, 0, 0), ToolTip = L.T("Read by FA³ST, the AASX Package Explorer and nodered-dmp (RWTH), as of November 2026.") };
-    private readonly RadioButton _aimc20 = new() { Content = "2.0", GroupName = "Aimc", Margin = new Thickness(12, 0, 0, 0), ToolTip = L.T("The newest version (IDTA 02027, May 2026). No program is known yet to read it (as of November 2026).") };
+    private readonly RadioButton _aimc20 = new() { Content = "2.0", GroupName = "Aimc", Margin = new Thickness(12, 0, 0, 0), ToolTip = L.T("The newest version (IDTA 02027, May 2026). Read by AAS-Camel-DMP (Aalborg University), as of November 2026.") };
     private readonly TextBlock _elementText = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _message = DialogKit.Message();
     private readonly Button _save = DialogKit.Action(L.T("Save…"), primary: true);

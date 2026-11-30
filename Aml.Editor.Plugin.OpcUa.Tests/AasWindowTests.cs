@@ -120,7 +120,7 @@ public class AasWindowTests
         Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/Submodel", seen.First);
         Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel", seen.Second);
         Assert.Contains("FA³ST", seen.Tip10);
-        Assert.Contains("May 2026", seen.Tip20);
+        Assert.Contains("AAS-Camel-DMP", seen.Tip20);
     }
 
     [Fact]

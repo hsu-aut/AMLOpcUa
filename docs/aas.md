@@ -27,10 +27,11 @@ submodels.
 - EndpointMetadata: `base` = the endpoint of the server connected that serves the bindings (as the
   plugin reads them: the ServerUri named, or a server whose ServerUri is unknown), else the address
   the document names for it (AID Annex C.1: `opc.tcp://<address>:<port>[/<resourcePath>]`); unknown,
-  `base` has no value and the message says so. Security: always `auto_sc`, the client chooses the
-  endpoint with GetEndpoints (AID 2.26): that the plugin itself connected without security does not
-  tell that the server has no secured endpoints. Its semanticId is WoT's
-  (`https://www.w3.org/2019/wot/security#AutoSecurityScheme`); AID leaves it open.
+  `base` has no value and the message says so. Security: `nosec_sc` when the plugin is connected to
+  that server without security, which proves an endpoint without (AAS-Camel-DMP applies nothing else
+  to OPC UA); else `auto_sc`, the client chooses the endpoint with GetEndpoints (AID 2.26), since a
+  secured connection, or none, tells nothing about the endpoints. The semanticIds are WoT's
+  (`…/wot/security#NoSecurityScheme`, `…#AutoSecurityScheme`); AID leaves them open.
 - A property per binding (idShort from the element's path below the shell's element): `key` = that
   path, `title`, `observable` = true, `type` from the attribute's data type (number, integer, boolean,
   string), `unit`, `min_max` from a range the document sets (CAEX constraint; xs:float for a number,
@@ -40,8 +41,9 @@ submodels.
   the href of the node it led to, else it is left out and the message says so (href is required;
   `uav_browsePath` wants a path from the Root node, which Annex A's paths are not). Older bindings
   (aml-opcua-variable) keep their `ns=` NodeId, which an AAS cannot resolve (it has no namespace
-  table); the message says so. The `properties` collection has AID 2.8's semanticId
-  `td#hasPropertyAffordance` and AID 2.6's `td#PropertyAffordance` as supplemental.
+  table); the message says so. The `properties` collection has the semanticId `td#PropertyAffordance`
+  (AID Table 6 and the IDTA template; AAS-Camel-DMP finds the properties by it) and Table 7's
+  `td#hasPropertyAffordance` as supplemental.
 
 ### BoundValues
 
@@ -56,9 +58,10 @@ that does not fit its type is left out. The description is the element's path.
 **Mapping (AIMC)** in the window chooses the version; 1.0 unless 2.0 is chosen. As of November 2026 the
 programs that act on AID and AIMC read 1.0 only: FA³ST Service (its AIMC processor, with OPC UA from
 1.4.0), the AASX Package Explorer (plugin AasxPluginAssetInterfaceDesc) and nodered-dmp (RWTH Aachen).
-FA³ST 1.4.0-SNAPSHOT was given a shell of the plugin with the practice plant running: with AIMC 1.0 it
-connected by the AID alone and kept the value live; with 2.0 it left the mapping aside. The shells served
-live keep the version they were started with until stopped.
+Checked with the practice plant running (2026-11-30, the plugin's shell converted by hand): FA³ST 1.4.0-SNAPSHOT with AIMC 1.0 connected by the AID alone and kept the
+value live, with 2.0 it left the mapping aside; AAS-Camel-DMP (AAU, commit 67d26f8, on Eclipse BaSyx)
+with AIMC 2.0 kept it live once the properties carried the template's semanticId and the security was
+`nosec_sc`. The shells served live keep the version they were started with until stopped.
 
 **1.0** (IDTA 02027-1-0): `MappingConfigurations` holds one configuration per interface: an
 `InterfaceReference` to the AID interface and `MappingSourceSinkRelations`, a list of RelationshipElements,
