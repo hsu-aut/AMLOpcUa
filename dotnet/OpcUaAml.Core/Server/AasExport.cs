@@ -4,8 +4,10 @@
 //   its endpoint and security, and a property per binding with the node in forms.href (Annex C.2:
 //   "/?id=<nodeId>", # and & escaped), type, unit and the range the document sets;
 // - BoundValues: a property per binding with the value read now (or the document's);
-// - AssetInterfacesMappingConfiguration (IDTA 02027, 2.0): a configuration per binding from its AID
-//   property (source) to its BoundValues property (sink).
+// - AssetInterfacesMappingConfiguration (IDTA 02027) from each AID property to its BoundValues
+//   property: as AIMC 1.0 by default, a configuration per interface with a relation per binding (what
+//   FA³ST, the AASX Package Explorer and nodered-dmp read), or as 2.0, a configuration per binding with
+//   its source and sink (what AAS-Camel-DMP reads; 2026-11-30).
 // An AAS runtime that reads AID and AIMC keeps the values live with no second binding. Written as
 // AAS v3 JSON (System.Text.Json nodes, no AAS library at run time) and as AASX (IDTA 01005, Part 5).
 
@@ -141,7 +143,7 @@ public static partial class AasExport
                 var title = server?.Name ?? first.ServerUri ?? first.Url ?? "OPC UA server";
                 if (server == null) notes.Add(new AasNote(url == null ? AasNoteTexts.NoAddress : AasNoteTexts.NotConnected, title));
                 var face = Unique("InterfaceOPCUA", faceNames);
-                faces.Add(Interface(face, title, url, aidId, group.ToList()));
+                faces.Add(Interface(face, title, url, aidId, group.ToList(), server));
                 foreach (var b in group) sources[b] = face;
             }
 
@@ -303,12 +305,13 @@ public static partial class AasExport
     }
 
     /// <summary>
-    /// An interface. Its security is auto_sc: the client chooses the endpoint (AID 2.26); the plugin's own connection
-    /// without security does not tell that the server has no secured endpoints (review 2026-11-29).
+    /// An interface. Its security is nosec_sc when the plugin is connected to the server without security, which proves an
+    /// endpoint without (AAS-Camel-DMP applies nothing else to OPC UA, 2026-11-30); else auto_sc: the client chooses the
+    /// endpoint (AID 2.26), a secured connection or none telling nothing about the endpoints (review 2026-11-29).
     /// </summary>
-    private static JsonObject Interface(string idShort, string title, string? url, string aidId, IReadOnlyList<Bound> bound)
+    private static JsonObject Interface(string idShort, string title, string? url, string aidId, IReadOnlyList<Bound> bound, AasServer? server)
     {
-        const string scheme = "auto";
+        var scheme = server is { Secured: false } ? "nosec" : "auto";
         var schemeName = scheme + "_sc";
         var endpoint = new JsonArray(
             Prop("base", Td + "baseURI", url is { Length: > 0 } ? url : null),
@@ -323,15 +326,16 @@ public static partial class AasExport
                 },
             ]),
             Collection("securityDefinitions", Td + "definesSecurityScheme", null,
-                Collection(schemeName, "https://www.w3.org/2019/wot/security#AutoSecurityScheme", null,
+                Collection(schemeName, "https://www.w3.org/2019/wot/security#" + (scheme == "nosec" ? "NoSecurityScheme" : "AutoSecurityScheme"), null,
                     Prop("scheme", "https://www.w3.org/2019/wot/security#SecurityScheme", scheme))));
         var properties = new JsonArray(bound.Select(b => (JsonNode?)AidProperty(b)).ToArray());
         return Collection(idShort, Aid + "Interface", [UaBinding, "https://www.w3.org/2019/wot/td"],
             Prop("title", Td + "title", title),
             Collection("EndpointMetadata", Aid + "EndpointMetadata", null, endpoint.Select(e => e!.DeepClone()).ToArray()),
             Collection("InteractionMetadata", Aid + "InteractionMetadata", [Td + "InteractionAffordance"],
-                // AID 2.8 names it hasPropertyAffordance, AID 2.6 PropertyAffordance: the second as supplemental.
-                Collection("properties", Td + "hasPropertyAffordance", [Td + "PropertyAffordance"], properties.Select(e => e!.DeepClone()).ToArray())));
+                // AID 1.1 names it twice: Table 6 PropertyAffordance, as the IDTA template and AAS-Camel-DMP have it (which
+                // found no property otherwise, 2026-11-30); Table 7 hasPropertyAffordance, kept as supplemental.
+                Collection("properties", Td + "PropertyAffordance", [Td + "hasPropertyAffordance"], properties.Select(e => e!.DeepClone()).ToArray())));
     }
 
     private static JsonObject AidProperty(Bound b)

@@ -95,10 +95,11 @@ public class AasExportTests
         Assert.Equal(2, result.Bindings);
     }
 
-    // Review 2026-11-29 (M8): the plugin's own connection without security does not tell that the server
-    // has no secured endpoints: the client always chooses (auto_sc).
+    // 2026-11-30: the plugin connected without security proves an endpoint without security; AAS-Camel-DMP applies
+    // nothing but nosec to OPC UA (auto_sc blocked its mapping, checked live). A secured connection, or none, tells
+    // nothing about the endpoints: then the client chooses (auto_sc, review 2026-11-29, M8).
     [Fact]
-    public void The_interface_names_the_endpoint_and_lets_the_client_choose_the_security()
+    public void A_server_connected_without_security_is_described_as_needing_none()
     {
         var (doc, line, _, _) = Document();
 
@@ -111,9 +112,39 @@ public class AasExportTests
         var endpoint = Child<Aas.ISubmodelElementCollection>(face.Value, "EndpointMetadata");
         Assert.Equal("opc.tcp://127.0.0.1:4840/AMLOpcUa", PropertyValue(endpoint.Value, "base"));
         var definitions = Child<Aas.ISubmodelElementCollection>(endpoint.Value, "securityDefinitions");
-        Assert.Equal("auto", PropertyValue(Child<Aas.ISubmodelElementCollection>(definitions.Value, "auto_sc").Value, "scheme"));
+        var scheme = Child<Aas.ISubmodelElementCollection>(definitions.Value, "nosec_sc");
+        Assert.Equal(("nosec", "https://www.w3.org/2019/wot/security#NoSecurityScheme"), (PropertyValue(scheme.Value, "scheme"), scheme.SemanticId!.Keys[0].Value));
         var security = Child<Aas.ISubmodelElementList>(endpoint.Value, "security");
-        Assert.Equal("auto_sc", ((Aas.IReferenceElement)security.Value!.Single()).Value!.Keys[^1].Value);
+        Assert.Equal("nosec_sc", ((Aas.IReferenceElement)security.Value!.Single()).Value!.Keys[^1].Value);
+    }
+
+    [Fact]
+    public void A_server_not_connected_leaves_the_security_to_the_client()
+    {
+        var (doc, line, _, _) = Document();
+        var other = new AasServer("Other PLC", "opc.tcp://plc2:4840", false, "urn:other:PLC");
+
+        var env = Verified(Export(doc, line, servers: other).Environment);
+
+        var face = (Aas.ISubmodelElementCollection)Submodel(env, "AssetInterfacesDescription").SubmodelElements!.Single();
+        var endpoint = Child<Aas.ISubmodelElementCollection>(face.Value, "EndpointMetadata");
+        var definitions = Child<Aas.ISubmodelElementCollection>(endpoint.Value, "securityDefinitions");
+        Assert.Equal("auto", PropertyValue(Child<Aas.ISubmodelElementCollection>(definitions.Value, "auto_sc").Value, "scheme"));
+    }
+
+    // 2026-11-30: AID 1.1 names it twice (Table 6: td#PropertyAffordance, Table 7: td#hasPropertyAffordance); the
+    // IDTA template and AAS-Camel-DMP take the first, which found no property under the second.
+    [Fact]
+    public void The_properties_collection_carries_the_semantic_id_of_the_IDTA_template()
+    {
+        var (doc, line, _, _) = Document();
+
+        var env = Verified(Export(doc, line).Environment);
+
+        var face = (Aas.ISubmodelElementCollection)Submodel(env, "AssetInterfacesDescription").SubmodelElements!.Single();
+        var properties = Child<Aas.ISubmodelElementCollection>(Child<Aas.ISubmodelElementCollection>(face.Value, "InteractionMetadata").Value, "properties");
+        Assert.Equal(["https://www.w3.org/2019/wot/td#PropertyAffordance"], properties.SemanticId!.Keys.Select(k => k.Value));
+        Assert.Equal(["https://www.w3.org/2019/wot/td#hasPropertyAffordance"], properties.SupplementalSemanticIds!.Select(r => r.Keys[0].Value));
     }
 
     [Fact]
