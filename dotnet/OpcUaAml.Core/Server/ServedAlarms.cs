@@ -163,13 +163,15 @@ internal sealed class ServedAlarms(ISystemContext context, ushort namespaceIndex
     /// <summary>
     /// The alarms on a variable after its value changed: an alarm that becomes
     /// active, or inactive, reports it. Call it under the node manager's lock.
+    /// <paramref name="value"/>: the value a client writes, judged before the
+    /// server takes it (cleanup 2026-12-01); else the variable's value.
     /// </summary>
-    public void Evaluate(BaseDataVariableState input)
+    public void Evaluate(BaseDataVariableState input, object? value = null)
     {
         if (!_byInput.TryGetValue(input, out var alarms)) return;
         foreach (var served in alarms)
         {
-            if (Beyond(served.Definition, input.Value) is not { } active || active == served.Active) continue;
+            if (Beyond(served.Definition, value ?? input.Value) is not { } active || active == served.Active) continue;
             served.Active = active;
             var alarm = served.State;
             alarm.SetActiveState(context, active);

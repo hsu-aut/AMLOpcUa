@@ -411,6 +411,8 @@ public sealed class NodeSetServerHost : IAsyncDisposable
                         _written.Add(variable);
                         // Written is history too, at once, not at the next sample.
                         Keep(variable, value, DateTime.UtcNow);
+                        // A watched value written past its limit raises its alarm now (cleanup 2026-12-01).
+                        _alarms?.Evaluate(variable, value);
                         return ServiceResult.Good;
                     };
             }

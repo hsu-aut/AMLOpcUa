@@ -131,3 +131,33 @@ public class ServedAlarmsTests(AlarmPlantFixture plant) : IClassFixture<AlarmPla
         Assert.DoesNotContain(children, c => c.BrowseName == "SpindleOverload");
     }
 }
+
+/// <summary>
+/// Cleanup 2026-12-01 (model-to-plant M6): a value a client writes is judged by the alarms at once, the new value,
+/// not the one before it (the write handler ran before the value was taken).
+/// </summary>
+[Trait("Speed", "Slow")]
+public class WrittenAlarmTests(StillAlarmPlantFixture plant) : IClassFixture<StillAlarmPlantFixture>
+{
+    [Fact]
+    public async Task A_spindle_speed_written_above_its_limit_raises_the_alarm_and_one_below_clears_it()
+    {
+        await using var client = await plant.ConnectAsync();
+        var events = new List<UaEvent>();
+        await using var subscription = await client.SubscribeEventsAsync(e => { lock (events) events.Add(e); });
+        var speed = new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.Numeric, "1167");
+        List<bool?> Spindle() { lock (events) return events.Where(e => e.ConditionName == "SpindleOverload").Select(e => e.Active).ToList(); }
+
+        Assert.True((await client.WriteValueAsync(speed, "800")).Good);
+        await Task.Delay(1500);
+        var before = Spindle().Count;
+        Assert.True((await client.WriteValueAsync(speed, "1500")).Good);
+        for (var i = 0; i < 50 && !Spindle().Skip(before).Contains(true); i++) await Task.Delay(100);
+        Assert.Contains(true, Spindle().Skip(before));
+
+        var raised = Spindle().Count;
+        Assert.True((await client.WriteValueAsync(speed, "900")).Good);
+        for (var i = 0; i < 50 && !Spindle().Skip(raised).Contains(false); i++) await Task.Delay(100);
+        Assert.Contains(false, Spindle().Skip(raised));
+    }
+}
