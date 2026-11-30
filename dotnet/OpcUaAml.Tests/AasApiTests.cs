@@ -38,7 +38,7 @@ public class AasApiTests
                 new BoundValueRow(gate.ID, "Plant/Line/Sorting/Gate", "Value", "Plant", "nsu=http://hsu-hh.de/UA/MPS500/;i=1074", "true", null, "Good") { Key = gate.Node },
             ],
         };
-        return AasExport.Build(doc, line, true, values, [new AasServer("Plant", "opc.tcp://plc:4840", false, "urn:plant")]).Environment;
+        return AasExport.Build(doc, line, true, values, [new AasServer("Plant", "opc.tcp://plc:4840", false, "urn:plant")], AimcVersion.V2_0).Environment;
     }
 
     private static string B64(string id) => Convert.ToBase64String(Encoding.UTF8.GetBytes(id)).TrimEnd('=').Replace('+', '-').Replace('/', '_');

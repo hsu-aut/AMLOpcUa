@@ -11,7 +11,7 @@ namespace OpcUaAml.Tests;
 /// <summary>
 /// Idea 29, stage A (2026-11-29): an Asset Administration Shell per station, with the bindings as an
 /// Asset Interfaces Description (IDTA 02017-1-1), the values in a submodel BoundValues, and an Asset
-/// Interfaces Mapping Configuration (IDTA 02027, 2.0) from each AID property to its value; every
+/// Interfaces Mapping Configuration (IDTA 02027, 1.0 by default, 2.0 on request) from each AID property to its value; every
 /// environment checked by the reference library (AasCore.Aas3_0).
 /// </summary>
 public class AasExportTests
@@ -47,8 +47,9 @@ public class AasExportTests
 
     private static readonly AasServer Practice = new("Practice plant", "opc.tcp://127.0.0.1:4840/AMLOpcUa", Secured: false, Plant);
 
-    private static AasExportResult Export(CAEXDocument doc, InternalElementType element, bool perChild = true, BoundValueAnswer? values = null, params AasServer[] servers) =>
-        AasExport.Build(doc, element, perChild, values, servers.Length == 0 ? [Practice] : servers);
+    private static AasExportResult Export(CAEXDocument doc, InternalElementType element, bool perChild = true, BoundValueAnswer? values = null,
+        AimcVersion aimc = AimcVersion.V1_0, params AasServer[] servers) =>
+        AasExport.Build(doc, element, perChild, values, servers.Length == 0 ? [Practice] : servers, aimc);
 
     /// <summary>The reference library reads the environment and finds nothing against the metamodel.</summary>
     private static Aas.IEnvironment Verified(JsonObject environment)
@@ -90,7 +91,7 @@ public class AasExportTests
         Assert.Equal(["AssetInterfacesDescription", "BoundValues", "AssetInterfacesMappingConfiguration"],
             drilling.Submodels!.Select(r => env.Submodels!.Single(s => s.Id == r.Keys[0].Value).IdShort));
         Assert.Equal("https://admin-shell.io/idta/AssetInterfacesDescription/1/1/Submodel", Submodel(env, "AssetInterfacesDescription").SemanticId!.Keys[0].Value);
-        Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel", Submodel(env, "AssetInterfacesMappingConfiguration").SemanticId!.Keys[0].Value);
+        Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/Submodel", Submodel(env, "AssetInterfacesMappingConfiguration").SemanticId!.Keys[0].Value);
         Assert.Equal(2, result.Bindings);
     }
 
@@ -192,11 +193,13 @@ public class AasExportTests
     }
 
     [Fact]
-    public void The_mapping_configuration_maps_each_AID_property_onto_its_value()
+    public void As_AIMC_2_0_the_mapping_configuration_maps_each_AID_property_onto_its_value()
     {
         var (doc, line, _, _) = Document();
 
-        var env = Verified(Export(doc, line).Environment);
+        var env = Verified(Export(doc, line, aimc: AimcVersion.V2_0).Environment);
+
+        Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel", Submodel(env, "AssetInterfacesMappingConfiguration").SemanticId!.Keys[0].Value);
 
         var aimc = Submodel(env, "AssetInterfacesMappingConfiguration");
         var configurations = Child<Aas.ISubmodelElementList>(aimc.SubmodelElements, "MappingConfigurations");
@@ -208,6 +211,57 @@ public class AasExportTests
         Assert.Equal([Submodel(env, "AssetInterfacesDescription").Id, "InterfaceOPCUA", "InteractionMetadata", "properties", "Drill_Speed"], from);
         Assert.Equal([Submodel(env, "BoundValues").Id, "Drill_Speed"], to);
         Assert.Equal(PropertyValue(source.Value, "SourceId"), PropertyValue(sink.Value, "SinkId"));
+    }
+
+    // 2026-11-30: FA³ST, the AASX Package Explorer and nodered-dmp read AIMC 1.0 only; checked live with FA³ST 1.4.0-SNAPSHOT.
+    [Fact]
+    public void By_default_the_mapping_is_AIMC_1_0_a_configuration_per_interface_with_a_relation_per_binding()
+    {
+        var (doc, line, _, _) = Document();
+        Bound(line.InternalElement["Drilling"]!, "Feed", Node("1168"));
+
+        var env = Verified(Export(doc, line).Environment);
+
+        const string A = "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/";
+        var aimc = Submodel(env, "AssetInterfacesMappingConfiguration");
+        Assert.Equal(A + "Submodel", aimc.SemanticId!.Keys[0].Value);
+        var configurations = Child<Aas.ISubmodelElementList>(aimc.SubmodelElements, "MappingConfigurations");
+        Assert.Equal((A + "MappingConfigurations", A + "MappingConfiguration"), (configurations.SemanticId!.Keys[0].Value, configurations.SemanticIdListElement!.Keys[0].Value));
+        var configuration = (Aas.ISubmodelElementCollection)configurations.Value!.Single();
+        Assert.Equal(A + "MappingConfiguration", configuration.SemanticId!.Keys[0].Value);
+        var face = Child<Aas.IReferenceElement>(configuration.Value, "InterfaceReference");
+        Assert.Equal(A + "InterfaceReference", face.SemanticId!.Keys[0].Value);
+        var aidId = Submodel(env, "AssetInterfacesDescription").Id;
+        Assert.Equal([aidId, "InterfaceOPCUA"], face.Value!.Keys.Select(k => k.Value));
+        var relations = Child<Aas.ISubmodelElementList>(configuration.Value, "MappingSourceSinkRelations");
+        Assert.Equal((A + "MappingSourceSinkRelations", A + "MappingSourceSinkRelation", Aas.AasSubmodelElements.RelationshipElement),
+            (relations.SemanticId!.Keys[0].Value, relations.SemanticIdListElement!.Keys[0].Value, relations.TypeValueListElement));
+        var pairs = relations.Value!.Cast<Aas.IRelationshipElement>().ToList();
+        Assert.All(pairs, r => Assert.Equal(A + "MappingSourceSinkRelation", r.SemanticId!.Keys[0].Value));
+        var valuesId = Submodel(env, "BoundValues").Id;
+        Assert.Equal(
+            [
+                ($"{aidId}|InterfaceOPCUA|InteractionMetadata|properties|Drill_Speed", $"{valuesId}|Drill_Speed"),
+                ($"{aidId}|InterfaceOPCUA|InteractionMetadata|properties|Feed", $"{valuesId}|Feed"),
+            ],
+            pairs.Select(r => (string.Join("|", r.First.Keys.Select(k => k.Value)), string.Join("|", r.Second.Keys.Select(k => k.Value)))));
+        Assert.Equal([Aas.KeyTypes.Submodel, Aas.KeyTypes.Property], pairs[0].Second.Keys.Select(k => k.Type));
+    }
+
+    [Fact]
+    public void As_AIMC_1_0_each_server_gets_its_own_configuration()
+    {
+        var (doc, line, _, _) = Document();
+        var other = new AasServer("Other PLC", "opc.tcp://plc2:4840", false, "urn:other:PLC");
+        Bound(line.InternalElement["Drilling"]!, "Belt", Node("1200", "urn:other:PLC"));
+
+        var env = Verified(Export(doc, line, servers: [Practice, other]).Environment);
+
+        var configurations = Child<Aas.ISubmodelElementList>(Submodel(env, "AssetInterfacesMappingConfiguration").SubmodelElements, "MappingConfigurations");
+        var seen = configurations.Value!.Cast<Aas.ISubmodelElementCollection>().Select(c => (
+            Child<Aas.IReferenceElement>(c.Value, "InterfaceReference").Value!.Keys[^1].Value,
+            Child<Aas.ISubmodelElementList>(c.Value, "MappingSourceSinkRelations").Value!.Cast<Aas.IRelationshipElement>().Select(r => r.First.Keys[^1].Value).Single())).ToList();
+        Assert.Equal([("InterfaceOPCUA", "Drill_Speed"), ("InterfaceOPCUA_2", "Belt")], seen);
     }
 
     [Fact]

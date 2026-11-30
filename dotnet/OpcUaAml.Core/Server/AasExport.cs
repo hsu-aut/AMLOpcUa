@@ -49,10 +49,21 @@ public static class AasNoteTexts
     public static readonly IReadOnlyList<string> All = [NoAddress, NotConnected, Unreadable, NoNode, NotReadNow, IndexNodeId, NoId];
 }
 
+/// <summary>The version of the Asset Interfaces Mapping Configuration written (IDTA 02027).</summary>
+public enum AimcVersion
+{
+    /// <summary>1.0 (2024): a configuration per interface with a relation per binding; read by FA³ST, the AASX Package Explorer, nodered-dmp.</summary>
+    V1_0,
+
+    /// <summary>2.0 (May 2026): a configuration per binding with its source and sink.</summary>
+    V2_0,
+}
+
 public static partial class AasExport
 {
     public const string AidSubmodel = "https://admin-shell.io/idta/AssetInterfacesDescription/1/1/Submodel";
     public const string AimcSubmodel = "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel";
+    public const string AimcSubmodel10 = "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/Submodel";
     public const string BoundValuesSubmodel = "urn:hsu-aut:AMLOpcUa:BoundValues:1:0";
     private const string Aid = "https://admin-shell.io/idta/AssetInterfacesDescription/1/0/";
     private const string Aimc = "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/";
@@ -69,7 +80,8 @@ public static partial class AasExport
     /// holds bindings (after one for the element itself when it holds bindings of its own). <paramref name="values"/> are the
     /// values read now (null: the document's); <paramref name="servers"/> those connected.
     /// </summary>
-    public static AasExportResult Build(CAEXDocument doc, InternalElementType element, bool shellPerChild, BoundValueAnswer? values, IReadOnlyList<AasServer> servers)
+    public static AasExportResult Build(CAEXDocument doc, InternalElementType element, bool shellPerChild, BoundValueAnswer? values, IReadOnlyList<AasServer> servers,
+        AimcVersion aimc = AimcVersion.V1_0)
     {
         var set = BindingSet.Of(doc);
         var alarms = AlarmElements.In(doc);
@@ -135,9 +147,13 @@ public static partial class AasExport
 
             submodels.Add(Submodel(aidId, "AssetInterfacesDescription", AidSubmodel, faces));
             submodels.Add(Submodel(valuesId, "BoundValues", BoundValuesSubmodel, new JsonArray(bound.Select(ValueProperty).ToArray<JsonNode?>())));
-            submodels.Add(Submodel(aimcId, "AssetInterfacesMappingConfiguration", AimcSubmodel, new JsonArray(
-                List("MappingConfigurations", Aimc + "1/0/MappingConfigurations", Aimc + "2/0/MappingConfiguration", "SubmodelElementCollection",
-                    bound.Select(b => Mapping(b, aidId, sources[b], valuesId))))));
+            submodels.Add(aimc == AimcVersion.V1_0
+                ? Submodel(aimcId, "AssetInterfacesMappingConfiguration", AimcSubmodel10, new JsonArray(
+                    List("MappingConfigurations", Aimc + "1/0/MappingConfigurations", Aimc + "1/0/MappingConfiguration", "SubmodelElementCollection",
+                        bound.GroupBy(b => sources[b]).Select(g => Mapping10(g.Key, g.ToList(), aidId, valuesId)))))
+                : Submodel(aimcId, "AssetInterfacesMappingConfiguration", AimcSubmodel, new JsonArray(
+                    List("MappingConfigurations", Aimc + "1/0/MappingConfigurations", Aimc + "2/0/MappingConfiguration", "SubmodelElementCollection",
+                        bound.Select(b => Mapping(b, aidId, sources[b], valuesId))))));
             shells.Add(new JsonObject
             {
                 ["modelType"] = "AssetAdministrationShell",
@@ -368,6 +384,35 @@ public static partial class AasExport
         return property;
     }
 
+    /// <summary>
+    /// AIMC 1.0: the configuration of an interface, referenced, with a relation per binding from its AID property (first)
+    /// to its BoundValues property (second).
+    /// </summary>
+    private static JsonObject Mapping10(string face, IReadOnlyList<Bound> bound, string aidId, string valuesId)
+    {
+        var a = Aimc + "1/0/";
+        return new JsonObject
+        {
+            ["modelType"] = "SubmodelElementCollection",
+            ["semanticId"] = Semantic(a + "MappingConfiguration"),
+            ["value"] = new JsonArray(
+                ReferenceElement("InterfaceReference", a + "InterfaceReference", Reference(aidId, ("SubmodelElementCollection", face))),
+                List("MappingSourceSinkRelations", a + "MappingSourceSinkRelations", a + "MappingSourceSinkRelation", "RelationshipElement",
+                    bound.Select(b => new JsonObject
+                    {
+                        ["modelType"] = "RelationshipElement",
+                        ["semanticId"] = Semantic(a + "MappingSourceSinkRelation"),
+                        ["first"] = AidPropertyReference(b, aidId, face),
+                        ["second"] = Reference(valuesId, ("Property", b.IdShort)),
+                    }))),
+        };
+    }
+
+    private static JsonObject AidPropertyReference(Bound b, string aidId, string face) =>
+        Reference(aidId, ("SubmodelElementCollection", face), ("SubmodelElementCollection", "InteractionMetadata"),
+            ("SubmodelElementCollection", "properties"), ("SubmodelElementCollection", b.IdShort));
+
+    /// <summary>AIMC 2.0: the configuration of a binding, with its source (the AID property) and its sink (the BoundValues property).</summary>
     private static JsonObject Mapping(Bound b, string aidId, string face, string valuesId)
     {
         var mapping = Aimc + "2/0/MappingConfiguration";
@@ -384,8 +429,7 @@ public static partial class AasExport
                         ["modelType"] = "SubmodelElementCollection",
                         ["semanticId"] = Semantic(mapping + "/Source"),
                         ["value"] = new JsonArray(
-                            ReferenceElement("Source", mapping + "/Source/Source", Reference(aidId, ("SubmodelElementCollection", face),
-                                ("SubmodelElementCollection", "InteractionMetadata"), ("SubmodelElementCollection", "properties"), ("SubmodelElementCollection", b.IdShort))),
+                            ReferenceElement("Source", mapping + "/Source/Source", AidPropertyReference(b, aidId, face)),
                             Prop("SourceId", mapping + "/Source/SourceId", b.IdShort)),
                     },
                 ]),
