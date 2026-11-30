@@ -84,6 +84,33 @@ public class AasLiveTests
         Assert.Contains("http://127.0.0.1:", seen.Addresses);
     }
 
+    // 2026-11-30: the shells served carry the AIMC version chosen; while served it cannot change, and a window opened
+    // meanwhile shows the version served.
+    [Fact]
+    public void Served_live_the_mapping_is_in_the_version_chosen_and_stays_while_served()
+    {
+        (string Aimc, bool Locked, AimcVersion Reopened) seen = ("", false, AimcVersion.V1_0);
+        Run(async (plugin, station) =>
+        {
+            plugin.ShowAas = async w =>
+            {
+                w.Aimc = AimcVersion.V2_0;
+                await w.StartServingAsync(port: 0);
+                seen.Locked = !w.AimcEnabled;
+                var aimc = $"urn:aml:{Uri.EscapeDataString(station.ID)}/sm/AssetInterfacesMappingConfiguration";
+                var json = await Http.GetStringAsync(plugin.AasServer!.Urls[0] + "/submodels/" + AasApi.Encode(aimc));
+                seen.Aimc = (string)JsonNode.Parse(json)!["semanticId"]!["keys"]![0]!["value"]!;
+            };
+            await plugin.ShowAasWindowAsync();
+            plugin.ShowAas = w => { seen.Reopened = w.Aimc; return Task.CompletedTask; };
+            await plugin.ShowAasWindowAsync();
+        });
+
+        Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel", seen.Aimc);
+        Assert.True(seen.Locked);
+        Assert.Equal(AimcVersion.V2_0, seen.Reopened);
+    }
+
     [Fact]
     public void Without_a_server_connected_serving_is_not_offered()
     {

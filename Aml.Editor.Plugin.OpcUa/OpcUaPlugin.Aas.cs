@@ -3,6 +3,8 @@
 // Description, the values (read now when a server is connected) and an Asset Interfaces Mapping
 // Configuration between the two (OpcUaAml.Server.AasExport); saved as AASX or as JSON (stage A), or
 // served live as an AAS repository for reading, the values read when asked (AasHttpServer, stage B).
+// The mapping as AIMC 1.0 by default, the version FA³ST, the AASX Package Explorer and nodered-dmp read,
+// or as 2.0 (2026-11-30).
 
 using System.IO;
 using System.Text.Json.Nodes;
@@ -37,7 +39,7 @@ public partial class OpcUaPlugin
     internal const int AasPort = 48481;
 
     private AasHttpServer? _aasServer;
-    private (InternalElementType Element, bool PerChild)? _aasServed;
+    private (InternalElementType Element, bool PerChild, AimcVersion Aimc)? _aasServed;
 
     /// <summary>The shells served, or null.</summary>
     internal AasHttpServer? AasServer => _aasServer;
@@ -48,18 +50,21 @@ public partial class OpcUaPlugin
     /// <summary>The element whose shells are served, or null.</summary>
     internal InternalElementType? AasServedElement => _aasServer == null ? null : _aasServed?.Element;
 
+    /// <summary>The AIMC version of the shells served, or null.</summary>
+    internal AimcVersion? AasServedAimc => _aasServer == null ? null : _aasServed?.Aimc;
+
     /// <summary>
     /// Serves the shells of <paramref name="element"/> live; <paramref name="port"/> 0 takes any free one. Shells served
     /// before stop once the new ones run (at the same port, first).
     /// </summary>
-    internal async Task<AasHttpServer> StartAasServerAsync(InternalElementType element, bool perChild, int port, bool network)
+    internal async Task<AasHttpServer> StartAasServerAsync(InternalElementType element, bool perChild, int port, bool network, AimcVersion aimc = AimcVersion.V1_0)
     {
         var old = _aasServer;
         if (old != null && old.Port == port) await StopAasServerAsync();
         var server = await AasHttpServer.StartAsync(port, network, EnvironmentForServerAsync);
         if (_aasServer is { } running && !ReferenceEquals(running, server)) await running.DisposeAsync();
         _aasServer = server;
-        _aasServed = (element, perChild);
+        _aasServed = (element, perChild, aimc);
         PluginLog.Info($"Asset Administration Shells of {StationProfile.PathOf(element)} served at {string.Join(", ", server.Urls.Select(u => u[..u.LastIndexOf('/')]))}{(network ? ", to the network" : "")}.");
         return server;
     }
@@ -81,7 +86,7 @@ public partial class OpcUaPlugin
         Dispatcher.InvokeAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
-            if (_released || _aasServed is not var (element, perChild)) throw new AasUnavailableException("The shells are no longer served.");
+            if (_released || _aasServed is not var (element, perChild, aimc)) throw new AasUnavailableException("The shells are no longer served.");
             var document = _document;
             if (document == null) throw new AasUnavailableException("No document is open.");
             Still(document, element);
@@ -92,7 +97,7 @@ public partial class OpcUaPlugin
             // While the servers were asked the editor went on: a command may run now, the element may be gone.
             Still(document, element);
             if (answer.Refused != null) throw new AasUnavailableException(string.Join(" ", answer.Problems));
-            return AasExport.Build(document, element, perChild, answer, AasServers).Environment;
+            return AasExport.Build(document, element, perChild, answer, AasServers, aimc).Environment;
         }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
 
     /// <summary>Throws when the shells cannot be built now: another document, the element gone, a command running.</summary>
@@ -114,6 +119,8 @@ public sealed class AasWindow : Window
     private readonly InternalElementType? _element;
     private readonly CheckBox _perChild = new() { Margin = new Thickness(0, 8, 0, 0) };
     private readonly CheckBox _values = new() { Margin = new Thickness(0, 6, 0, 0) };
+    private readonly RadioButton _aimc10 = new() { Content = "1.0", GroupName = "Aimc", Margin = new Thickness(8, 0, 0, 0), ToolTip = L.T("Read by FA³ST, the AASX Package Explorer and nodered-dmp (RWTH), as of November 2026.") };
+    private readonly RadioButton _aimc20 = new() { Content = "2.0", GroupName = "Aimc", Margin = new Thickness(12, 0, 0, 0), ToolTip = L.T("The newest version (IDTA 02027, May 2026). No program is known yet to read it (as of November 2026).") };
     private readonly TextBlock _elementText = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _message = DialogKit.Message();
     private readonly Button _save = DialogKit.Action(L.T("Save…"), primary: true);
@@ -132,6 +139,13 @@ public sealed class AasWindow : Window
     internal bool ServeEnabled => _serve.IsEnabled;
     internal bool Network { get => _network.IsChecked == true; set => _network.IsChecked = value; }
     internal string AddressText => _addresses.Text;
+    internal AimcVersion Aimc
+    {
+        get => _aimc20.IsChecked == true ? AimcVersion.V2_0 : AimcVersion.V1_0;
+        set { _aimc10.IsChecked = value == AimcVersion.V1_0; _aimc20.IsChecked = value == AimcVersion.V2_0; }
+    }
+    internal (string V10, string V20) AimcTips => ((string)_aimc10.ToolTip, (string)_aimc20.ToolTip);
+    internal bool AimcEnabled => _aimc10.IsEnabled;
 
     public AasWindow(OpcUaPlugin plugin)
     {
@@ -155,6 +169,13 @@ public sealed class AasWindow : Window
         _values.IsEnabled = plugin.AnyConnected;
         _values.IsChecked = plugin.AnyConnected;
         body.Children.Add(_values);
+        // The shells served keep their version until stopped: a window opened meanwhile shows it.
+        Aimc = plugin.AasServedAimc ?? AimcVersion.V1_0;
+        var aimc = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        aimc.Children.Add(new TextBlock { Text = L.T("Mapping (AIMC):"), VerticalAlignment = VerticalAlignment.Center });
+        aimc.Children.Add(_aimc10);
+        aimc.Children.Add(_aimc20);
+        body.Children.Add(aimc);
 
         _save.IsEnabled = _element != null;
         _save.Click += async (_, __) => await SaveAsync();
@@ -181,6 +202,7 @@ public sealed class AasWindow : Window
         _serve.Content = server == null ? L.T("Serve live") : L.T("Stop serving");
         _serve.IsEnabled = server != null || (_element != null && _plugin.AnyConnected);
         _network.IsEnabled = server == null;
+        _aimc10.IsEnabled = _aimc20.IsEnabled = server == null;
         _addresses.Visibility = server == null ? Visibility.Collapsed : Visibility.Visible;
         _addresses.Text = server == null ? "" : L.T("Base address: {0}", string.Join("\n", server.Urls))
             + (_plugin.AasServedElement is { } served && served.Node != _element?.Node ? "\n" + L.T("Serves the shells of {0}.", StationProfile.PathOf(served)) : "");
@@ -192,7 +214,7 @@ public sealed class AasWindow : Window
         if (_element == null || !_plugin.AnyConnected) return;
         try
         {
-            await _plugin.StartAasServerAsync(_element, PerChild, port, Network);
+            await _plugin.StartAasServerAsync(_element, PerChild, port, Network, Aimc);
             DialogKit.ShowInfo(_message, L.T("Served live until you stop it or close the editor."));
         }
         catch (System.Net.Sockets.SocketException ex)
@@ -229,7 +251,7 @@ public sealed class AasWindow : Window
                 if (answer.State == null) { DialogKit.ShowError(_message, answer.Why!); return; }
                 values = answer.State;
             }
-            var result = AasExport.Build(document, _element, PerChild, values, _plugin.AasServers);
+            var result = AasExport.Build(document, _element, PerChild, values, _plugin.AasServers, Aimc);
             if (result.Bindings == 0)
             {
                 DialogKit.ShowError(_message, L.T("No value below {0} is bound: there is no shell to save.", _element.Name)

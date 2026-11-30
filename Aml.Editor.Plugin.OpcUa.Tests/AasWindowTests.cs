@@ -89,6 +89,40 @@ public class AasWindowTests
         Assert.Contains("2 shell(s)", seen.Message);
     }
 
+    private static string AimcOf(JsonObject environment) =>
+        (string)environment["submodels"]!.AsArray().First(s => (string?)s!["idShort"] == "AssetInterfacesMappingConfiguration")!["semanticId"]!["keys"]![0]!["value"]!;
+
+    // 2026-11-30: AIMC 1.0 by default (the version FA³ST, the AASX Package Explorer and nodered-dmp read), 2.0 on request;
+    // what reads which in the tooltips.
+    [Fact]
+    public void The_mapping_is_saved_as_AIMC_1_0_unless_2_0_is_chosen()
+    {
+        (AimcVersion Default, string First, string Second, string Tip10, string Tip20) seen = (AimcVersion.V2_0, "", "", "", "");
+        Run(async (plugin, _, pki) =>
+        {
+            plugin.ShowAas = async w =>
+            {
+                seen.Default = w.Aimc;
+                seen.Tip10 = w.AimcTips.V10;
+                seen.Tip20 = w.AimcTips.V20;
+                w.ChooseFile = () => Path.Combine(pki, "first.aasx");
+                await w.SaveAsync();
+                w.Aimc = AimcVersion.V2_0;
+                w.ChooseFile = () => Path.Combine(pki, "second.aasx");
+                await w.SaveAsync();
+                seen.First = AimcOf(FromAasx(Path.Combine(pki, "first.aasx")));
+                seen.Second = AimcOf(FromAasx(Path.Combine(pki, "second.aasx")));
+            };
+            await plugin.ShowAasWindowAsync();
+        });
+
+        Assert.Equal(AimcVersion.V1_0, seen.Default);
+        Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/Submodel", seen.First);
+        Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel", seen.Second);
+        Assert.Contains("FA³ST", seen.Tip10);
+        Assert.Contains("May 2026", seen.Tip20);
+    }
+
     [Fact]
     public void With_the_plant_connected_its_endpoint_and_the_values_read_now_are_in_it()
     {
