@@ -254,11 +254,20 @@ public partial class OpcUaPlugin
         }
     }
 
+    /// <summary>
+    /// The rows now: those gone leave, new ones come last, those that stay keep their place, and with it the order of
+    /// the signals seen, the selection and the scroll (cleanup 2026-12-01; the list was built anew before).
+    /// </summary>
     private void ShowCheckRows(IReadOnlyList<BindingCheckRow> rows)
     {
-        foreach (var row in _checkRows) row.PropertyChanged -= CheckRow_PropertyChanged;
-        _checkRows.Clear();
-        foreach (var row in rows)
+        var keep = rows.ToHashSet();
+        foreach (var row in _checkRows.Where(r => !keep.Contains(r)).ToList())
+        {
+            row.PropertyChanged -= CheckRow_PropertyChanged;
+            _checkRows.Remove(row);
+        }
+        var shown = _checkRows.ToHashSet();
+        foreach (var row in rows.Where(r => !shown.Contains(r)))
         {
             row.PropertyChanged += CheckRow_PropertyChanged;
             _checkRows.Add(row);

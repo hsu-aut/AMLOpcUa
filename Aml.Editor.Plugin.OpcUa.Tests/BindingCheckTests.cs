@@ -154,6 +154,36 @@ public class BindingCheckTests
         Assert.Equal((0, true, (DateTime?)null), after);
     }
 
+    // Cleanup 2026-12-01 (binding-check, deferred): a binding added while checking built the list anew: the row that had
+    // come first went back to its place, the selection went. Rows that stay keep their place, new ones come last.
+    [Fact]
+    public void A_binding_added_while_checking_keeps_the_order_and_the_selection()
+    {
+        string[] order = [];
+        object? selected = null;
+        BindingCheckRow? swivelRow = null;
+        Run(async (plugin, document, client) =>
+        {
+            Bound(Station(document), "Number", StationNumber);
+            Bound(Station(document), "Swivel", SwivelSpeed);
+            await Started(plugin);
+            Assert.True((await client.WriteValueAsync(SwivelSpeed, "1500")).Good);
+            await Until(() => plugin.CheckRows.Count == 2 && plugin.CheckRows[0].Changes == 1);
+            swivelRow = plugin.CheckRows[0];
+            plugin.CheckList.SelectedItem = swivelRow;
+
+            Bound(Station(document), "Count", Node(1080));
+            plugin.RefreshBound();
+            await Until(() => plugin.CheckRows.Count == 3 && plugin.CheckRows.All(r => r.Status.Length > 0));
+
+            order = plugin.CheckRows.Select(r => r.Element).ToArray();
+            selected = plugin.CheckList.SelectedItem;
+        });
+
+        Assert.Equal(["Plant/Station/Swivel", "Plant/Station/Number", "Plant/Station/Count"], order);
+        Assert.Same(swivelRow, selected);
+    }
+
     [Fact]
     public void A_binding_changed_meanwhile_is_followed_and_loses_its_tick()
     {
