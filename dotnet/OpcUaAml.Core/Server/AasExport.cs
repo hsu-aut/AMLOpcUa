@@ -333,7 +333,7 @@ public static partial class AasExport
             Prop("title", Td + "title", title),
             Collection("EndpointMetadata", Aid + "EndpointMetadata", null, endpoint.Select(e => e!.DeepClone()).ToArray()),
             Collection("InteractionMetadata", Aid + "InteractionMetadata", [Td + "InteractionAffordance"],
-                // AID 1.1 names it twice: Table 6 PropertyAffordance, as the IDTA template and AAS-Camel-DMP have it (which
+                // AID 1.1 names it twice: Table 5 PropertyAffordance, as the IDTA template and AAS-Camel-DMP have it (which
                 // found no property otherwise, 2026-11-30); Table 7 hasPropertyAffordance, kept as supplemental.
                 Collection("properties", Td + "PropertyAffordance", [Td + "hasPropertyAffordance"], properties.Select(e => e!.DeepClone()).ToArray())));
     }

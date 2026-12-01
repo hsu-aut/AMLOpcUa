@@ -42,7 +42,7 @@ submodels.
   `uav_browsePath` wants a path from the Root node, which Annex A's paths are not). Older bindings
   (aml-opcua-variable) keep their `ns=` NodeId, which an AAS cannot resolve (it has no namespace
   table); the message says so. The `properties` collection has the semanticId `td#PropertyAffordance`
-  (AID Table 6 and the IDTA template; AAS-Camel-DMP finds the properties by it) and Table 7's
+  (AID Table 5 and the IDTA template; AAS-Camel-DMP finds the properties by it) and Table 7's
   `td#hasPropertyAffordance` as supplemental.
 
 ### BoundValues

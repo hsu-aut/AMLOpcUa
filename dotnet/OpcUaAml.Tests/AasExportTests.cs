@@ -132,7 +132,7 @@ public class AasExportTests
         Assert.Equal("auto", PropertyValue(Child<Aas.ISubmodelElementCollection>(definitions.Value, "auto_sc").Value, "scheme"));
     }
 
-    // 2026-11-30: AID 1.1 names it twice (Table 6: td#PropertyAffordance, Table 7: td#hasPropertyAffordance); the
+    // 2026-11-30: AID 1.1 names it twice (Table 5: td#PropertyAffordance, Table 7: td#hasPropertyAffordance); the
     // IDTA template and AAS-Camel-DMP take the first, which found no property under the second.
     [Fact]
     public void The_properties_collection_carries_the_semantic_id_of_the_IDTA_template()
