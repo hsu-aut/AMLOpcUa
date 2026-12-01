@@ -152,7 +152,7 @@ Served (GET only; other methods 405):
 
 Ids and the semanticId filter are base64url without padding. Errors come as
 `{"messages":[{"code","messageType","text","timestamp"}]}`: 400 (no base64url, no idShortPath, an index
-into what is no list, an `assetIds` that is no SpecificAssetId),
+into what is no list, an `assetIds` that is no SpecificAssetId, a `level` or `extent` Part 2 does not know),
 403 (no key), 404, 405, 503 (the element is gone, no server connected, a command running),
 504 (the values took longer than six seconds). The read profiles of Part 2 (SSP-002) are not claimed:
 `$metadata`, `$reference` and `$path` are not served, `level` and `extent` are taken as `deep` and
@@ -160,6 +160,17 @@ without blob values. Numbers come as JSON numbers in the value-only form (intege
 their digits, xs:decimal without going through a double), booleans as `true`/`false`. A web viewer's
 preflight (`OPTIONS`) is answered for reading; answers carry `Access-Control-Allow-Origin: *` (the
 key in the address still decides who reads).
+
+Checked with the IDTA's own test tool, [aas-test-engines](https://github.com/admin-shell-io/aas-test-engines)
+1.0.3 (2026-12-01), suites AssetAdministrationShellRepositoryServiceSpecification/SSP-002 and
+SubmodelRepositoryServiceSpecification/SSP-002 against the shells of `examples/aas-runtimes`: what is
+served passes (all shells and submodels with paging and filters, a shell, its asset information and
+submodel references, a submodel, its elements, the values of a submodel); it fails where `$metadata`,
+`$reference`, `$path`, `/submodels/$value` and `/serialization` are asked for, which are not served. One
+check expects a single element's value as an object; Part 1 3.2 (value-only, "MaxRotationSpeed" example)
+gives a Property's value bare, as served here. The same tool finds the files of `uaaml aas` valid
+against the metamodel and its constraints; it checks no AID or AIMC template (it knows the Nameplate's
+only).
 
 ## Not yet
 

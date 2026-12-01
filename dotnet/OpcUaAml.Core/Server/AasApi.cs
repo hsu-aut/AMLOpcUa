@@ -23,6 +23,12 @@ public static class AasApi
         {
             if (method != "GET") return Error(405, "Only reading is served.");
             var parameters = Query(query);
+            // Part 2's modifiers: a value it does not know is refused (IDTA aas-test-engines, 2026-12-01); the ones it
+            // knows are answered alike, deep and without blob values (there are no blobs).
+            if (parameters.TryGetValue("level", out var level) && level is not ("deep" or "core"))
+                throw new BadRequest($"level '{level}' is neither deep nor core.");
+            if (parameters.TryGetValue("extent", out var extent) && extent is not ("withBlobValue" or "withoutBlobValue"))
+                throw new BadRequest($"extent '{extent}' is neither withBlobValue nor withoutBlobValue.");
             var segments = path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
             var shells = Array(environment, "assetAdministrationShells");
             var submodels = Array(environment, "submodels");

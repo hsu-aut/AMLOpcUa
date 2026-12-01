@@ -76,6 +76,20 @@ public class AasApiTests
         Assert.Contains("urn:nothing", (string?)json!["messages"]![0]!["text"]);
     }
 
+    // 2026-12-01, IDTA aas-test-engines 1.0.3 against Serve live: a level or extent that is no value Part 2 knows is a
+    // bad request, not passed over; the ones it knows stay answered (deep, without blob values, as before).
+    [Fact]
+    public void A_level_or_extent_that_is_no_known_value_is_a_bad_request()
+    {
+        var sm = $"/submodels/{B64("urn:aml:drilling/sm/AssetInterfacesDescription")}";
+
+        Assert.Equal(400, Get(sm, "level=%23%23%23").Item1);
+        Assert.Equal(400, Get(sm + "/submodel-elements", "extent=nothing").Item1);
+        Assert.Equal(400, Get("/shells", "level=everything").Item1);
+        Assert.Equal(200, Get(sm, "level=core&extent=withoutBlobValue").Item1);
+        Assert.Equal(200, Get(sm, "level=deep&extent=withBlobValue").Item1);
+    }
+
     [Fact]
     public void An_id_that_is_no_base64url_is_a_bad_request()
     {
