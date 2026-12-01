@@ -295,6 +295,31 @@ public class AasExportTests
         Assert.Equal([("InterfaceOPCUA", "Drill_Speed"), ("InterfaceOPCUA_2", "Belt")], seen);
     }
 
+    // 2026-12-01 (user): the asset's id from the element: GlobalAssetId, else ProductInstanceUri (as an attribute, or as
+    // a child element with a Value, as OPC UA DI is taken into a document), else urn:aml:<ID>; a SerialNumber as a
+    // specific asset id beside it.
+    [Fact]
+    public void The_asset_id_comes_from_the_element_where_it_says_one()
+    {
+        var (doc, line, _, _) = Document();
+        var drilling = line.InternalElement["Drilling"]!;
+        drilling.Attribute.Append("GlobalAssetId").Value = "https://example.com/plant/drilling-7";
+        var sorting = line.InternalElement["Sorting"]!;
+        sorting.InternalElement.Append("ProductInstanceUri").Attribute.Append("Value").Value = "https://example.com/plant/sorting-3";
+        sorting.InternalElement.Append("SerialNumber").Attribute.Append("Value").Value = "SN-4711";
+
+        var env = Verified(Export(doc, line).Environment);
+
+        var (first, second) = (env.AssetAdministrationShells![0].AssetInformation, env.AssetAdministrationShells![1].AssetInformation);
+        Assert.Equal("https://example.com/plant/drilling-7", first.GlobalAssetId);
+        Assert.Null(first.SpecificAssetIds);
+        Assert.Equal("https://example.com/plant/sorting-3", second.GlobalAssetId);
+        var serial = Assert.Single(second.SpecificAssetIds!);
+        Assert.Equal(("SerialNumber", "SN-4711"), (serial.Name, serial.Value));
+        Assert.Equal("https://example.com/plant/drilling-7", AasExport.AssetIdOf(drilling));
+        Assert.Equal($"urn:aml:{line.ID}", AasExport.AssetIdOf(line));
+    }
+
     [Fact]
     public void Names_that_are_no_idShort_become_valid_and_unique_ones()
     {

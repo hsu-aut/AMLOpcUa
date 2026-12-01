@@ -123,6 +123,22 @@ public class AasWindowTests
         Assert.Contains("AAS-Camel-DMP", seen.Tip20);
     }
 
+    // 2026-12-01 (user): the window shows the asset id the shell of the element selected gets.
+    [Fact]
+    public void The_window_shows_the_asset_id_of_the_element()
+    {
+        string shown = "", expected = "";
+        Run(async (plugin, line, _) =>
+        {
+            line.Attribute.Append("GlobalAssetId").Value = "https://example.com/plant/line-1";
+            plugin.ShowAas = w => { shown = w.AssetIdText; return Task.CompletedTask; };
+            await plugin.ShowAasWindowAsync();
+            expected = "https://example.com/plant/line-1";
+        });
+
+        Assert.Contains(expected, shown);
+    }
+
     [Fact]
     public void With_the_plant_connected_its_endpoint_and_the_values_read_now_are_in_it()
     {

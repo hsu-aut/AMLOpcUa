@@ -1755,6 +1755,8 @@ internal static class De
         ["Serve live"] = "Live bereitstellen",
         ["Also for other computers in the network"] = "Auch für andere Rechner im Netz",
         ["Mapping (AIMC):"] = "Zuordnung (AIMC):",
+        ["Asset ID: {0}"] = "Anlagenkennung: {0}",
+        ["From the element's GlobalAssetId, else its ProductInstanceUri (an attribute, or a child element with a Value); else from its ID. A SerialNumber goes beside it as a specific asset ID."] = "Aus GlobalAssetId des Elements, sonst aus seiner ProductInstanceUri (als Attribut oder als Kindelement mit Value); sonst aus seiner ID. Eine SerialNumber kommt als weitere Kennung dazu.",
         ["Mapping served as AIMC {0}."] = "Die Zuordnung wird als AIMC {0} bereitgestellt.",
         ["Read by FA³ST, the AASX Package Explorer and nodered-dmp (RWTH), as of November 2026."] = "Wird von FA³ST, dem AASX Package Explorer und nodered-dmp (RWTH) gelesen (Stand November 2026).",
         ["The newest version (IDTA 02027, May 2026). Read by AAS-Camel-DMP (Aalborg University), as of November 2026."] = "Die neueste Fassung (IDTA 02027, Mai 2026). Wird von AAS-Camel-DMP (Universität Aalborg) gelesen (Stand November 2026).",

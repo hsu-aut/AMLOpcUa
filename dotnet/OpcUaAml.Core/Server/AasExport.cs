@@ -78,6 +78,22 @@ public static partial class AasExport
         string ValueType, string AidType, double? Min, double? Max, string? Unit, string? Value);
 
     /// <summary>
+    /// The asset id of the shell of <paramref name="element"/> (user, 2026-12-01): its GlobalAssetId, else its
+    /// ProductInstanceUri, each an attribute or a child element with a Value (as OPC UA DI comes into a document);
+    /// else urn:aml:&lt;ID&gt;, or urn:aml:path:&lt;path&gt; for an element without ID.
+    /// </summary>
+    public static string AssetIdOf(InternalElementType element) =>
+        Said(element, "GlobalAssetId") ?? Said(element, "ProductInstanceUri")
+        ?? (string.IsNullOrWhiteSpace(element.ID) ? "urn:aml:path:" + Uri.EscapeDataString(StationProfile.PathOf(element)) : "urn:aml:" + Uri.EscapeDataString(element.ID.Trim()));
+
+    /// <summary>What the element says under <paramref name="name"/>: an attribute's value, else a child element's Value.</summary>
+    private static string? Said(InternalElementType element, string name)
+    {
+        var text = element.Attribute[name]?.Value ?? element.InternalElement[name]?.Attribute["Value"]?.Value;
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    }
+
+    /// <summary>
     /// The shells of <paramref name="element"/>: one for it, or with <paramref name="shellPerChild"/> one for each child that
     /// holds bindings (after one for the element itself when it holds bindings of its own). <paramref name="values"/> are the
     /// values read now (null: the document's); <paramref name="servers"/> those connected.
@@ -162,7 +178,7 @@ public static partial class AasExport
                 ["id"] = $"{id}/aas",
                 ["idShort"] = Unique(IdShort(page.Name), shellNames),
                 ["description"] = Text(StationProfile.PathOf(page)),
-                ["assetInformation"] = new JsonObject { ["assetKind"] = "Instance", ["globalAssetId"] = id },
+                ["assetInformation"] = AssetInformation(page),
                 ["submodels"] = new JsonArray(new[] { aidId, valuesId, aimcId }.Select(s => (JsonNode?)new JsonObject
                 {
                     ["type"] = "ModelReference",
@@ -449,6 +465,15 @@ public static partial class AasExport
                     },
                 ])),
         };
+    }
+
+    /// <summary>The asset: its id, and a SerialNumber the element says as a specific asset id beside it.</summary>
+    private static JsonObject AssetInformation(InternalElementType element)
+    {
+        var information = new JsonObject { ["assetKind"] = "Instance", ["globalAssetId"] = AssetIdOf(element) };
+        if (Said(element, "SerialNumber") is { } serial)
+            information["specificAssetIds"] = new JsonArray(new JsonObject { ["name"] = "SerialNumber", ["value"] = serial });
+        return information;
     }
 
     private static JsonObject Submodel(string id, string idShort, string semantic, JsonArray elements) => new()

@@ -83,9 +83,14 @@ interval aside). A 2.0 configuration with several sources or a transformation ha
 ## Identifiers
 
 Taken from the element's ID, so an export repeated gives the same identifiers:
-`urn:aml:<ID>` (globalAssetId; the ID percent-encoded; an element without ID by its path,
-`urn:aml:path:<path>`), `…/aas`, `…/sm/AssetInterfacesDescription`, `…/sm/BoundValues`,
-`…/sm/AssetInterfacesMappingConfiguration`. A shell is written only for an element with bindings; with
+`urn:aml:<ID>` (the ID percent-encoded; an element without ID by its path, `urn:aml:path:<path>`),
+`…/aas`, `…/sm/AssetInterfacesDescription`, `…/sm/BoundValues`, `…/sm/AssetInterfacesMappingConfiguration`.
+
+The asset's `globalAssetId` is what the element says: its `GlobalAssetId`, else its
+`ProductInstanceUri` (OPC 10000-100 DI), each an attribute or a child element with a `Value`, as DI
+comes into a document taken from a server; else `urn:aml:<ID>` as above. A `SerialNumber` the element
+says goes beside it as a `specificAssetId` named `SerialNumber`. The window shows the asset ID of the
+element selected. `assetKind` is always `Instance`. A shell is written only for an element with bindings; with
 none below the element selected, nothing is saved. idShorts are made valid: every run of characters that
 are no letter, digit or underscore one underscore, `B_` before a name that does not start with a
 letter, unique by `_2`, `_3`.

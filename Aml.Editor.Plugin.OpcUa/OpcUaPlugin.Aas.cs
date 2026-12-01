@@ -122,6 +122,7 @@ public sealed class AasWindow : Window
     private readonly RadioButton _aimc10 = new() { Content = "1.0", GroupName = "Aimc", Margin = new Thickness(8, 0, 0, 0), ToolTip = L.T("Read by FA³ST, the AASX Package Explorer and nodered-dmp (RWTH), as of November 2026.") };
     private readonly RadioButton _aimc20 = new() { Content = "2.0", GroupName = "Aimc", Margin = new Thickness(12, 0, 0, 0), ToolTip = L.T("The newest version (IDTA 02027, May 2026). Read by AAS-Camel-DMP (Aalborg University), as of November 2026.") };
     private readonly TextBlock _elementText = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _assetId = new() { TextWrapping = TextWrapping.Wrap, Foreground = DialogKit.Muted, Margin = new Thickness(0, 2, 0, 0) };
     private readonly TextBlock _message = DialogKit.Message();
     private readonly Button _save = DialogKit.Action(L.T("Save…"), primary: true);
     private readonly Button _serve = DialogKit.Action(L.T("Serve live"));
@@ -139,6 +140,7 @@ public sealed class AasWindow : Window
     internal bool ServeEnabled => _serve.IsEnabled;
     internal bool Network { get => _network.IsChecked == true; set => _network.IsChecked = value; }
     internal string AddressText => _addresses.Text;
+    internal string AssetIdText => _assetId.Text;
     internal AimcVersion Aimc
     {
         get => _aimc20.IsChecked == true ? AimcVersion.V2_0 : AimcVersion.V1_0;
@@ -160,6 +162,13 @@ public sealed class AasWindow : Window
         body.Children.Add(new TextBlock { Text = L.T("Element"), Foreground = DialogKit.Muted });
         _elementText.Text = _element == null ? L.T("The document has no element in an instance hierarchy.") : StationProfile.PathOf(_element);
         body.Children.Add(_elementText);
+        // The asset id its shell gets (user, 2026-12-01); each station's own with a shell for each.
+        if (_element != null)
+        {
+            _assetId.Text = L.T("Asset ID: {0}", AasExport.AssetIdOf(_element));
+            _assetId.ToolTip = L.T("From the element's GlobalAssetId, else its ProductInstanceUri (an attribute, or a child element with a Value); else from its ID. A SerialNumber goes beside it as a specific asset ID.");
+            body.Children.Add(_assetId);
+        }
         var stations = _element == null ? 0 : StationProfile.StationsOf(_element);
         _perChild.Content = L.T("A shell for each element below that holds bindings ({0})", stations);
         _perChild.IsChecked = stations >= 2;
