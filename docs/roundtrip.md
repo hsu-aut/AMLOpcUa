@@ -151,12 +151,17 @@ The same chain over 34 NodeSet files of
 manufacturing folders, the newest version where a model has several, among
 them also the GDS, the IRDI dictionary and the Machinery examples. A selection
 of convenience, not a systematic one. Every fact of every node of the model
-counted; run on AMLOpcUa `78f95f5` (2026-12-01, the files with their SHA-256,
+counted; run on AMLOpcUa `980e6b8` (2026-12-01, `78f95f5` with the correction
+of patch 0004; the files with their SHA-256,
 the command and the report in the dataset of the run). A loss counts for
 Annex A where the report says so (the share "lost on the way into AML"), and
 the whole loss of Documentation, which Annex A does not carry; the rest for
 the inverse. This is the count of the run of 2026-09-19: the models whose
-facts did not change keep their figures in both columns:
+facts did not change keep their figures in both columns. Against `78f95f5`, the
+correction of patch 0004 brought back 26 references from instances to types,
+19 in Eumabois and 7 in GDS (`HasCondition` and `GeneratesEvent` to alarm and
+event types); the report had counted the 7 of GDS for the inverse, although the
+patch had dropped them on the way into AML.
 
 | Model | Nodes kept | Facts kept | Lost by Annex A | Lost by the inverse |
 |---|---:|---:|---:|---:|
@@ -164,7 +169,7 @@ facts did not change keep their figures in both columns:
 | AutoID | 185/305 | 1764/2895 (61 %) | 1130 | 1 |
 | CommercialKitchenEquipment | 793/797 | 7288/7406 (98 %) | 118 | 0 |
 | CranesHoists | 88/89 | 690/748 (92 %) | 48 | 10 |
-| Gds | 355/405 | 3236/3766 (86 %) | 522 | 8 |
+| Gds | 355/405 | 3243/3766 (86 %) | 522 | 1 |
 | Glass.v2 | 110/149 | 1052/1380 (76 %) | 327 | 1 |
 | gms | 246/273 | 2152/2410 (89 %) | 255 | 3 |
 | IA | 111/122 | 960/1099 (87 %) | 139 | 0 |
@@ -193,8 +198,8 @@ facts did not change keep their figures in both columns:
 | TMC | 9272/9376 | 87783/89068 (99 %) | 1088 | 197 |
 | Weihenstephan | 59/59 | 423/440 (96 %) | 17 | 0 |
 | Woodworking | 1802/1816 | 16759/16954 (99 %) | 195 | 0 |
-| Eumabois | 212/212 | 2025/2044 (99 %) | 19 | 0 |
-| **All 34** | 31099/32462 | 291236/306474 (95.0 %) | 14775 | 463 (0.15 %) |
+| Eumabois | 212/212 | 2044/2044 (100 %) | 0 | 0 |
+| **All 34** | 31099/32462 | 291262/306474 (95.0 %) | 14756 | 456 (0.15 %) |
 
 Four of them first stopped inside Opc2Aml, which patches 0005 to 0008 fix
 (see [UPSTREAM.md](../third_party/Opc2Aml/UPSTREAM.md)): a structure that
