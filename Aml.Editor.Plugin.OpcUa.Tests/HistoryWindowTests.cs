@@ -146,6 +146,30 @@ public class HistoryWindowTests
         Assert.Contains("2026-11-26 14:30", labels);
     }
 
+    // Editor run 2026-12-01 (scene L): on a German Windows the axis said "952,424" beside the table's "952.424".
+    [Fact]
+    public void The_axis_writes_numbers_as_the_table_does_whatever_the_culture()
+    {
+        string[] labels = [], values = [];
+        OnUiThread(async () =>
+        {
+            var culture = System.Threading.Thread.CurrentThread.CurrentCulture;
+            System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            try
+            {
+                var window = Window((_, _) => Task.FromResult(Values(1450.0, 952.424)));
+                await window.ChooseAsync(HistoryRange.Hour);
+                labels = window.Chart.Children.OfType<TextBlock>().Select(t => t.Text).ToArray();
+                values = window.Rows.Select(r => r.Value).ToArray();
+            }
+            finally { System.Threading.Thread.CurrentThread.CurrentCulture = culture; }
+        });
+
+        Assert.Contains("952.424", values);
+        Assert.Contains("952.424", labels);
+        Assert.Contains("1450", labels);
+    }
+
     [Fact]
     public void Today_starts_at_midnight()
     {

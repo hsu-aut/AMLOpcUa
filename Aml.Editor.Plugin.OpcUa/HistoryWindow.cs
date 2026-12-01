@@ -225,7 +225,8 @@ public sealed class HistoryWindow : Window
         Label(t1.ToLocalTime().ToString(form, CultureInfo.InvariantCulture), width - (days ? 92 : 52), height - bottom + 3);
     }
 
-    private static string Short(double v) => v.ToString("G6", CultureInfo.CurrentCulture);
+    // As the table beside it and the document write numbers: with a point, whatever the culture.
+    private static string Short(double v) => v.ToString("G6", CultureInfo.InvariantCulture);
 
     private void Save()
     {
