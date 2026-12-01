@@ -166,6 +166,16 @@ public static class Program
             the bundled NodeSets provide, fetched from the server too. An import
             takes no objects, also with --instances; 'mirror' takes them.
 
+        uaaml aas [<endpoint>] <doc.aml> --element <path> [--per-station] [--aimc 1.0|2.0] [--insecure] [--accept] [--user <name>] -o <out.aasx|out.json>
+            Write the bindings below the element as Asset Administration Shells, as
+            the plugin's window does (docs/aas.md): an Asset Interfaces Description
+            (IDTA 02017 1.1), the values, and an Asset Interfaces Mapping
+            Configuration (IDTA 02027, 1.0 unless --aimc 2.0). --per-station writes
+            a shell for each element below that holds bindings. With an endpoint the
+            values are read from that server now and the interface names it;
+            without, the document's values are written. .json writes the AAS
+            environment, anything else an AASX package.
+
         uaaml snapshot [<endpoint>] <doc.aml> [--insecure] [--accept] [--user <name>] [-o <out.aml>]
             Read the current value of every bound element and DataVariable. Without
             an endpoint, from every server the document names as a data source
@@ -321,6 +331,7 @@ public static class Program
                 "watch" => Run(WatchCommand(rest)),
                 "mirror" => Run(MirrorCommand(rest)),
                 "snapshot" => Run(SnapshotCommand(rest)),
+                "aas" => Run(AasCommand(rest)),
                 "nodeset" => Run(NodeSetCommand(rest)),
                 "serve" => Run(ServeCommand(rest)),
                 "clients" => ClientsCommand(rest),
@@ -1120,6 +1131,58 @@ public static class Program
         }
         Documents.Save(doc, o.One("-o") ?? docPath);
         return failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>uaaml aas: the shells of the bindings below an element, without the editor (2026-12-01).</summary>
+    private static async Task<int> AasCommand(List<string> args)
+    {
+        var o = Options.Parse(args, valued: new[] { "-o", "--element", "--aimc", "--user" }, flags: new[] { "--per-station", "--secure", "--insecure", "--accept" });
+        if (o.Positional.Count is not (1 or 2)) throw new ArgumentException("aas needs a document, optionally after an endpoint.");
+        var output = o.One("-o") ?? throw new ArgumentException("Give -o <out.aasx> or -o <out.json>.");
+        var path = o.One("--element") ?? throw new ArgumentException("Give --element <path>, the element whose bindings become shells (for example Plant/Station).");
+        var aimc = o.One("--aimc") switch
+        {
+            null or "1.0" or "1" => OpcUaAml.Server.AimcVersion.V1_0,
+            "2.0" or "2" => OpcUaAml.Server.AimcVersion.V2_0,
+            var other => throw new ArgumentException($"--aimc takes 1.0 or 2.0, not '{other}'."),
+        };
+        if (o.Positional.Count == 1 && (o.Has("--accept") || o.One("--user") != null))
+            throw new ArgumentException("--accept and --user need an endpoint.");
+        var doc = Documents.Load(o.Positional[^1]);
+        if (doc.FindByPath(path) is not Aml.Engine.CAEX.InternalElementType element)
+            throw new ArgumentException($"'{path}' is no element in the document.");
+
+        OpcUaAml.Server.BoundValueAnswer? values = null;
+        var servers = new List<OpcUaAml.Server.AasServer>();
+        OpcUaAml.Server.UaClient? client = null;
+        try
+        {
+            if (o.Positional.Count == 2)
+            {
+                client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
+                values = await OpcUaAml.Server.BoundValueQuery.ReadAsync(doc, [(client, client.EndpointUrl)],
+                    new OpcUaAml.Server.BoundValueElement(element.ID, OpcUaAml.Server.StationProfile.PathOf(element)), int.MaxValue, () => DateTimeOffset.Now);
+                if (values.Refused != null) throw new ArgumentException("The values could not be read: " + string.Join(" ", values.Problems));
+                servers.Add(new OpcUaAml.Server.AasServer(client.EndpointUrl, client.EndpointUrl, client.Secured, client.ServerUri));
+            }
+            var result = OpcUaAml.Server.AasExport.Build(doc, element, o.Has("--per-station"), values, servers, aimc);
+            foreach (var note in result.Notes) Console.Error.WriteLine("note: " + note.Text);
+            if (result.Bindings == 0)
+            {
+                Console.Error.WriteLine($"No value below {path} is bound: there is no shell to write.");
+                return 1;
+            }
+            if (output.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                File.WriteAllText(output, OpcUaAml.Server.AasExport.Json(result.Environment), new System.Text.UTF8Encoding(false));
+            else
+                using (var file = File.Create(output)) OpcUaAml.Server.AasExport.WriteAasx(result.Environment, file);
+            Console.WriteLine($"{result.Shells} shell(s), {result.Bindings} binding(s), AIMC {(aimc == OpcUaAml.Server.AimcVersion.V2_0 ? "2.0" : "1.0")}, written to {output}.");
+            return 0;
+        }
+        finally
+        {
+            if (client != null) await client.DisposeAsync();
+        }
     }
 
     private static async Task<int> ServeCommand(List<string> args)

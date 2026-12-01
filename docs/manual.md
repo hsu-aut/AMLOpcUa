@@ -2178,6 +2178,7 @@ asked for.
 | `nodeset` | Lists a server's namespaces, or fetches and imports the NodeSet of one | [servers](server.md) |
 | `mirror` | Takes nodes of a server into a document | [servers](server.md) |
 | `snapshot` | Reads the current value of every bound element | [servers](server.md) |
+| `aas` | Writes the bindings below an element as Asset Administration Shells (AASX or JSON), with the values read from a server or the document's | [AAS](aas.md) |
 | `serve` | Serves a document, or with `--nodeset` a NodeSet with its types, as an OPC UA server | [servers](server.md) |
 | `clients` | Lists the clients the document server (with `--nodeset` the NodeSet server) refused or trusts, and trusts or drops one | [servers](server.md) |
 | `strip-addresses` | Writes a copy of a document without server addresses | [servers](server.md) |

@@ -20,6 +20,9 @@ submodels.
 
 ### Asset Interfaces Description
 
+The submodel's semanticId is `…/AssetInterfacesDescription/1/1/Submodel`, every element below keeps
+`…/1/0/…`: AID 1.1 (Annex F) changed the submodel's semanticId only, and the IDTA template has it so.
+
 - Interface `InterfaceOPCUA` (`InterfaceOPCUA_2` … for further servers), semanticId
   `https://admin-shell.io/idta/AssetInterfacesDescription/1/0/Interface`, supplemental
   `http://opcfoundation.org/UA/WoT-Binding/` and `https://www.w3.org/2019/wot/td`; title = the name of
@@ -86,6 +89,19 @@ Taken from the element's ID, so an export repeated gives the same identifiers:
 none below the element selected, nothing is saved. idShorts are made valid: every run of characters that
 are no letter, digit or underscore one underscore, `B_` before a name that does not start with a
 letter, unique by `_2`, `_3`.
+
+## Command line
+
+`uaaml aas` writes the same shells without the editor:
+
+```
+uaaml aas [<endpoint>] <doc.aml> --element <path> [--per-station] [--aimc 1.0|2.0] [--insecure] [--accept] [--user <name>] -o <out.aasx|out.json>
+```
+
+With an endpoint, the values are read from that server now and the interface names it (its address as
+`base`, `nosec_sc` when connected without security); without one, the document's values are written and
+the interface has no `base` (the notes on standard error say so). `--per-station` is the window's
+**A shell for each element below that holds bindings**. Exit code 1 when nothing below the element is bound.
 
 ## Files
 
