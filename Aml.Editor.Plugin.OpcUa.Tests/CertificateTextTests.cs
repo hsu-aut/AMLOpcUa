@@ -35,4 +35,27 @@ public class CertificateTextTests
         }
         finally { L.German = german; }
     }
+
+    // Cleanup 2026-12-01 (server-certificates, deferred): a valid certificate named its end twice.
+    [Fact]
+    public void A_valid_certificate_names_its_end_once_one_expiring_says_so()
+    {
+        var german = L.German;
+        try
+        {
+            L.German = false;
+            var (from, to) = (new DateTime(2026, 11, 13, 12, 0, 0, DateTimeKind.Utc), new DateTime(2027, 11, 13, 12, 0, 0, DateTimeKind.Utc));
+            Assert.Equal("2026-11-13 … 2027-11-13", CertificatesWindow.ValidLine(from, to, OpcUaAml.Server.CertificateState.Valid));
+            Assert.Equal("2026-11-13 … 2027-11-13  (expires on 2027-11-13)", CertificatesWindow.ValidLine(from, to, OpcUaAml.Server.CertificateState.ExpiresSoon));
+        }
+        finally { L.German = german; }
+    }
+
+    // Cleanup 2026-12-01 (server-certificates, deferred): a common name with a comma was cut at it.
+    [Theory]
+    [InlineData("CN=Plant PLC, O=Plant", "Plant PLC")]
+    [InlineData("CN=\"Plant, PLC\", O=Plant", "Plant, PLC")]
+    [InlineData("O=Plant, CN=Line 1", "Line 1")]
+    [InlineData("O=Plant", "O=Plant")]
+    public void The_common_name_is_read_whole(string subject, string name) => Assert.Equal(name, CertificatesWindow.NameOf(subject));
 }

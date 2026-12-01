@@ -150,19 +150,38 @@ public sealed class CertificatesWindow : Window
 
     private StoredCertificate? Selected => DialogKit.Selected<StoredCertificate>(_list);
 
-    private static string Name(StoredCertificate c)
+    /// <summary>
+    /// The common name of a subject, "CN=Plant PLC, O=Plant" as "Plant PLC"; read by the name's own rules, so a
+    /// quoted comma stays in it (cleanup 2026-12-01); the subject itself when it has none.
+    /// </summary>
+    internal static string NameOf(string subject)
     {
-        // "CN=Plant PLC, O=Plant" reads as "Plant PLC".
-        var cn = c.Info.Subject.Split(',').Select(p => p.Trim()).FirstOrDefault(p => p.StartsWith("CN=", StringComparison.OrdinalIgnoreCase));
-        return cn != null ? cn[3..] : c.Info.Subject;
+        try
+        {
+            var parts = new System.Security.Cryptography.X509Certificates.X500DistinguishedName(subject)
+                .Decode(System.Security.Cryptography.X509Certificates.X500DistinguishedNameFlags.UseNewLines
+                        | System.Security.Cryptography.X509Certificates.X500DistinguishedNameFlags.DoNotUseQuotes)
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            var cn = parts.Select(p => p.Trim()).FirstOrDefault(p => p.StartsWith("CN=", StringComparison.OrdinalIgnoreCase));
+            return cn != null ? cn[3..] : subject;
+        }
+        catch (System.Security.Cryptography.CryptographicException) { return subject; }
     }
 
-    private static string StateText(StoredCertificate c, DateTime now) => ClientCertificates.State(c, now) switch
+    private static string Name(StoredCertificate c) => NameOf(c.Info.Subject);
+
+    /// <summary>The line Valid: the range, and beside it what is not plain (expired, not yet, expires soon); the end once.</summary>
+    internal static string ValidLine(DateTime notBefore, DateTime notAfter, CertificateState state) =>
+        $"{Date(notBefore)} … {Date(notAfter)}" + (state == CertificateState.Valid ? "" : $"  ({StateText(state, notBefore, notAfter)})");
+
+    private static string StateText(StoredCertificate c, DateTime now) => StateText(ClientCertificates.State(c, now), c.Info.NotBefore, c.Info.NotAfter);
+
+    private static string StateText(CertificateState state, DateTime notBefore, DateTime notAfter) => state switch
     {
-        CertificateState.Expired => L.T("expired on {0}", Date(c.Info.NotAfter)),
-        CertificateState.NotYetValid => L.T("valid only from {0}", Date(c.Info.NotBefore)),
-        CertificateState.ExpiresSoon => L.T("expires on {0}", Date(c.Info.NotAfter)),
-        _ => L.T("valid until {0}", Date(c.Info.NotAfter)),
+        CertificateState.Expired => L.T("expired on {0}", Date(notAfter)),
+        CertificateState.NotYetValid => L.T("valid only from {0}", Date(notBefore)),
+        CertificateState.ExpiresSoon => L.T("expires on {0}", Date(notAfter)),
+        _ => L.T("valid until {0}", Date(notAfter)),
     };
 
     /// <summary>The known servers a certificate belongs to, or that it runs on this computer.</summary>
@@ -194,7 +213,7 @@ public sealed class CertificatesWindow : Window
         {
             (L.T("Subject"), i.Subject, false),
             (L.T("Issued by"), i.SelfSigned ? L.T("itself (self-signed)") : i.Issuer, false),
-            (L.T("Valid"), $"{Date(i.NotBefore)} … {Date(i.NotAfter)}  ({StateText(c, DateTime.UtcNow)})", false),
+            (L.T("Valid"), ValidLine(i.NotBefore, i.NotAfter, ClientCertificates.State(c, DateTime.UtcNow)), false),
             (L.T("Application"), i.Uris.Count > 0 ? string.Join(", ", i.Uris) : "–", false),
             (L.T("Hosts"), i.DnsNames.Concat(i.IpAddresses).Any() ? string.Join(", ", i.DnsNames.Concat(i.IpAddresses)) : "–", false),
             (L.T("Known servers"), Where(c, servers) is { Length: > 0 } where ? where
