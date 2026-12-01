@@ -50,6 +50,28 @@ public class ImportTests(BundledDiConversion di) : IClassFixture<BundledDiConver
     }
 
     [Fact]
+    public void An_instance_keeps_its_non_hierarchical_references_to_types()
+    {
+        // HasCondition points from an instance to a ConditionType, a type
+        // node. Patch 0004 skips type nodes below Objects so that a folder
+        // organizing ObjectTypes is not taken for instances; it must skip them
+        // only where a hierarchical reference would make them children. The
+        // base model's certificate groups carry HasCondition to
+        // CertificateExpirationAlarmType (i=13225) and
+        // TrustListOutOfDateAlarmType (i=19297).
+        var hierarchy = di.Result.Document.CAEXFile.InstanceHierarchy["OPC UA Instance Hierarchy"];
+        Assert.NotNull(hierarchy);
+        var group = hierarchy.Descendants<InternalElementType>()
+            .Single(e => e.Name == "DefaultApplicationGroup" && e.CAEXParent is InternalElementType { Name: "CertificateGroups" });
+
+        var hasCondition = Assert.Single(group.ExternalInterface, i => i.Name == "HasCondition");
+        var targets = hasCondition.Attribute["ReferenceIds"]?.Attribute.Select(a => a.Value).ToList();
+        Assert.NotNull(targets);
+        Assert.Contains(targets, t => t.EndsWith("i%3D13225"));
+        Assert.Contains(targets, t => t.EndsWith("i%3D19297"));
+    }
+
+    [Fact]
     public void The_import_says_what_hangs_off_a_reference_Annex_A_does_not_map()
     {
         // A child held by Organizes or by a reference type of the model does

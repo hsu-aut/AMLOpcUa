@@ -4000,21 +4000,23 @@ namespace MarkdownProcessor
                 {
                     if (reference.IsForward == true)
                     {
-                        // AMLOpcUa patch 0004: only instances are instances. A
-                        // folder below Objects may organize ObjectTypes or other
-                        // type nodes (the AutomationML file view of OPC 30040 and
-                        // AML-UA-XSLT does); they have no type definition and are
-                        // handled by the type libraries, not here.
-                        var candidate = FindNode<UANode>(reference.TargetId);
-                        if (candidate != null &&
-                            candidate.NodeClass != NodeClass.Object &&
-                            candidate.NodeClass != NodeClass.Variable &&
-                            candidate.NodeClass != NodeClass.Method)
-                        {
-                            continue;
-                        }
                         if (m_modelManager.IsTypeOf(reference.ReferenceTypeId, HierarchicalNodeId) == true )
                         {
+                            // AMLOpcUa patch 0004: only instances are instances. A
+                            // folder below Objects may organize ObjectTypes or other
+                            // type nodes (the AutomationML file view of OPC 30040 and
+                            // AML-UA-XSLT does); they have no type definition and are
+                            // handled by the type libraries, not here. Only children
+                            // are skipped: a non hierarchical reference to a type
+                            // (HasCondition to a ConditionType) is kept below.
+                            var candidate = FindNode<UANode>(reference.TargetId);
+                            if (candidate != null &&
+                                candidate.NodeClass != NodeClass.Object &&
+                                candidate.NodeClass != NodeClass.Variable &&
+                                candidate.NodeClass != NodeClass.Method)
+                            {
+                                continue;
+                            }
                             string refURI = m_modelManager.FindModelUri(reference.ReferenceTypeId);
                             var ReferenceTypeNode = FindNode<UANode>(reference.ReferenceTypeId);
                             SystemUnitClassType ie_systemUnitClassType = ie as SystemUnitClassType;

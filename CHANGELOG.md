@@ -106,6 +106,12 @@ minor versions.
 - **Create alarm…** stayed grey when the editor had the value's `Value`
   attribute selected, as its attribute pane does when it shows an element; it
   takes the attribute's element now, as **Bind to element…** does since 0.5.3.
+- The import dropped every non hierarchical reference from an instance to a
+  type node, such as `HasCondition` from the base model's certificate groups to
+  their alarm types (30 facts in each conversion, more in GDS and Eumabois):
+  patch 0004, which keeps type nodes below Objects from being taken for
+  instances, skipped them before it asked whether the reference makes a child.
+  It now skips only children.
 
 ## [0.5.3] - 2026-11-21
 
