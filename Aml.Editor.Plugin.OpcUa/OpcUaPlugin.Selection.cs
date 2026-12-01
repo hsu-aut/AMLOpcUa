@@ -287,7 +287,7 @@ public partial class OpcUaPlugin
             menu.Items.Add(Entry(L.T("Unbind from '{0}'", ElementPath(bound[0])), bound[0]));
             return;
         }
-        var unbind = new MenuItem { Header = L.T("Unbind"), Tag = BindMenuTag };
+        var unbind = new MenuItem { Header = L.T("Unbind"), Tag = BindMenuTag, IsEnabled = !_busy };
         foreach (var e in bound) unbind.Items.Add(Entry(ElementPath(e), e));
         unbind.Items.Add(new Separator());
         unbind.Items.Add(Entry(L.T("Unbind all"), null));

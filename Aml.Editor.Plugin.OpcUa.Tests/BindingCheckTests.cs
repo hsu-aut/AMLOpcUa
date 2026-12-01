@@ -184,6 +184,27 @@ public class BindingCheckTests
         Assert.Same(swivelRow, selected);
     }
 
+    // Review 2026-12-01 (R1): started again, the list is in document order again, not in the order of the signals seen.
+    [Fact]
+    public void Starting_again_puts_the_rows_back_in_document_order()
+    {
+        string[] order = [];
+        Run(async (plugin, document, client) =>
+        {
+            Bound(Station(document), "Number", StationNumber);
+            Bound(Station(document), "Swivel", SwivelSpeed);
+            await Started(plugin);
+            Assert.True((await client.WriteValueAsync(SwivelSpeed, "1500")).Good);
+            await Until(() => plugin.CheckRows.Count == 2 && plugin.CheckRows[0].Changes == 1);
+
+            await plugin.RestartBindingCheckAsync();
+            await Until(() => plugin.CheckRows.Count == 2 && plugin.CheckRows.All(r => r.Status.Length > 0));
+            order = plugin.CheckRows.Select(r => r.Element).ToArray();
+        });
+
+        Assert.Equal(["Plant/Station/Number", "Plant/Station/Swivel"], order);
+    }
+
     [Fact]
     public void A_binding_changed_meanwhile_is_followed_and_loses_its_tick()
     {

@@ -201,7 +201,8 @@ public partial class OpcUaPlugin
             // The rows first: the new subscription's first values arrive while it is set up.
             _checkPending = version;
             _checkClientOf = rowClients;
-            ShowCheckRows(rows);
+            // Started again: in document order, counted from zero (review 2026-12-01, R1); following: in place.
+            ShowCheckRows(rows, anew: restart);
             IAsyncDisposable? watch = null;
             var parts = new List<IAsyncDisposable>();
             try
@@ -258,9 +259,9 @@ public partial class OpcUaPlugin
     /// The rows now: those gone leave, new ones come last, those that stay keep their place, and with it the order of
     /// the signals seen, the selection and the scroll (cleanup 2026-12-01; the list was built anew before).
     /// </summary>
-    private void ShowCheckRows(IReadOnlyList<BindingCheckRow> rows)
+    private void ShowCheckRows(IReadOnlyList<BindingCheckRow> rows, bool anew = false)
     {
-        var keep = rows.ToHashSet();
+        var keep = anew ? [] : rows.ToHashSet();
         foreach (var row in _checkRows.Where(r => !keep.Contains(r)).ToList())
         {
             row.PropertyChanged -= CheckRow_PropertyChanged;

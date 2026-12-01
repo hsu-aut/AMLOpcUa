@@ -578,7 +578,30 @@ public class BindClarityTests
         Assert.Equal(("no value", "no value", "12"), (none, empty, some));
     }
 
-    // Cleanup 2026-12-01 (bind-clarity, deferred): while a command runs, unbinding is not offered.
+    // Cleanup 2026-12-01 (bind-clarity, deferred): while a command runs, unbinding is not offered; review R7: also the
+    // submenu of a node bound to several elements.
+    [Fact]
+    public void While_a_command_runs_unbinding_of_several_is_grey()
+    {
+        bool submenu = true;
+        var document = TwoModels(out var parts, out var count);
+        Run(async (window, pki) =>
+        {
+            var (plugin, _) = await Connected(window, document, pki);
+            var variable = await PartsProduced(plugin);
+            plugin.DropOn(variable, Dragged(parts))?.Invoke();
+            plugin.DropOn(variable, Dragged(count))?.Invoke();
+            await plugin.BoundValueRead;
+            plugin.SetBusy(true, null);
+            var menu = variable.ContextMenu!;
+            plugin.FillBindMenu(menu, AddressOf(variable));
+            submenu = menu.Items.OfType<MenuItem>().First(m => m.Header as string == "Unbind").IsEnabled;
+            plugin.SetBusy(false, null);
+        });
+
+        Assert.False(submenu);
+    }
+
     [Fact]
     public void While_a_command_runs_unbinding_is_grey()
     {

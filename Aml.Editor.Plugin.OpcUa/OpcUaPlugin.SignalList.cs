@@ -18,8 +18,12 @@ public partial class OpcUaPlugin
     /// The filter of a dialog saving CSV for the spreadsheet on this computer: it names the list separator the file gets,
     /// that of Windows' regional format (cleanup 2026-12-01; "semicolons" was wrong in English, US).
     /// </summary>
-    internal static string CsvFilter(System.Globalization.CultureInfo culture) =>
-        L.T("CSV, separated by {0} (*.csv)|*.csv", string.IsNullOrEmpty(culture.TextInfo.ListSeparator) ? ";" : culture.TextInfo.ListSeparator);
+    internal static string CsvFilter(System.Globalization.CultureInfo culture)
+    {
+        var separator = string.IsNullOrEmpty(culture.TextInfo.ListSeparator) ? ";" : culture.TextInfo.ListSeparator;
+        // A '|' breaks the filter, a blank cannot be seen: then the plain filter (review 2026-12-01, R6).
+        return separator.Contains('|') || string.IsNullOrWhiteSpace(separator) ? "CSV (*.csv)|*.csv" : L.T("CSV, separated by {0} (*.csv)|*.csv", separator);
+    }
 
     /// <summary>Picks the signal list; tests give a path without a dialog.</summary>
     internal Func<string?>? ChooseSignalList { get; set; }

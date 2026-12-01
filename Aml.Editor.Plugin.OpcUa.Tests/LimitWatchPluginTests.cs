@@ -277,6 +277,7 @@ public class LimitWatchPluginTests
     public void A_row_follows_its_element_renamed_and_keeps_what_it_heard()
     {
         (string Element, bool Out, int Times) seen = ("", false, 0);
+        bool same = false;
         Run(async (plugin, document, client) =>
         {
             var speed = Speed(document, "0", "1200");
@@ -285,12 +286,16 @@ public class LimitWatchPluginTests
             Assert.True((await client.WriteValueAsync(SwivelSpeed, "1500")).Good);
             await Until(() => plugin.LimitRows.Count == 1 && plugin.LimitRows[0].Out, 10);
 
+            var row = plugin.LimitRows[0];
             speed.Name = "SwivelSpeed";
             await plugin.FollowLimitsAsync();
             await Until(() => plugin.LimitRows.Count == 1 && plugin.LimitRows[0].Limit.Element == "Plant/Station/SwivelSpeed", 10);
             seen = (plugin.LimitRows[0].Limit.Element, plugin.LimitRows[0].Out, plugin.LimitRows[0].Times);
+            // Review 2026-12-01 (R3): the same row, not a new one that heard the same value.
+            same = ReferenceEquals(row, plugin.LimitRows[0]);
         });
 
         Assert.Equal(("Plant/Station/SwivelSpeed", true, 1), seen);
+        Assert.True(same);
     }
 }

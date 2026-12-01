@@ -252,19 +252,23 @@ public static class SignalList
         return parts;
     }
 
-    // '/' as AML and the plugin write paths, '\' as a list written on Windows may (cleanup 2026-12-01).
-    private static string[] Segments(string text) =>
-        text.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    // '/' as AML and the plugin write paths; '\' as a list written on Windows may (cleanup 2026-12-01), tried only
+    // when '/' finds nothing, since a name may hold a '\' (review 2026-12-01, R5).
+    private static string[] Segments(string text, bool backslash = false) =>
+        text.Split(backslash ? ['/', '\\'] : ['/'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static List<T> Matching<T>(string text, Func<string[], List<T>> find)
+    {
+        var found = find(Segments(text));
+        return found.Count == 0 && text.Contains('\\') ? find(Segments(text, backslash: true)) : found;
+    }
 
     private static bool EndsWith(IReadOnlyList<string> path, string[] tail) =>
         tail.Length > 0 && path.Count >= tail.Length
         && tail.Select((t, i) => string.Equals(path[path.Count - tail.Length + i], t, StringComparison.OrdinalIgnoreCase)).All(x => x);
 
-    private static List<InternalElementType> FindElements(List<(InternalElementType Element, List<string> Path)> elements, string text)
-    {
-        var tail = Segments(text);
-        return elements.Where(e => EndsWith(e.Path, tail)).Select(e => e.Element).ToList();
-    }
+    private static List<InternalElementType> FindElements(List<(InternalElementType Element, List<string> Path)> elements, string text) =>
+        Matching(text, tail => elements.Where(e => EndsWith(e.Path, tail)).Select(e => e.Element).ToList());
 
     private static List<ServerVariable> FindVariables(IReadOnlyList<ServerVariable> variables, string text, IReadOnlyList<string> namespaceTable)
     {
@@ -273,9 +277,11 @@ public static class SignalList
             var address = Parse(text, namespaceTable);
             return address == null ? [] : variables.Where(v => v.Address with { ServerUri = null } == address).Take(1).ToList();
         }
-        var tail = Segments(text);
-        if (tail.Length > 1 && tail[0].Equals("Objects", StringComparison.OrdinalIgnoreCase)) tail = tail[1..];
-        return variables.Where(v => EndsWith(v.Path, tail)).ToList();
+        return Matching(text, tail =>
+        {
+            if (tail.Length > 1 && tail[0].Equals("Objects", StringComparison.OrdinalIgnoreCase)) tail = tail[1..];
+            return variables.Where(v => EndsWith(v.Path, tail)).ToList();
+        });
     }
 
     /// <summary>A NodeId's text read with the server's namespace table; null for no NodeId or a namespace the server lacks.</summary>

@@ -180,6 +180,20 @@ public class SignalListTests
         Assert.Equal(Node(1074), rows[0].Variable!.Address);
     }
 
+    // Review 2026-12-01 (R5): a name holding a backslash still matches, as the bindings table writes it.
+    [Fact]
+    public void A_name_with_a_backslash_still_matches()
+    {
+        var doc = Plant();
+        doc.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["ST30"]!.InternalElement.Append(@"Pump\1");
+        var table = Table(["Element", "Variable"], [@"Plant/ST30/Pump\1", "ST10/Swivel/Speed"]);
+
+        var rows = SignalList.Propose(doc, table, Columns, Variables, Namespaces);
+
+        Assert.Equal(SignalRowState.Found, rows.Single().State);
+        Assert.Equal(@"Pump\1", rows[0].Element!.Name);
+    }
+
     [Fact]
     public void A_choice_among_several_makes_the_row_bindable()
     {

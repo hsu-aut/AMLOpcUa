@@ -19,6 +19,13 @@ public class CsvFilterTests
             L.German = false;
             Assert.Equal("CSV, separated by , (*.csv)|*.csv", OpcUaPlugin.CsvFilter(new CultureInfo("en-US")));
             Assert.Equal("CSV, separated by ; (*.csv)|*.csv", OpcUaPlugin.CsvFilter(new CultureInfo("de-DE")));
+            // Review 2026-12-01 (R6): a separator a filter cannot hold, or one not seen, gives the plain filter.
+            foreach (var odd in new[] { "|", " ", "\t" })
+            {
+                var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+                culture.TextInfo.ListSeparator = odd;
+                Assert.Equal("CSV (*.csv)|*.csv", OpcUaPlugin.CsvFilter(culture));
+            }
         }
         finally { L.German = german; }
     }

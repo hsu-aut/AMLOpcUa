@@ -206,8 +206,11 @@ public partial class OpcUaPlugin
             // names appear or go with a second server.
             var rows = limits.Select(l =>
             {
-                var old = before.FirstOrDefault(b => !kept.Contains(b) && Same(b.Limit, l.Limit)
-                    && previousClients.TryGetValue(b, out var was) && ReferenceEquals(was, l.Client));
+                // The same limit at the same path first; a row whose element was renamed or moved only when none
+                // (review 2026-12-01, R2: two bindings of one element and node keep their own histories).
+                bool Of(LimitRow b) => !kept.Contains(b) && previousClients.TryGetValue(b, out var was) && ReferenceEquals(was, l.Client);
+                var old = before.FirstOrDefault(b => Of(b) && Same(b.Limit, l.Limit) && b.Limit.Element == l.Limit.Element)
+                          ?? before.FirstOrDefault(b => Of(b) && Same(b.Limit, l.Limit) && !limits.Any(o => o.Limit.Element == b.Limit.Element && Same(o.Limit, b.Limit)));
                 if (old == null) return new LimitRow(l.Limit);
                 kept.Add(old);
                 old.Follow(l.Limit);
@@ -269,6 +272,7 @@ public partial class OpcUaPlugin
             // Not tried again every two seconds; the next change of limits or bindings tries again.
             _limitBindings = bindings;
             _limitDefinitions = definitions;
+            _limitPaths = LimitPaths();
             PluginLog.Error("Watching the limits failed", ex);
             SetStatus(L.T("Watching the limits failed: {0}", ex.Message));
             return false;
