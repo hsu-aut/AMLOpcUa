@@ -43,8 +43,11 @@ The submodel's semanticId is `…/AssetInterfacesDescription/1/1/Submodel`, ever
   xs:integer for an integer, AID 2.11), and `forms.href` = `/?id=<NodeId>` with the NodeId in the
   `nsu=` form and `#`, `&` escaped (AID Annex C.2). A NodeId given as an alias or a browse path
   (Annex A, indirect) has a node only once a server resolved it: with the values read now it gets
-  the href of the node it led to, else it is left out and the message says so (href is required;
-  `uav_browsePath` wants a path from the Root node, which Annex A's paths are not). Older bindings
+  the href of the node it led to, else it is left out and the message says so (href is required).
+  A browse path from the Root node (`i=84`, as A.3.7.3 suggests) is written beside that href as
+  `uav_browsePath` (AID Table 28, `/Root/Objects/2:MPS500/…`), with the namespace indexes of the server
+  connected; one from another root (FxRoot `i=71`), with an inverse step, or without a server connected
+  keeps the href alone, as AID's path form has no room for them. Older bindings
   (aml-opcua-variable) keep their `ns=` NodeId, which an AAS cannot resolve (it has no namespace
   table); the message says so. The `properties` collection has the semanticId `td#PropertyAffordance`
   (AID Table 5 and the IDTA template; AAS-Camel-DMP finds the properties by it) and Table 7's

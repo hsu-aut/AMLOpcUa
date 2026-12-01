@@ -34,6 +34,9 @@ public sealed record AasServer(string Name, string EndpointUrl, bool Secured, st
 
     /// <summary>The user the session was opened as; null for anonymous.</summary>
     public string? UserName { get; init; }
+
+    /// <summary>The server's namespace table, index by index; null when not known.</summary>
+    public IReadOnlyList<string>? Namespaces { get; init; }
 }
 
 /// <summary>The environment, how many shells and bindings it holds, and what the export could not do as asked.</summary>
@@ -83,7 +86,7 @@ public static partial class AasExport
 
     /// <summary>One binding as the export needs it: where it is, which node on which server, its value.</summary>
     private sealed record Bound(BoundBinding Binding, string Path, string IdShort, string? ServerUri, string? Url, string Node,
-        string ValueType, string AidType, double? Min, double? Max, string? Unit, string? Value);
+        string ValueType, string AidType, double? Min, double? Max, string? Unit, string? Value, BrowsePathNodeId? Browse = null);
 
     /// <summary>
     /// The asset id of the shell of <paramref name="element"/> (user, 2026-12-01): its GlobalAssetId, else its
@@ -214,12 +217,13 @@ public static partial class AasExport
     {
         var path = StationProfile.RelativePath(b.Owner, page) + (b.ElementValue || b.Attribute == null ? "" : "/" + StationProfile.AttributePathOf(b.Attribute));
         string? serverUri = null, url = null, node = null;
+        BrowsePathNodeId? browse = null;
         try
         {
             if (b.ElementValue)
             {
                 // An alias or a browse path names its node through the server: known only once read (below).
-                if (AnnexANodeId.IndirectOf(b.Owner) is { } indirect) serverUri = indirect.ServerUri;
+                if (AnnexANodeId.IndirectOf(b.Owner) is { } indirect) (serverUri, browse) = (indirect.ServerUri, indirect as BrowsePathNodeId);
                 else if (AnnexANodeId.Of(b.Owner) is { } address) (serverUri, node) = (address.ServerUri, (address with { ServerUri = null }).ToString());
             }
             else if (b.Attribute != null && LegacyOpcUaVariable.IsBound(b.Attribute))
@@ -253,7 +257,7 @@ public static partial class AasExport
         var value = row != null && Good(row) ? row.Value : readNow ? null : b.Attribute?.Value;
         return new Bound(b, path, Unique(IdShort(path), names), serverUri, url, node, valueType, aidType,
             aidType is "number" or "integer" ? range?.Min : null, aidType is "number" or "integer" ? range?.Max : null,
-            string.IsNullOrEmpty(b.Attribute?.Unit) ? row?.Unit : b.Attribute.Unit, Fit(value, valueType));
+            string.IsNullOrEmpty(b.Attribute?.Unit) ? row?.Unit : b.Attribute.Unit, Fit(value, valueType), browse);
     }
 
     private static string StripServer(string node) => Regex.Replace(node, "^svu=[^;]*;", "");
@@ -367,7 +371,7 @@ public static partial class AasExport
                         ("SubmodelElementCollection", "securityDefinitions"), ("SubmodelElementCollection", (string)c["idShort"]!)),
                 })),
             Collection("securityDefinitions", Td + "definesSecurityScheme", null, schemes.ToArray<JsonNode>()));
-        var properties = new JsonArray(bound.Select(b => (JsonNode?)AidProperty(b)).ToArray());
+        var properties = new JsonArray(bound.Select(b => (JsonNode?)AidProperty(b, server)).ToArray());
         return Collection(idShort, Aid + "Interface", [UaBinding, "https://www.w3.org/2019/wot/td"],
             Prop("title", Td + "title", title),
             Collection("EndpointMetadata", Aid + "EndpointMetadata", null, endpoint.Select(e => e!.DeepClone()).ToArray()),
@@ -377,9 +381,10 @@ public static partial class AasExport
                 Collection("properties", Td + "PropertyAffordance", [Td + "hasPropertyAffordance"], properties.Select(e => e!.DeepClone()).ToArray())));
     }
 
-    private static JsonObject AidProperty(Bound b)
+    private static JsonObject AidProperty(Bound b, AasServer? server)
     {
         var forms = new List<JsonNode> { Prop("href", "https://www.w3.org/2019/wot/hypermedia#hasTarget", "/?id=" + b.Node.Replace("#", "%23").Replace("&", "%26")) };
+        if (BrowsePathText(b.Browse, server?.Namespaces) is { } path) forms.Add(Prop("uav_browsePath", UaBinding + "browsePath", path));
         var children = new List<JsonNode>
         {
             Prop("key", Aid + "key", b.Path),
@@ -449,6 +454,25 @@ public static partial class AasExport
                         ["second"] = Reference(valuesId, ("Property", b.IdShort)),
                     }))),
         };
+    }
+
+    /// <summary>
+    /// A browse path as AID's uav_browsePath (Table 28, "/Root/Objects/1:Machine"): only from the Root node (i=84), as
+    /// A.3.7.3 suggests and AID asks, forward along each step, every namespace an index of the server's table (base
+    /// namespace without one); null otherwise (2026-12-01).
+    /// </summary>
+    private static string? BrowsePathText(BrowsePathNodeId? path, IReadOnlyList<string>? namespaces)
+    {
+        if (path == null || namespaces == null || path.Root != new UaNodeAddress("http://opcfoundation.org/UA/", UaIdType.Numeric, "84")) return null;
+        var text = new System.Text.StringBuilder("/Root");
+        foreach (var step in path.Steps)
+        {
+            if (step.IsInverse) return null;
+            var index = step.TargetNamespace is null or "http://opcfoundation.org/UA/" ? 0 : namespaces.ToList().IndexOf(step.TargetNamespace);
+            if (index < 0) return null;
+            text.Append('/').Append(index == 0 ? "" : index.ToString(CultureInfo.InvariantCulture) + ":").Append(step.TargetName);
+        }
+        return text.ToString();
     }
 
     private static JsonObject AidPropertyReference(Bound b, string aidId, string face) =>

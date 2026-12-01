@@ -35,7 +35,7 @@ public partial class OpcUaPlugin
     internal IReadOnlyList<AasServer> AasServers =>
         _connections.Select(c => new AasServer(c.Name, c.Client.EndpointUrl, c.Client.Secured, c.Client.ServerUri)
         {
-            SecurityMode = c.Client.ChannelMode, SecurityPolicy = c.Client.SecurityPolicy, UserName = c.Client.UserName,
+            SecurityMode = c.Client.ChannelMode, SecurityPolicy = c.Client.SecurityPolicy, UserName = c.Client.UserName, Namespaces = c.Client.NamespaceUris,
         }).ToList();
 
     /// <summary>Port of the shells served unless changed (the live page has 48480).</summary>

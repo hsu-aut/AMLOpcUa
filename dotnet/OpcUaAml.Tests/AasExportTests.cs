@@ -464,6 +464,54 @@ public class AasExportTests
         Assert.Equal($"/?id=nsu={Mps500};i=55", PropertyValue(forms.Value, "href"));
     }
 
+    /// <summary>An element bound by a browse path from <paramref name="root"/> (Annex A RootNodeId with BrowsePath).</summary>
+    private static InternalElementType BrowsePath(InternalElementType parent, string name, int root, params (string? Namespace, string Name)[] steps)
+    {
+        var element = parent.InternalElement.Append(name);
+        element.Attribute.Append("Value").AttributeDataType = "xs:double";
+        var nodeId = element.Attribute.Append(AnnexANodeId.AttributeName);
+        nodeId.Attribute.Append("ServerInstanceUri").Value = Plant;
+        var start = nodeId.Attribute.Append("RootNodeId");
+        start.Attribute.Append("NamespaceUri").Value = "http://opcfoundation.org/UA/";
+        start.Attribute.Append("NumericId").Value = root.ToString(CultureInfo.InvariantCulture);
+        var elements = nodeId.Attribute.Append("BrowsePath").Attribute.Append("Elements");
+        foreach (var (ns, step) in steps)
+        {
+            var target = elements.Attribute.Append(step).Attribute.Append("TargetName");
+            if (ns != null) target.Attribute.Append("NamespaceUri").Value = ns;
+            target.Attribute.Append("Name").Value = step;
+        }
+        return element;
+    }
+
+    // 2026-12-01 (user, reviewer): a browse path from the Root node (A.3.7.3) is written as uav_browsePath beside the
+    // href of the node it led to, with the namespace indexes of the server connected; from another root, or without
+    // the server's namespaces, the href alone.
+    [Fact]
+    public void A_browse_path_from_Root_is_written_beside_the_href_with_the_servers_indexes()
+    {
+        var (doc, line, _, _) = Document();
+        var sorting = line.InternalElement["Sorting"]!;
+        var belt = BrowsePath(sorting, "Belt", 84, (null, "Objects"), (Mps500, "MPS500"), (Mps500, "BeltSpeed"));
+        var fx = BrowsePath(sorting, "Feeder", 71, (Mps500, "Feeder"));
+        BoundValueRow Row(InternalElementType e, string id) =>
+            new(e.ID, "Plant/Line/Sorting/" + e.Name, "Value", "Practice plant", $"svu={Plant};nsu={Mps500};i={id}", "2.5", null, "Good") { Key = e.Node };
+        var values = new BoundValueAnswer { ReadAt = "2026-12-01T10:00:00+01:00", Values = [Row(belt, "55"), Row(fx, "56")] };
+        var server = Practice with { Namespaces = ["http://opcfoundation.org/UA/", "urn:AMLOpcUa:NodeSetServer", Mps500] };
+
+        var env = Verified(Export(doc, line, values: values, servers: server).Environment);
+        var without = Verified(Export(doc, line, values: values).Environment);
+
+        var aid = Submodel(env, "AssetInterfacesDescription", 1);
+        var forms = Child<Aas.ISubmodelElementCollection>(AidProperty(aid, "Belt").Value, "forms");
+        Assert.Equal($"/?id=nsu={Mps500};i=55", PropertyValue(forms.Value, "href"));
+        var path = Child<Aas.IProperty>(forms.Value, "uav_browsePath");
+        Assert.Equal(("/Root/Objects/2:MPS500/2:BeltSpeed", "http://opcfoundation.org/UA/WoT-Binding/browsePath"), (path.Value, path.SemanticId!.Keys[0].Value));
+        Assert.DoesNotContain(Child<Aas.ISubmodelElementCollection>(AidProperty(aid, "Feeder").Value, "forms").Value!, e => e.IdShort == "uav_browsePath");
+        var plain = Child<Aas.ISubmodelElementCollection>(AidProperty(Submodel(without, "AssetInterfacesDescription", 1), "Belt").Value, "forms");
+        Assert.DoesNotContain(plain.Value!, e => e.IdShort == "uav_browsePath");
+    }
+
     // Review 2026-11-29 (I2): nothing bound, nothing empty: the environment stays valid and says there is nothing.
     [Fact]
     public void An_element_without_bindings_gives_a_valid_environment_without_shells()

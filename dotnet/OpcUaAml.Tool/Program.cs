@@ -1165,7 +1165,7 @@ public static class Program
                 if (values.Refused != null) throw new ArgumentException("The values could not be read: " + string.Join(" ", values.Problems));
                 servers.Add(new OpcUaAml.Server.AasServer(client.EndpointUrl, client.EndpointUrl, client.Secured, client.ServerUri)
                 {
-                    SecurityMode = client.ChannelMode, SecurityPolicy = client.SecurityPolicy, UserName = client.UserName,
+                    SecurityMode = client.ChannelMode, SecurityPolicy = client.SecurityPolicy, UserName = client.UserName, Namespaces = client.NamespaceUris,
                 });
             }
             var result = OpcUaAml.Server.AasExport.Build(doc, element, o.Has("--per-station"), values, servers, aimc);
