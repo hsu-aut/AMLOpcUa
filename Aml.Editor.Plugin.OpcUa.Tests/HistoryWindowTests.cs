@@ -94,6 +94,58 @@ public class HistoryWindowTests
         Assert.True(points >= 3);
     }
 
+    // Cleanup 2026-12-01 (value-history, deferred): in the night the clocks go back, the last hour read two hours (or
+    // none when they go forward): the range is counted in UTC.
+    [Fact]
+    public void The_last_hour_is_an_hour_also_in_the_night_the_clocks_go_back()
+    {
+        var zone = TimeZoneInfo.Local;
+        // 02:30 on the last Sunday of October is ambiguous where the clocks go back then (Central Europe).
+        var night = new DateTime(2026, 10, 25, 2, 30, 0, DateTimeKind.Local);
+        if (!zone.IsAmbiguousTime(night)) return;
+        (DateTime From, DateTime To) asked = default;
+        OnUiThread(async () =>
+        {
+            var window = new HistoryWindow("Speed", "opc.tcp://localhost:4840", (from, to, _) => { asked = (from, to); return Task.FromResult(Values()); }, () => night);
+            await window.ChooseAsync(HistoryRange.Hour);
+        });
+
+        Assert.Equal(TimeSpan.FromHours(1), asked.To - asked.From);
+    }
+
+    // Cleanup 2026-12-01 (value-history, deferred): one value was drawn as a line of one point, which shows nothing.
+    [Fact]
+    public void A_single_value_is_drawn_as_a_dot()
+    {
+        int dots = 0;
+        OnUiThread(async () =>
+        {
+            var window = Window((_, _) => Task.FromResult(Values(1200.0)));
+            await window.ChooseAsync(HistoryRange.Hour);
+            dots = window.Chart.Children.OfType<System.Windows.Shapes.Ellipse>().Count();
+        });
+
+        Assert.Equal(1, dots);
+    }
+
+    // Cleanup 2026-12-01 (value-history, deferred): a range over days labelled its ends with the time of day only.
+    [Fact]
+    public void A_range_over_days_labels_its_ends_with_the_date()
+    {
+        string[] labels = [];
+        OnUiThread(async () =>
+        {
+            var start = Now.ToUniversalTime().AddDays(-2);
+            var window = Window((_, _) => Task.FromResult(new UaHistory(
+                [new UaHistoryValue(start, 1.0, true, "Good"), new UaHistoryValue(Now.ToUniversalTime(), 2.0, true, "Good")], false, "Good")));
+            await window.ChooseAsync(HistoryRange.Hour);
+            labels = window.Chart.Children.OfType<TextBlock>().Select(t => t.Text).ToArray();
+        });
+
+        Assert.Contains("2026-11-24 14:30", labels);
+        Assert.Contains("2026-11-26 14:30", labels);
+    }
+
     [Fact]
     public void Today_starts_at_midnight()
     {

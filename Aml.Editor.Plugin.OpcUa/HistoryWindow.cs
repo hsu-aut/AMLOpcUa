@@ -110,8 +110,9 @@ public sealed class HistoryWindow : Window
         var now = _now();
         switch (range)
         {
-            case HistoryRange.TenMinutes: (from, to) = (now.AddMinutes(-10), now); break;
-            case HistoryRange.Hour: (from, to) = (now.AddHours(-1), now); break;
+            // Counted in UTC: in the night the clocks change, an hour of local time is two or none (cleanup 2026-12-01).
+            case HistoryRange.TenMinutes: (from, to) = (now.ToUniversalTime().AddMinutes(-10), now.ToUniversalTime()); break;
+            case HistoryRange.Hour: (from, to) = (now.ToUniversalTime().AddHours(-1), now.ToUniversalTime()); break;
             case HistoryRange.Today: (from, to) = (now.Date, now); break;
             default:
                 if (!Local(FromBox.Text, out from) || !Local(ToBox.Text, out to))
@@ -205,11 +206,23 @@ public sealed class HistoryWindow : Window
         Chart.Children.Add(new Line { X1 = left, X2 = left, Y1 = 0, Y2 = height - bottom + 2, Stroke = DialogKit.Muted, StrokeThickness = 0.5 });
         Chart.Children.Add(new Line { X1 = left, X2 = width, Y1 = height - bottom + 2, Y2 = height - bottom + 2, Stroke = DialogKit.Muted, StrokeThickness = 0.5 });
         Chart.Children.Add(line);
+        // One value: a line of one point shows nothing, a dot does (cleanup 2026-12-01).
+        if (points.Count == 1)
+        {
+            var at = At(points[0].Time, points[0].Value);
+            var dot = new System.Windows.Shapes.Ellipse { Width = 6, Height = 6, Fill = DialogKit.Exchange };
+            Canvas.SetLeft(dot, at.X - 3);
+            Canvas.SetTop(dot, at.Y - 3);
+            Chart.Children.Add(dot);
+        }
         void Label(string text, double x, double y) { var t = new TextBlock { Text = text, FontSize = 10, Foreground = DialogKit.Muted }; Canvas.SetLeft(t, x); Canvas.SetTop(t, y); Chart.Children.Add(t); }
         Label(Short(v1), 0, 0);
         Label(Short(v0), 0, height - bottom - 12);
-        Label(t0.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture), left, height - bottom + 3);
-        Label(t1.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture), width - 52, height - bottom + 3);
+        // Over days, the ends name their date (cleanup 2026-12-01).
+        var days = t0.ToLocalTime().Date != t1.ToLocalTime().Date;
+        var form = days ? "yyyy-MM-dd HH:mm" : "HH:mm:ss";
+        Label(t0.ToLocalTime().ToString(form, CultureInfo.InvariantCulture), left, height - bottom + 3);
+        Label(t1.ToLocalTime().ToString(form, CultureInfo.InvariantCulture), width - (days ? 92 : 52), height - bottom + 3);
     }
 
     private static string Short(double v) => v.ToString("G6", CultureInfo.CurrentCulture);
