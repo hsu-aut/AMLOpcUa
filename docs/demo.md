@@ -217,7 +217,7 @@ numbers itself.
 | Tests | 504 C# of the core and tool, 96 of the plugin, 173 TypeScript and 23 in the browser of the modeler | `dotnet test`, `npx vitest run`, `npm run test:e2e` |
 | NodeSets measured | 34 (run of December 2026) | `uaaml roundtrip --inverse`, docs/roundtrip.md |
 | Facts surviving UA → AML → UA | 95.0 % | same run |
-| Lost on the way back (our side) | 0.13 % | same run; the rest is Annex A |
+| Lost on the way back (our side) | 0.15 % | same run; the rest is Annex A |
 | DI through ModelDesign and back | 417 of 447 nodes identical | docs/modeldesign.md |
 | A state machine through ModelDesign and back | 16 of 16 nodes identical | docs/modeldesign.md |
 | The same machine through AutomationML and back | every node, defaults aside | `uaaml compare` |
