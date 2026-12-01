@@ -252,8 +252,9 @@ public static class SignalList
         return parts;
     }
 
+    // '/' as AML and the plugin write paths, '\' as a list written on Windows may (cleanup 2026-12-01).
     private static string[] Segments(string text) =>
-        text.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        text.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static bool EndsWith(IReadOnlyList<string> path, string[] tail) =>
         tail.Length > 0 && path.Count >= tail.Length

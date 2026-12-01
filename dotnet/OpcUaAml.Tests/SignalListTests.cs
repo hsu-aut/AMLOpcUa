@@ -167,6 +167,19 @@ public class SignalListTests
         Assert.False(rows[2].Bind);
     }
 
+    // Cleanup 2026-12-01 (signal-list, deferred): paths took '/' only; a list written on Windows has '\'.
+    [Fact]
+    public void Paths_may_be_written_with_backslashes()
+    {
+        var doc = Plant();
+        var table = Table(["Element", "Variable"], [@"Plant\ST30\Spindle\Speed", @"ST10\Swivel\Speed"]);
+
+        var rows = SignalList.Propose(doc, table, Columns, Variables, Namespaces);
+
+        Assert.Equal(SignalRowState.Found, rows.Single().State);
+        Assert.Equal(Node(1074), rows[0].Variable!.Address);
+    }
+
     [Fact]
     public void A_choice_among_several_makes_the_row_bindable()
     {
