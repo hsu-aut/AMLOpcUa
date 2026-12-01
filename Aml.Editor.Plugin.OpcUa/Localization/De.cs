@@ -1754,6 +1754,7 @@ internal static class De
         ["Serve live"] = "Live bereitstellen",
         ["Also for other computers in the network"] = "Auch für andere Rechner im Netz",
         ["Mapping (AIMC):"] = "Zuordnung (AIMC):",
+        ["Mapping served as AIMC {0}."] = "Die Zuordnung wird als AIMC {0} bereitgestellt.",
         ["Read by FA³ST, the AASX Package Explorer and nodered-dmp (RWTH), as of November 2026."] = "Wird von FA³ST, dem AASX Package Explorer und nodered-dmp (RWTH) gelesen (Stand November 2026).",
         ["The newest version (IDTA 02027, May 2026). Read by AAS-Camel-DMP (Aalborg University), as of November 2026."] = "Die neueste Fassung (IDTA 02027, Mai 2026). Wird von AAS-Camel-DMP (Universität Aalborg) gelesen (Stand November 2026).",
         ["As an AAS repository for reading (AAS API, Part 2): a client given the base address below reads the shells, with the values read at each request."] = "Als AAS-Repository zum Lesen (AAS-API, Teil 2): Ein Client mit der Basisadresse unten liest die Verwaltungsschalen, die Werte werden bei jeder Anfrage gelesen.",

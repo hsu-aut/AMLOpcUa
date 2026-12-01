@@ -84,30 +84,42 @@ public class AasLiveTests
         Assert.Contains("http://127.0.0.1:", seen.Addresses);
     }
 
-    // 2026-11-30: the shells served carry the AIMC version chosen; while served it cannot change, and a window opened
-    // meanwhile shows the version served.
+    // 2026-11-30: the shells served carry the AIMC version chosen, and a window opened meanwhile shows it. Cleanup
+    // 2026-12-01 (aas-live M1): while served, the choice is free for saving; the address says the version served.
     [Fact]
-    public void Served_live_the_mapping_is_in_the_version_chosen_and_stays_while_served()
+    public void Served_live_the_mapping_is_in_the_version_chosen_and_saving_may_take_the_other()
     {
-        (string Aimc, bool Locked, AimcVersion Reopened) seen = ("", false, AimcVersion.V1_0);
+        (string Aimc, bool Free, string Address, string Saved, AimcVersion Reopened) seen = ("", false, "", "", AimcVersion.V1_0);
         Run(async (plugin, station) =>
         {
+            var file = Path.Combine(Path.GetTempPath(), $"aimc-{Guid.NewGuid():N}.json");
             plugin.ShowAas = async w =>
             {
                 w.Aimc = AimcVersion.V2_0;
                 await w.StartServingAsync(port: 0);
-                seen.Locked = !w.AimcEnabled;
+                seen.Free = w.AimcEnabled;
+                seen.Address = w.AddressText;
                 var aimc = $"urn:aml:{Uri.EscapeDataString(station.ID)}/sm/AssetInterfacesMappingConfiguration";
                 var json = await Http.GetStringAsync(plugin.AasServer!.Urls[0] + "/submodels/" + AasApi.Encode(aimc));
                 seen.Aimc = (string)JsonNode.Parse(json)!["semanticId"]!["keys"]![0]!["value"]!;
+                w.Aimc = AimcVersion.V1_0;
+                w.WithValues = false;
+                w.ChooseFile = () => file;
+                await w.SaveAsync();
+                seen.Saved = File.Exists(file)
+                    ? (string)JsonNode.Parse(File.ReadAllText(file))!["submodels"]!.AsArray().First(s => (string?)s!["idShort"] == "AssetInterfacesMappingConfiguration")!["semanticId"]!["keys"]![0]!["value"]!
+                    : "";
             };
             await plugin.ShowAasWindowAsync();
             plugin.ShowAas = w => { seen.Reopened = w.Aimc; return Task.CompletedTask; };
             await plugin.ShowAasWindowAsync();
+            File.Delete(file);
         });
 
         Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel", seen.Aimc);
-        Assert.True(seen.Locked);
+        Assert.True(seen.Free);
+        Assert.Contains("AIMC 2.0", seen.Address);
+        Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/Submodel", seen.Saved);
         Assert.Equal(AimcVersion.V2_0, seen.Reopened);
     }
 

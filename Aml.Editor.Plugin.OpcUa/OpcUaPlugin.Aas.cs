@@ -202,9 +202,10 @@ public sealed class AasWindow : Window
         _serve.Content = server == null ? L.T("Serve live") : L.T("Stop serving");
         _serve.IsEnabled = server != null || (_element != null && _plugin.AnyConnected);
         _network.IsEnabled = server == null;
-        _aimc10.IsEnabled = _aimc20.IsEnabled = server == null;
         _addresses.Visibility = server == null ? Visibility.Collapsed : Visibility.Visible;
+        // The version served stays until stopped; the choice above is free for saving (cleanup 2026-12-01).
         _addresses.Text = server == null ? "" : L.T("Base address: {0}", string.Join("\n", server.Urls))
+            + "\n" + L.T("Mapping served as AIMC {0}.", _plugin.AasServedAimc == AimcVersion.V2_0 ? "2.0" : "1.0")
             + (_plugin.AasServedElement is { } served && served.Node != _element?.Node ? "\n" + L.T("Serves the shells of {0}.", StationProfile.PathOf(served)) : "");
         if (server == null && _element != null && !_plugin.AnyConnected) _serve.ToolTip = L.T("Connect to a server first: the values are read at each request.");
     }
