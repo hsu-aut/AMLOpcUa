@@ -123,9 +123,6 @@ public sealed partial class UaClient : IAsyncDisposable
 
     /// <summary>The message security mode alone (None, Sign, SignAndEncrypt) and the policy's name (Basic256Sha256 …).</summary>
     public string ChannelMode { get; private init; } = "";
-
-    /// <summary>The server's namespace table as the session holds it, index by index.</summary>
-    public IReadOnlyList<string> NamespaceUris => _session.NamespaceUris.ToArray();
     public string SecurityPolicy { get; private init; } = "";
 
     /// <summary>More references of one node than any real server has: a server that sends more is not answered further.</summary>

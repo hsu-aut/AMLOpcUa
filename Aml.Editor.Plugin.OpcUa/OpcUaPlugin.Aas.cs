@@ -35,7 +35,7 @@ public partial class OpcUaPlugin
     internal IReadOnlyList<AasServer> AasServers =>
         _connections.Select(c => new AasServer(c.Name, c.Client.EndpointUrl, c.Client.Secured, c.Client.ServerUri)
         {
-            SecurityMode = c.Client.ChannelMode, SecurityPolicy = c.Client.SecurityPolicy, UserName = c.Client.UserName, Namespaces = c.Client.NamespaceUris,
+            SecurityMode = c.Client.ChannelMode, SecurityPolicy = c.Client.SecurityPolicy, UserName = c.Client.UserName, Namespaces = c.Client.NamespaceTable,
         }).ToList();
 
     /// <summary>Port of the shells served unless changed (the live page has 48480).</summary>
@@ -170,7 +170,13 @@ public sealed class AasWindow : Window
         // The asset id its shell gets (user, 2026-12-01); each station's own with a shell for each.
         if (_element != null)
         {
-            _assetId.Text = L.T("Asset ID: {0}", AasExport.AssetIdOf(_element));
+            // With a shell for each station, each its own (review 2026-12-01).
+            void ShowAssetId() => _assetId.Text = PerChild
+                ? L.T("Asset ID: each station its own, from its GlobalAssetId, its ProductInstanceUri or its ID.")
+                : L.T("Asset ID: {0}", AasExport.AssetIdOf(_element));
+            ShowAssetId();
+            _perChild.Checked += (_, _) => ShowAssetId();
+            _perChild.Unchecked += (_, _) => ShowAssetId();
             _assetId.ToolTip = L.T("From the element's GlobalAssetId, else its ProductInstanceUri (an attribute, or a child element with a Value); else from its ID. A SerialNumber goes beside it as a specific asset ID.");
             body.Children.Add(_assetId);
         }

@@ -93,4 +93,26 @@ public class AasCliTests
         Assert.NotEqual(0, version.Exit);
         Assert.Contains("--aimc", version.Error);
     }
+
+    // Review 2026-12-01 (M9, M11): connection options without an endpoint are refused, not passed over; bindings that are
+    // there but cannot be written (an alias, no server to resolve it) are said as such, not as "nothing bound".
+    [Fact]
+    public async Task Connection_options_need_an_endpoint_and_dropped_bindings_are_named_as_such()
+    {
+        using var uaaml = new Uaaml();
+        var doc = Station();
+        var belt = doc.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["ProcessingStation"]!.InternalElement.Append("Belt");
+        belt.Attribute.Append("Value").AttributeDataType = "xs:double";
+        belt.Attribute.Append(AnnexANodeId.AttributeName).Attribute.Append("Alias").Attribute.Append("AliasName").Value = "BeltSpeed";
+        var file = uaaml.Save(doc);
+
+        var insecure = await uaaml.RunAsync("aas", file, "--element", "Plant/ProcessingStation", "--insecure", "-o", Path.Combine(uaaml.Folder, "a.aasx"));
+        var dropped = await uaaml.RunAsync("aas", file, "--element", "Plant/ProcessingStation/Belt", "-o", Path.Combine(uaaml.Folder, "b.aasx"));
+
+        Assert.NotEqual(0, insecure.Exit);
+        Assert.Contains("--insecure", insecure.Error);
+        Assert.NotEqual(0, dropped.Exit);
+        Assert.Contains("notes above", dropped.Error);
+        Assert.False(File.Exists(Path.Combine(uaaml.Folder, "b.aasx")));
+    }
 }

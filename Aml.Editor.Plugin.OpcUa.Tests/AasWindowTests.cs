@@ -130,16 +130,25 @@ public class AasWindowTests
     [Fact]
     public void The_window_shows_the_asset_id_of_the_element()
     {
-        string shown = "", expected = "";
+        string shown = "", expected = "", perStation = "";
         Run(async (plugin, line, _) =>
         {
             line.Attribute.Append("GlobalAssetId").Value = "https://example.com/plant/line-1";
-            plugin.ShowAas = w => { shown = w.AssetIdText; return Task.CompletedTask; };
+            plugin.ShowAas = w =>
+            {
+                w.PerChild = false;
+                shown = w.AssetIdText;
+                // Review 2026-12-01 (M14): with a shell for each station, each its own id.
+                w.PerChild = true;
+                perStation = w.AssetIdText;
+                return Task.CompletedTask;
+            };
             await plugin.ShowAasWindowAsync();
             expected = "https://example.com/plant/line-1";
         });
 
         Assert.Contains(expected, shown);
+        Assert.Contains("each station its own", perStation);
     }
 
     [Fact]

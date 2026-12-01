@@ -35,8 +35,11 @@ The submodel's semanticId is `…/AssetInterfacesDescription/1/1/Submodel`, ever
   to OPC UA); `opcua_channel_sc` (AID Table 44: `uav_securityMode`, `uav_securityPolicy`, scheme
   `uav_channelsec`) with the mode and policy of a secured connection, and with a user name
   `opcua_authentication_sc` (Table 45: `uav_userIdentityToken` = UserName), both asked for in `security`;
-  not connected, `auto_sc`: the client chooses the endpoint with GetEndpoints (AID 2.26). FA³ST applies
-  all of them; AAS-Camel-DMP (at 67d26f8) only `nosec_sc`.
+  not connected, `auto_sc`: the client chooses the endpoint with GetEndpoints (AID 2.26). An unknown
+  policy name gives `auto_sc` too. By their code, FA³ST reads `nosec_sc`, `opcua_channel_sc` and
+  `opcua_authentication_sc` (not `auto_sc`), AAS-Camel-DMP (at 67d26f8) only `nosec_sc`; only `nosec_sc`
+  was tried with them here. The password and a client certificate come from the runtime's own
+  configuration: AID carries neither.
 - A property per binding (idShort from the element's path below the shell's element): `key` = that
   path, `title`, `observable` = true, `type` from the attribute's data type (number, integer, boolean,
   string), `unit`, `min_max` from a range the document sets (CAEX constraint; xs:float for a number,
@@ -46,8 +49,12 @@ The submodel's semanticId is `…/AssetInterfacesDescription/1/1/Submodel`, ever
   the href of the node it led to, else it is left out and the message says so (href is required).
   A browse path from the Root node (`i=84`, as A.3.7.3 suggests) is written beside that href as
   `uav_browsePath` (AID Table 28, `/Root/Objects/2:MPS500/…`), with the namespace indexes of the server
-  connected; one from another root (FxRoot `i=71`), with an inverse step, or without a server connected
-  keeps the href alone, as AID's path form has no room for them. Older bindings
+  connected; one from another root (FxRoot `i=71`), with an inverse step, a step along a reference that is no
+  hierarchical one, a BrowseName holding a character the path syntax reserves (OPC 10000-4 A.2: `/ . < > : #
+  ! &`), or without a server connected keeps the href alone, as AID's path form has no room for them. The
+  indexes are the session's: a server that orders its namespaces anew after a restart makes the path
+  disagree with the href, which names its namespace by URI. AID 1.1 puts `uav_browsePath` on the forms
+  (Tables 28 and 62) and on the property (Table 61); it is written on the forms. Older bindings
   (aml-opcua-variable) keep their `ns=` NodeId, which an AAS cannot resolve (it has no namespace
   table); the message says so. The `properties` collection has the semanticId `td#PropertyAffordance`
   (AID Table 5 and the IDTA template; AAS-Camel-DMP finds the properties by it) and Table 7's
@@ -110,8 +117,9 @@ uaaml aas [<endpoint>] <doc.aml> --element <path> [--per-station] [--aimc 1.0|2.
 ```
 
 With an endpoint, the values are read from that server now and the interface names it (its address as
-`base`, `nosec_sc` when connected without security); without one, the document's values are written and
-the interface has no `base` (the notes on standard error say so). `--per-station` is the window's
+`base`, its security as above); without one, the document's values are written and `base` is the address
+the document names for the server, if any (the notes on standard error say so). `--insecure`, `--accept`
+and `--user` need an endpoint. The file is written beside the output first and moved there when complete. `--per-station` is the window's
 **A shell for each element below that holds bindings**. Exit code 1 when nothing below the element is bound.
 
 ## Files

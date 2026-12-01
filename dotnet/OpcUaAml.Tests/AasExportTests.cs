@@ -512,6 +512,68 @@ public class AasExportTests
         Assert.DoesNotContain(plain.Value!, e => e.IdShort == "uav_browsePath");
     }
 
+    // Review 2026-12-01 (M1): a BrowseName holding a character the path syntax reserves, or a step along a reference
+    // that is no hierarchical one, gives no uav_browsePath: the href alone.
+    [Fact]
+    public void A_browse_path_the_syntax_cannot_hold_is_left_out()
+    {
+        var (doc, line, _, _) = Document();
+        var sorting = line.InternalElement["Sorting"]!;
+        var odd = BrowsePath(sorting, "Odd", 84, (null, "Objects"), (Mps500, "Line/1"));
+        var referenced = BrowsePath(sorting, "Referenced", 84, (null, "Objects"), (Mps500, "Belt"));
+        var step = referenced.Attribute[AnnexANodeId.AttributeName]!.Attribute["BrowsePath"]!.Attribute["Elements"]!.Attribute["Belt"]!;
+        var type = step.Attribute.Append("ReferenceTypeId");
+        type.Attribute.Append("NamespaceUri").Value = "http://opcfoundation.org/UA/";
+        type.Attribute.Append("NumericId").Value = "41"; // GeneratesEvent: no hierarchical reference
+        BoundValueRow Row(InternalElementType e, string id) =>
+            new(e.ID, "Plant/Line/Sorting/" + e.Name, "Value", "Practice plant", $"svu={Plant};nsu={Mps500};i={id}", "2.5", null, "Good") { Key = e.Node };
+        var values = new BoundValueAnswer { ReadAt = "2026-12-01T10:00:00+01:00", Values = [Row(odd, "57"), Row(referenced, "58")] };
+
+        var env = Verified(Export(doc, line, values: values, servers: Practice with { Namespaces = ["http://opcfoundation.org/UA/", Mps500] }).Environment);
+
+        var aid = Submodel(env, "AssetInterfacesDescription", 1);
+        foreach (var name in new[] { "Odd", "Referenced" })
+            Assert.DoesNotContain(Child<Aas.ISubmodelElementCollection>(AidProperty(aid, name).Value, "forms").Value!, e => e.IdShort == "uav_browsePath");
+    }
+
+    // Review 2026-12-01 (M4, M5, M6): an asset id that is no identifier (over 2048 characters, a control character)
+    // gives urn:aml:<ID> and is said; an empty attribute leaves the child element its say; two shells of one asset id
+    // are said.
+    [Fact]
+    public void An_asset_id_is_checked_looked_up_past_an_empty_attribute_and_said_when_shared()
+    {
+        var (doc, line, _, _) = Document();
+        var drilling = line.InternalElement["Drilling"]!;
+        drilling.Attribute.Append("GlobalAssetId").Value = "bad\u0001id";
+        var sorting = line.InternalElement["Sorting"]!;
+        sorting.Attribute.Append("GlobalAssetId").Value = "";
+        sorting.InternalElement.Append("GlobalAssetId").Attribute.Append("Value").Value = "https://example.com/plant/sorting";
+        var packing = line.InternalElement.Append("Packing");
+        Bound(packing, "Count", Node("1200"));
+        packing.Attribute.Append("GlobalAssetId").Value = "https://example.com/plant/sorting";
+
+        var result = Export(doc, line);
+        var env = Verified(result.Environment);
+
+        Assert.Equal($"urn:aml:{drilling.ID}", env.AssetAdministrationShells![0].AssetInformation.GlobalAssetId);
+        Assert.Equal("https://example.com/plant/sorting", env.AssetAdministrationShells![1].AssetInformation.GlobalAssetId);
+        Assert.Contains(result.Notes, n => n.Format == AasNoteTexts.BadAssetId && n.Args[0].EndsWith("Drilling", StringComparison.Ordinal));
+        Assert.Contains(result.Notes, n => n.Format == AasNoteTexts.SharedAssetId && n.Args[0] == "https://example.com/plant/sorting");
+    }
+
+    // Review 2026-12-01 (M7): a secured connection whose policy has no name asks the client to choose.
+    [Fact]
+    public void A_secured_connection_of_an_unknown_policy_leaves_the_choice_to_the_client()
+    {
+        var (doc, line, _, _) = Document();
+
+        var env = Verified(Export(doc, line, servers: Practice with { Secured = true, SecurityMode = "Sign", SecurityPolicy = "" }).Environment);
+
+        var face = (Aas.ISubmodelElementCollection)Submodel(env, "AssetInterfacesDescription").SubmodelElements!.Single();
+        var definitions = Child<Aas.ISubmodelElementCollection>(Child<Aas.ISubmodelElementCollection>(face.Value, "EndpointMetadata").Value, "securityDefinitions");
+        Assert.Equal(["auto_sc"], definitions.Value!.Select(e => e.IdShort));
+    }
+
     // Review 2026-11-29 (I2): nothing bound, nothing empty: the environment stays valid and says there is nothing.
     [Fact]
     public void An_element_without_bindings_gives_a_valid_environment_without_shells()

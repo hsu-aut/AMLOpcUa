@@ -1136,7 +1136,7 @@ public static class Program
     /// <summary>uaaml aas: the shells of the bindings below an element, without the editor (2026-12-01).</summary>
     private static async Task<int> AasCommand(List<string> args)
     {
-        var o = Options.Parse(args, valued: new[] { "-o", "--element", "--aimc", "--user" }, flags: new[] { "--per-station", "--secure", "--insecure", "--accept" });
+        var o = Options.Parse(args, valued: new[] { "-o", "--element", "--aimc", "--user" }, flags: new[] { "--per-station", "--insecure", "--accept" });
         if (o.Positional.Count is not (1 or 2)) throw new ArgumentException("aas needs a document, optionally after an endpoint.");
         var output = o.One("-o") ?? throw new ArgumentException("Give -o <out.aasx> or -o <out.json>.");
         var path = o.One("--element") ?? throw new ArgumentException("Give --element <path>, the element whose bindings become shells (for example Plant/Station).");
@@ -1146,8 +1146,8 @@ public static class Program
             "2.0" or "2" => OpcUaAml.Server.AimcVersion.V2_0,
             var other => throw new ArgumentException($"--aimc takes 1.0 or 2.0, not '{other}'."),
         };
-        if (o.Positional.Count == 1 && (o.Has("--accept") || o.One("--user") != null))
-            throw new ArgumentException("--accept and --user need an endpoint.");
+        if (o.Positional.Count == 1 && (o.Has("--accept") || o.Has("--insecure") || o.One("--user") != null))
+            throw new ArgumentException("--insecure, --accept and --user need an endpoint: without one nothing connects.");
         var doc = Documents.Load(o.Positional[^1]);
         if (doc.FindByPath(path) is not Aml.Engine.CAEX.InternalElementType element)
             throw new ArgumentException($"'{path}' is no element in the document.");
@@ -1162,23 +1162,32 @@ public static class Program
                 client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
                 values = await OpcUaAml.Server.BoundValueQuery.ReadAsync(doc, [(client, client.EndpointUrl)],
                     new OpcUaAml.Server.BoundValueElement(element.ID, OpcUaAml.Server.StationProfile.PathOf(element)), int.MaxValue, () => DateTimeOffset.Now);
-                if (values.Refused != null) throw new ArgumentException("The values could not be read: " + string.Join(" ", values.Problems));
+                if (values.Refused != null) return Fail("The values could not be read: " + string.Join(" ", values.Problems));
                 servers.Add(new OpcUaAml.Server.AasServer(client.EndpointUrl, client.EndpointUrl, client.Secured, client.ServerUri)
                 {
-                    SecurityMode = client.ChannelMode, SecurityPolicy = client.SecurityPolicy, UserName = client.UserName, Namespaces = client.NamespaceUris,
+                    SecurityMode = client.ChannelMode, SecurityPolicy = client.SecurityPolicy, UserName = client.UserName, Namespaces = client.NamespaceTable,
                 });
             }
             var result = OpcUaAml.Server.AasExport.Build(doc, element, o.Has("--per-station"), values, servers, aimc);
             foreach (var note in result.Notes) Console.Error.WriteLine("note: " + note.Text);
             if (result.Bindings == 0)
+                return Fail(result.Notes.Count > 0
+                    ? $"Nothing below {path} can be written: the notes above say why."
+                    : $"No value below {path} is bound: there is no shell to write.");
+            // Written beside it first: a write that fails leaves the file there as it was (review 2026-12-01).
+            var writing = output + ".writing";
+            try
             {
-                Console.Error.WriteLine($"No value below {path} is bound: there is no shell to write.");
-                return 1;
+                if (output.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    File.WriteAllText(writing, OpcUaAml.Server.AasExport.Json(result.Environment), new System.Text.UTF8Encoding(false));
+                else
+                    using (var file = File.Create(writing)) OpcUaAml.Server.AasExport.WriteAasx(result.Environment, file);
+                File.Move(writing, output, overwrite: true);
             }
-            if (output.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                File.WriteAllText(output, OpcUaAml.Server.AasExport.Json(result.Environment), new System.Text.UTF8Encoding(false));
-            else
-                using (var file = File.Create(output)) OpcUaAml.Server.AasExport.WriteAasx(result.Environment, file);
+            finally
+            {
+                if (File.Exists(writing)) File.Delete(writing);
+            }
             Console.WriteLine($"{result.Shells} shell(s), {result.Bindings} binding(s), AIMC {(aimc == OpcUaAml.Server.AimcVersion.V2_0 ? "2.0" : "1.0")}, written to {output}.");
             return 0;
         }

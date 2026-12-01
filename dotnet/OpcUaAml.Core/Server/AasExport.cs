@@ -58,8 +58,10 @@ public static class AasNoteTexts
     public const string NotReadNow = "{0} binding(s) were not read now: they have no value.";
     public const string IndexNodeId = "{0}: its NodeId names a namespace index of its server ({1}), which an AAS cannot resolve; its href holds on only while the server keeps that index.";
     public const string NoId = "{0} has no ID: its shell is named after its path.";
+    public const string BadAssetId = "{0}: its asset ID '{1}' is no identifier (at most 2048 characters, none of them a control character); its shell takes the ID of the element.";
+    public const string SharedAssetId = "{1} shells name the asset ID {0}.";
 
-    public static readonly IReadOnlyList<string> All = [NoAddress, NotConnected, Unreadable, NoNode, NotReadNow, IndexNodeId, NoId];
+    public static readonly IReadOnlyList<string> All = [NoAddress, NotConnected, Unreadable, NoNode, NotReadNow, IndexNodeId, NoId, BadAssetId, SharedAssetId];
 }
 
 /// <summary>The version of the Asset Interfaces Mapping Configuration written (IDTA 02027).</summary>
@@ -94,13 +96,22 @@ public static partial class AasExport
     /// else urn:aml:&lt;ID&gt;, or urn:aml:path:&lt;path&gt; for an element without ID.
     /// </summary>
     public static string AssetIdOf(InternalElementType element) =>
-        Said(element, "GlobalAssetId") ?? Said(element, "ProductInstanceUri")
-        ?? (string.IsNullOrWhiteSpace(element.ID) ? "urn:aml:path:" + Uri.EscapeDataString(StationProfile.PathOf(element)) : "urn:aml:" + Uri.EscapeDataString(element.ID.Trim()));
+        SaidId(element) is { } said && Identifier(said) ? said
+        : string.IsNullOrWhiteSpace(element.ID) ? "urn:aml:path:" + Uri.EscapeDataString(StationProfile.PathOf(element)) : "urn:aml:" + Uri.EscapeDataString(element.ID.Trim());
 
-    /// <summary>What the element says under <paramref name="name"/>: an attribute's value, else a child element's Value.</summary>
+    private static string? SaidId(InternalElementType element) => Said(element, "GlobalAssetId") ?? Said(element, "ProductInstanceUri");
+
+    /// <summary>An Identifier of Part 1: at most 2048 characters, none a control character (review 2026-12-01).</summary>
+    private static bool Identifier(string text) => text.Length <= 2048 && !text.Any(char.IsControl);
+
+    /// <summary>
+    /// What the element says under <paramref name="name"/>: an attribute's value, else (also past an empty attribute,
+    /// review 2026-12-01) a child element's Value.
+    /// </summary>
     private static string? Said(InternalElementType element, string name)
     {
-        var text = element.Attribute[name]?.Value ?? element.InternalElement[name]?.Attribute["Value"]?.Value;
+        var text = element.Attribute[name]?.Value;
+        if (string.IsNullOrWhiteSpace(text)) text = element.InternalElement[name]?.Attribute["Value"]?.Value;
         return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 
@@ -125,6 +136,7 @@ public static partial class AasExport
         pages.AddRange(stations.Select(s => (s, (IReadOnlyList<InternalElementType>)[])));
 
         var shells = new JsonArray();
+        var assetIds = new List<string>();
         var submodels = new JsonArray();
         var shellNames = new HashSet<string>(StringComparer.Ordinal);
         var bindings = 0;
@@ -183,6 +195,8 @@ public static partial class AasExport
                 : Submodel(aimcId, "AssetInterfacesMappingConfiguration", AimcSubmodel, new JsonArray(
                     List("MappingConfigurations", Aimc + "1/0/MappingConfigurations", Aimc + "2/0/MappingConfiguration", "SubmodelElementCollection",
                         bound.Select(b => Mapping(b, aidId, sources[b], valuesId))))));
+            if (SaidId(page) is { } said && !Identifier(said)) notes.Add(new AasNote(AasNoteTexts.BadAssetId, StationProfile.PathOf(page), said.Length > 60 ? said[..60] + "…" : said));
+            assetIds.Add(AssetIdOf(page));
             shells.Add(new JsonObject
             {
                 ["modelType"] = "AssetAdministrationShell",
@@ -203,6 +217,9 @@ public static partial class AasExport
         var environment = new JsonObject();
         if (shells.Count > 0) environment["assetAdministrationShells"] = shells;
         if (submodels.Count > 0) environment["submodels"] = submodels;
+        // Shells of one asset are valid, but a registry lookup by the asset finds them alike (review 2026-12-01).
+        foreach (var shared in assetIds.GroupBy(a => a, StringComparer.Ordinal).Where(g => g.Count() > 1))
+            notes.Add(new AasNote(AasNoteTexts.SharedAssetId, shared.Key, shared.Count().ToString(CultureInfo.InvariantCulture)));
         return new AasExportResult(environment, shellCount, bindings, notes.DistinctBy(n => n.Text).ToList());
     }
 
@@ -343,7 +360,7 @@ public static partial class AasExport
         // Secured with mode and policy known: the channel as connected (AID Table 44), and a user name as its token
         // (Table 45), both asked for (2026-12-01); else as above.
         var schemes = new List<JsonObject>();
-        if (server is { Secured: true, SecurityMode: { } mode, SecurityPolicy: { } policy })
+        if (server is { Secured: true, SecurityMode: { Length: > 0 } mode, SecurityPolicy: { Length: > 0 } policy })
         {
             schemes.Add(Collection("opcua_channel_sc", UaBinding + "OPCUASecurityChannelScheme", null,
                 Prop("scheme", Wot + "SecurityScheme", "uav_channelsec"),
@@ -467,7 +484,11 @@ public static partial class AasExport
         var text = new System.Text.StringBuilder("/Root");
         foreach (var step in path.Steps)
         {
-            if (step.IsInverse) return null;
+            // Forward along hierarchical references only, every name free of what the path syntax reserves (OPC 10000-4
+            // A.2: / . < > : # ! &), as Table 28's form carries neither reference types nor escapes (review 2026-12-01).
+            if (step.IsInverse || step.TargetName.IndexOfAny(['/', '.', '<', '>', ':', '#', '!', '&']) >= 0) return null;
+            if (step.ReferenceType is { } type && !(type.NamespaceUri == "http://opcfoundation.org/UA/" && type.IdType == UaIdType.Numeric
+                    && type.Identifier is "33" or "34" or "35" or "44" or "46" or "47" or "48" or "49")) return null;
             var index = step.TargetNamespace is null or "http://opcfoundation.org/UA/" ? 0 : namespaces.ToList().IndexOf(step.TargetNamespace);
             if (index < 0) return null;
             text.Append('/').Append(index == 0 ? "" : index.ToString(CultureInfo.InvariantCulture) + ":").Append(step.TargetName);
@@ -518,7 +539,7 @@ public static partial class AasExport
     private static JsonObject AssetInformation(InternalElementType element)
     {
         var information = new JsonObject { ["assetKind"] = "Instance", ["globalAssetId"] = AssetIdOf(element) };
-        if (Said(element, "SerialNumber") is { } serial)
+        if (Said(element, "SerialNumber") is { } serial && Identifier(serial))
             information["specificAssetIds"] = new JsonArray(new JsonObject { ["name"] = "SerialNumber", ["value"] = serial });
         return information;
     }

@@ -12,7 +12,9 @@ submodels, connect to the plant by the description alone, and keep the value liv
 | [FA³ST Service](https://github.com/FraunhoferIOSB/FAAAST-Service) 1.4.0-SNAPSHOT, Fraunhofer IOSB | 1.0 | `faaast/` |
 | [AAS-Camel-DMP](https://github.com/AAU-AASPIRE/aas-camel-dmp) at 67d26f8, Aalborg University, on Eclipse BaSyx | 2.0 | `camel/` |
 
-Needed: the .NET 8 SDK for `uaaml`, Docker with Compose, `curl`, and a shell (`sh`; Git Bash on Windows).
+Needed: the .NET 8 SDK for `uaaml`, Docker Desktop (Windows or macOS; tried on Windows 11 with Docker
+Desktop 4) with Compose, `curl`, and a shell (`sh`; Git Bash on Windows). On Linux without Docker Desktop,
+see the last section.
 Commands run from this folder; `uaaml` stands for `dotnet run --project ../../dotnet/OpcUaAml.Tool --`.
 
 ## 1. The plant
@@ -72,3 +74,9 @@ names, here `opc.tcp://127.0.0.1:4840`. Inside a container that is the container
 `plant` service shares the runtime's network and forwards that address to the host
 (`host.docker.internal`), so the shells stay as `uaaml` wrote them. A plant in a network names an
 address the containers reach, and needs no such forward.
+
+Docker Desktop forwards `host.docker.internal` to the host's loopback, where `uaaml serve` listens. Docker
+Engine on Linux (also inside WSL 2 without Docker Desktop) maps it to the bridge gateway instead, where
+nothing listens, and the runtimes do not connect. There, give the runtime service `network_mode: host`, leave
+out the `plant` service and the `ports` lines, and reach FA³ST at `http://127.0.0.1:8080/api/v3.1`; for
+AAS-Camel-DMP, set `DMP_MANAGED_AAS_REPOSITORY_URI=http://127.0.0.1:8081`. Not tried here.
