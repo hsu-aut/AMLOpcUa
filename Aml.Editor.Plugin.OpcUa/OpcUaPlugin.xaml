@@ -753,7 +753,7 @@
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE7E7;" Foreground="{DynamicResource Verify}"/></MenuItem.Icon>
                                     </MenuItem>
                                     <MenuItem x:Name="SaveWatchButton" Header="{l:T 'Save values…'}" Click="SaveWatchButton_Click"
-                                              ToolTip="{l:T 'Save every value the watch received, with the time it arrived, as a CSV file with semicolons, to open in a spreadsheet.'}">
+                                              ToolTip="{l:T 'Save every value the watch received, with the time it arrived, as a CSV file for the spreadsheet on this computer.'}">
                                         <MenuItem.Icon><TextBlock Style="{StaticResource IconText}" Text="&#xE74E;" Foreground="{DynamicResource Plain}"/></MenuItem.Icon>
                                     </MenuItem>
                                     <MenuItem x:Name="LivePageButton" Header="{l:T 'Live values as a web page…'}" Click="LivePageButton_Click"

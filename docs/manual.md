@@ -1136,7 +1136,8 @@ them is asked of the server. A browse path or alias already bound counts by
 the variable the server resolves it to.
 
 **Save bindings as table…** writes every binding to the connected server
-as a CSV file with semicolons: element (its path), attribute, NodeId, path
+as a CSV file for the spreadsheet on this computer (its list separator, see
+below): element (its path), attribute, NodeId, path
 on the server, data type and unit. Bind from signal list… reads it back
 without asking for the columns, so bindings can be edited in a spreadsheet.
 

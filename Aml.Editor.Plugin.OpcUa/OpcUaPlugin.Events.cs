@@ -465,7 +465,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         var dialog = new SaveFileDialog
         {
             Title = L.T("Save the events"),
-            Filter = L.T("CSV, semicolons (*.csv)|*.csv"),
+            Filter = CsvFilter(System.Globalization.CultureInfo.CurrentCulture),
             FileName = $"events-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;

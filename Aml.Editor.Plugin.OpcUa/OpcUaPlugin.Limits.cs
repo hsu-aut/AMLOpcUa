@@ -378,7 +378,7 @@ public partial class OpcUaPlugin
         var dialog = new SaveFileDialog
         {
             Title = L.T("Save the limits"),
-            Filter = L.T("CSV, semicolons (*.csv)|*.csv"),
+            Filter = CsvFilter(System.Globalization.CultureInfo.CurrentCulture),
             FileName = $"limits-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;

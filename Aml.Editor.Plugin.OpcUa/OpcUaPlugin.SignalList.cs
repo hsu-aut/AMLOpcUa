@@ -14,6 +14,13 @@ namespace Aml.Editor.Plugin.OpcUa;
 
 public partial class OpcUaPlugin
 {
+    /// <summary>
+    /// The filter of a dialog saving CSV for the spreadsheet on this computer: it names the list separator the file gets,
+    /// that of Windows' regional format (cleanup 2026-12-01; "semicolons" was wrong in English, US).
+    /// </summary>
+    internal static string CsvFilter(System.Globalization.CultureInfo culture) =>
+        L.T("CSV, separated by {0} (*.csv)|*.csv", string.IsNullOrEmpty(culture.TextInfo.ListSeparator) ? ";" : culture.TextInfo.ListSeparator);
+
     /// <summary>Picks the signal list; tests give a path without a dialog.</summary>
     internal Func<string?>? ChooseSignalList { get; set; }
 
@@ -205,7 +212,7 @@ public partial class OpcUaPlugin
         var dialog = new SaveFileDialog
         {
             Title = L.T("Save bindings as table"),
-            Filter = L.T("CSV, semicolons (*.csv)|*.csv"),
+            Filter = CsvFilter(System.Globalization.CultureInfo.CurrentCulture),
             FileName = $"bindings-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
         };
         return dialog.ShowDialog(Window.GetWindow(this)) == true ? dialog.FileName : null;
