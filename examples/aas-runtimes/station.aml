@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CAEXFile SchemaVersion="3.0" FileName="station.aml" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.dke.de/CAEX">
+  <SuperiorStandardVersion>AutomationML 2.1</SuperiorStandardVersion>
+  <SourceDocumentInformation OriginName="" OriginID="" OriginVersion="" LastWritingDateTime="2026-12-01T02:33:09.9091836+01:00" />
+  <InstanceHierarchy Name="Plant">
+    <Version>1.0.0</Version>
+    <InternalElement Name="ProcessingStation" ID="82a4a930-72cf-4ed9-a697-5c13c881ca98">
+      <InternalElement Name="Drill" ID="5d7fd085-6597-45b8-90c7-402d2e7446b8">
+        <InternalElement Name="SpindleSpeed" ID="16dd8d62-cb8c-4d97-91d7-e45874042c1a">
+          <Attribute Name="Value" AttributeDataType="xs:double" Unit="1/min">
+            <Value>1450</Value>
+          </Attribute>
+          <Attribute Name="NodeId" RefAttributeType="[ATL_http://opcfoundation.org/UA/]/[NodeId]">
+            <Attribute Name="RootNodeId" RefAttributeType="ATL_OpcAmlMetaModel/ExplicitNodeId">
+              <Attribute Name="NamespaceUri" RefAttributeType="ATL_OpcAmlMetaModel/NamespaceUri" AttributeDataType="xs:anyURI">
+                <Value>http://hsu-hh.de/UA/MPS500/</Value>
+              </Attribute>
+              <Attribute Name="NumericId" AttributeDataType="xs:long">
+                <Value>1167</Value>
+              </Attribute>
+            </Attribute>
+          </Attribute>
+        </InternalElement>
+      </InternalElement>
+    </InternalElement>
+  </InstanceHierarchy>
+</CAEXFile>

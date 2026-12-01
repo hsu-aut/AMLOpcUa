@@ -1,0 +1,31 @@
+# AAS-Camel-DMP (Aalborg University) reads the Asset Interfaces Description and the
+# Mapping Configuration (AIMC 2.0) of the shells in aas/ from an Eclipse BaSyx
+# repository and writes the bound value into it. It has no published image: it is
+# built from its sources at the commit tried; BaSyx is pinned as its own demo pins it.
+services:
+  aas-env:
+    image: eclipsebasyx/aas-environment@sha256:88fc71ccc6074c7d80f0b49ce83685eeb756bc9ee0829a8b9acc91b0f65a4bc5
+    environment:
+      - SERVER_PORT=8081
+      - BASYX_BACKEND=InMemory
+      - BASYX_ENVIRONMENT=file:/application/aas
+      - BASYX_EXTERNALURL=http://localhost:8081
+    volumes: ["./aas:/application/aas:ro"]
+    ports: ["127.0.0.1:8081:8081"]
+
+  dmp:
+    build: https://github.com/AAU-AASPIRE/aas-camel-dmp.git#67d26f89aecb49f4680a5a35fadd1af8502724a7
+    environment:
+      - DMP_MANAGED_AAS_REPOSITORY_URI=http://aas-env:8081
+      # No MQTT broker: the DMP looks at the repository every five seconds.
+      - DMP_MANAGED_EVENT_TRANSPORT=poll
+      - DMP_MANAGED_RESCAN_INTERVAL=PT5S
+    ports: ["127.0.0.1:8082:8080"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: [aas-env]
+
+  # As for FA³ST: the practice plant's endpoint opc.tcp://127.0.0.1:4840, forwarded to the host.
+  plant:
+    image: alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0
+    network_mode: service:dmp
+    command: ["TCP-LISTEN:4840,fork,reuseaddr,bind=127.0.0.1", "TCP:host.docker.internal:4840"]
