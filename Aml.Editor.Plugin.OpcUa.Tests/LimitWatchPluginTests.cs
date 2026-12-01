@@ -270,4 +270,27 @@ public class LimitWatchPluginTests
 
         Assert.Equal("Limit out: Plant/Station/Speed = 1500, allowed 0 to 1200.", status);
     }
+
+    // Cleanup 2026-12-01 (limit-watch, deferred): a bound element renamed while its limit is out shows its new path, and
+    // the row keeps what it heard.
+    [Fact]
+    public void A_row_follows_its_element_renamed_and_keeps_what_it_heard()
+    {
+        (string Element, bool Out, int Times) seen = ("", false, 0);
+        Run(async (plugin, document, client) =>
+        {
+            var speed = Speed(document, "0", "1200");
+            await plugin.FollowLimitsAsync();
+            await Until(() => plugin.LimitsTab.Visibility == Visibility.Visible, 10);
+            Assert.True((await client.WriteValueAsync(SwivelSpeed, "1500")).Good);
+            await Until(() => plugin.LimitRows.Count == 1 && plugin.LimitRows[0].Out, 10);
+
+            speed.Name = "SwivelSpeed";
+            await plugin.FollowLimitsAsync();
+            await Until(() => plugin.LimitRows.Count == 1 && plugin.LimitRows[0].Limit.Element == "Plant/Station/SwivelSpeed", 10);
+            seen = (plugin.LimitRows[0].Limit.Element, plugin.LimitRows[0].Out, plugin.LimitRows[0].Times);
+        });
+
+        Assert.Equal(("Plant/Station/SwivelSpeed", true, 1), seen);
+    }
 }

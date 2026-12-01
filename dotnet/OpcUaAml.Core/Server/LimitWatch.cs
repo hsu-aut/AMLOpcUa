@@ -143,7 +143,18 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
 /// </summary>
 public sealed class LimitRow(Limit limit) : INotifyPropertyChanged
 {
-    public Limit Limit { get; } = limit;
+    public Limit Limit { get; private set; } = limit;
+
+    /// <summary>
+    /// The same limit under another path, its element renamed or moved (cleanup 2026-12-01): the row
+    /// takes it and keeps what it heard.
+    /// </summary>
+    public void Follow(Limit renamed)
+    {
+        if (renamed.Element == Limit.Element) return;
+        Limit = renamed;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Limit)));
+    }
 
     /// <summary>The server's name where several are watched at once; it follows when a server comes or goes.</summary>
     public string Server { get; set; } = limit.Server;

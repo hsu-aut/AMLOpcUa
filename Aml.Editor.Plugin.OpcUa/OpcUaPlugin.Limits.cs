@@ -69,6 +69,11 @@ public partial class OpcUaPlugin
     private CAEXDocument? _limitDocument;
     private BindingSet? _limitBindings;
     private string? _limitDefinitions;
+
+    /// <summary>The paths of the elements watched when the limits were read: a rename or a move reads them anew.</summary>
+    private string? _limitPaths;
+
+    private string LimitPaths() => string.Join("\n", _limitAll.Select(r => StationProfile.PathOf(r.Limit.Owner)));
     private DispatcherTimer? _limitFollow;
     private bool _limitFollowing, _movingLimitRow;
 
@@ -205,6 +210,7 @@ public partial class OpcUaPlugin
                     && previousClients.TryGetValue(b, out var was) && ReferenceEquals(was, l.Client));
                 if (old == null) return new LimitRow(l.Limit);
                 kept.Add(old);
+                old.Follow(l.Limit);
                 old.Server = l.Limit.Server;
                 return old;
             }).ToList();
@@ -252,6 +258,7 @@ public partial class OpcUaPlugin
             _limitBindings = bindings;
             _limitDefinitions = definitions;
             ShowLimits(rows);
+            _limitPaths = LimitPaths();
             if (previous != null) await previous.DisposeAsync();
             return true;
         }
@@ -272,8 +279,9 @@ public partial class OpcUaPlugin
         }
     }
 
+    // The element's path aside: renamed or moved, it is the same limit (cleanup 2026-12-01).
     private static bool Same(Limit a, Limit b) =>
-        a.Owner.Node == b.Owner.Node && a.Element == b.Element && a.Address == b.Address && a.Kind == b.Kind && a.Rule == b.Rule && a.Message == b.Message;
+        a.Owner.Node == b.Owner.Node && a.Address == b.Address && a.Kind == b.Kind && a.Rule == b.Rule && a.Message == b.Message;
 
     /// <summary>The limits watched now; the list keeps the rows of those that stay.</summary>
     private void ShowLimits(List<LimitRow> rows)
@@ -335,7 +343,8 @@ public partial class OpcUaPlugin
         {
             LimitLooks++;
             if (_limitBindings != null && _limitDefinitions != null
-                && BindingSet.Of(document).SameAs(_limitBindings) && LimitWatch.Definitions(document) == _limitDefinitions) return;
+                && BindingSet.Of(document).SameAs(_limitBindings) && LimitWatch.Definitions(document) == _limitDefinitions
+                && LimitPaths() == _limitPaths) return;
         }
         // Runs from a timer: what fails here must not reach the editor.
         catch (Exception ex)
