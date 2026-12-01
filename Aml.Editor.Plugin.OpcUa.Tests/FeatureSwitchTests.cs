@@ -295,6 +295,23 @@ public class FeatureSwitchTests
         Assert.Equal(3, applied!.Count);
     }
 
+    // Cleanup 2026-12-01 (feature-switches M8): Custom chosen while the ticks are a preset showed Custom beside them;
+    // it only names what the ticks give, so the preset they give stays chosen.
+    [Fact]
+    public void Custom_cannot_be_chosen_while_the_ticks_are_a_preset()
+    {
+        (bool Custom, bool Simple) seen = (true, false);
+        OnUiThread(() =>
+        {
+            var window = new FeaturesWindow(PluginFeatures.Simple, _ => { });
+            window.CustomButton.IsChecked = true;
+            seen = (window.CustomButton.IsChecked == true, window.SimpleButton.IsChecked == true);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal((false, true), seen);
+    }
+
     [Fact]
     public void All_ticks_every_box()
     {

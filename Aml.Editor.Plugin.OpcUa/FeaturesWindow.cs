@@ -36,6 +36,8 @@ public sealed class FeaturesWindow : Window
         foreach (var b in new[] { SimpleButton, AllButton, CustomButton }) presets.Children.Add(b);
         SimpleButton.Checked += (_, _) => { if (!_setting) Choose(FeaturePreset.Simple); };
         AllButton.Checked += (_, _) => { if (!_setting) Choose(FeaturePreset.All); };
+        // Custom names what the ticks give; chosen while they give a preset, the preset stays (cleanup 2026-12-01).
+        CustomButton.Checked += (_, _) => { if (!_setting) ShowPreset(); };
         body.Children.Add(presets);
         body.Children.Add(new TextBlock
         {
