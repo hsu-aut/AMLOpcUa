@@ -251,6 +251,10 @@ public class AmlServerTests(DiDocument di) : IClassFixture<DiDocument>
         AmlServerHost.TrustClient(rejected, serverPki);
         await using var client = await UaClient.ConnectAsync(options);
         Assert.StartsWith("SignAndEncrypt", client.SecurityMode);
+        // 2026-12-01: mode and policy on their own, for the AID's opcua_channel_sc.
+        Assert.Equal("SignAndEncrypt", client.ChannelMode);
+        Assert.False(string.IsNullOrEmpty(client.SecurityPolicy));
+        Assert.DoesNotContain("#", client.SecurityPolicy);
         var read = await client.ReadAsync(new UaNodeAddress("urn:amlopcua:document", UaIdType.String, "Net/Speed"));
         Assert.Equal("3000000000", read.ValueText);
         Assert.Single(AmlServerHost.TrustedClients(serverPki));

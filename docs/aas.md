@@ -32,9 +32,11 @@ The submodel's semanticId is `…/AssetInterfacesDescription/1/1/Submodel`, ever
   the document names for it (AID Annex C.1: `opc.tcp://<address>:<port>[/<resourcePath>]`); unknown,
   `base` has no value and the message says so. Security: `nosec_sc` when the plugin is connected to
   that server without security, which proves an endpoint without (AAS-Camel-DMP applies nothing else
-  to OPC UA); else `auto_sc`, the client chooses the endpoint with GetEndpoints (AID 2.26), since a
-  secured connection, or none, tells nothing about the endpoints. The semanticIds are WoT's
-  (`…/wot/security#NoSecurityScheme`, `…#AutoSecurityScheme`); AID leaves them open.
+  to OPC UA); `opcua_channel_sc` (AID Table 44: `uav_securityMode`, `uav_securityPolicy`, scheme
+  `uav_channelsec`) with the mode and policy of a secured connection, and with a user name
+  `opcua_authentication_sc` (Table 45: `uav_userIdentityToken` = UserName), both asked for in `security`;
+  not connected, `auto_sc`: the client chooses the endpoint with GetEndpoints (AID 2.26). FA³ST applies
+  all of them; AAS-Camel-DMP (at 67d26f8) only `nosec_sc`.
 - A property per binding (idShort from the element's path below the shell's element): `key` = that
   path, `title`, `observable` = true, `type` from the attribute's data type (number, integer, boolean,
   string), `unit`, `min_max` from a range the document sets (CAEX constraint; xs:float for a number,
@@ -58,7 +60,8 @@ that does not fit its type is left out. The description is the element's path.
 
 ### Asset Interfaces Mapping Configuration
 
-**Mapping (AIMC)** in the window chooses the version; 1.0 unless 2.0 is chosen. As of November 2026 the
+**Mapping (AIMC)** in the window chooses the version; 1.0 unless 2.0 is chosen. A runtime that reads the
+other version passes the mapping over without a message, which the window says below the choice. As of November 2026 the
 programs that act on AID and AIMC read 1.0 only: FA³ST Service (its AIMC processor, with OPC UA from
 1.4.0), the AASX Package Explorer (plugin AasxPluginAssetInterfaceDesc) and nodered-dmp (RWTH Aachen).
 Checked with the practice plant running (2026-11-30, with shells the export wrote, AIMC 1.0 and 2.0): FA³ST 1.4.0-SNAPSHOT with AIMC 1.0 connected by the AID alone and kept the

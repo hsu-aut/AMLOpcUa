@@ -1163,7 +1163,10 @@ public static class Program
                 values = await OpcUaAml.Server.BoundValueQuery.ReadAsync(doc, [(client, client.EndpointUrl)],
                     new OpcUaAml.Server.BoundValueElement(element.ID, OpcUaAml.Server.StationProfile.PathOf(element)), int.MaxValue, () => DateTimeOffset.Now);
                 if (values.Refused != null) throw new ArgumentException("The values could not be read: " + string.Join(" ", values.Problems));
-                servers.Add(new OpcUaAml.Server.AasServer(client.EndpointUrl, client.EndpointUrl, client.Secured, client.ServerUri));
+                servers.Add(new OpcUaAml.Server.AasServer(client.EndpointUrl, client.EndpointUrl, client.Secured, client.ServerUri)
+                {
+                    SecurityMode = client.ChannelMode, SecurityPolicy = client.SecurityPolicy, UserName = client.UserName,
+                });
             }
             var result = OpcUaAml.Server.AasExport.Build(doc, element, o.Has("--per-station"), values, servers, aimc);
             foreach (var note in result.Notes) Console.Error.WriteLine("note: " + note.Text);

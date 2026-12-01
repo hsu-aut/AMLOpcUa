@@ -121,6 +121,10 @@ public sealed partial class UaClient : IAsyncDisposable
     /// <summary>Whether the connection is secured (signed, or signed and encrypted).</summary>
     public bool Secured { get; private init; }
 
+    /// <summary>The message security mode alone (None, Sign, SignAndEncrypt) and the policy's name (Basic256Sha256 …).</summary>
+    public string ChannelMode { get; private init; } = "";
+    public string SecurityPolicy { get; private init; } = "";
+
     /// <summary>More references of one node than any real server has: a server that sends more is not answered further.</summary>
     public const int MaxReferencesPerNode = 100000;
 
@@ -183,6 +187,8 @@ public sealed partial class UaClient : IAsyncDisposable
             {
                 UserName = options.UserName,
                 Secured = endpoint.SecurityMode != MessageSecurityMode.None,
+                ChannelMode = endpoint.SecurityMode.ToString(),
+                SecurityPolicy = SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri) ?? "",
             };
         }
         catch (ServiceResultException ex) when (ex.StatusCode == StatusCodes.BadCertificateUntrusted

@@ -33,7 +33,10 @@ public partial class OpcUaPlugin
 
     /// <summary>The servers connected, as an AAS export names them.</summary>
     internal IReadOnlyList<AasServer> AasServers =>
-        _connections.Select(c => new AasServer(c.Name, c.Client.EndpointUrl, c.Client.Secured, c.Client.ServerUri)).ToList();
+        _connections.Select(c => new AasServer(c.Name, c.Client.EndpointUrl, c.Client.Secured, c.Client.ServerUri)
+        {
+            SecurityMode = c.Client.ChannelMode, SecurityPolicy = c.Client.SecurityPolicy, UserName = c.Client.UserName,
+        }).ToList();
 
     /// <summary>Port of the shells served unless changed (the live page has 48480).</summary>
     internal const int AasPort = 48481;
@@ -122,6 +125,7 @@ public sealed class AasWindow : Window
     private readonly RadioButton _aimc10 = new() { Content = "1.0", GroupName = "Aimc", Margin = new Thickness(8, 0, 0, 0), ToolTip = L.T("Read by FA³ST, the AASX Package Explorer and nodered-dmp (RWTH), as of November 2026.") };
     private readonly RadioButton _aimc20 = new() { Content = "2.0", GroupName = "Aimc", Margin = new Thickness(12, 0, 0, 0), ToolTip = L.T("The newest version (IDTA 02027, May 2026). Read by AAS-Camel-DMP (Aalborg University), as of November 2026.") };
     private readonly TextBlock _elementText = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _aimcNote = new() { TextWrapping = TextWrapping.Wrap, Foreground = DialogKit.Muted, Margin = new Thickness(0, 2, 0, 0) };
     private readonly TextBlock _assetId = new() { TextWrapping = TextWrapping.Wrap, Foreground = DialogKit.Muted, Margin = new Thickness(0, 2, 0, 0) };
     private readonly TextBlock _message = DialogKit.Message();
     private readonly Button _save = DialogKit.Action(L.T("Save…"), primary: true);
@@ -148,6 +152,7 @@ public sealed class AasWindow : Window
     }
     internal (string V10, string V20) AimcTips => ((string)_aimc10.ToolTip, (string)_aimc20.ToolTip);
     internal bool AimcEnabled => _aimc10.IsEnabled;
+    internal string AimcNote => _aimcNote.Text;
 
     public AasWindow(OpcUaPlugin plugin)
     {
@@ -185,6 +190,9 @@ public sealed class AasWindow : Window
         aimc.Children.Add(_aimc10);
         aimc.Children.Add(_aimc20);
         body.Children.Add(aimc);
+        // A runtime of the other version leaves the mapping aside without a word (2026-12-01).
+        _aimcNote.Text = L.T("A runtime that reads the other version passes the mapping over without a message, and its values stay as written.");
+        body.Children.Add(_aimcNote);
 
         _save.IsEnabled = _element != null;
         _save.Click += async (_, __) => await SaveAsync();

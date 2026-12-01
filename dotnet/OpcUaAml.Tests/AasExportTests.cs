@@ -118,6 +118,43 @@ public class AasExportTests
         Assert.Equal("nosec_sc", ((Aas.IReferenceElement)security.Value!.Single()).Value!.Keys[^1].Value);
     }
 
+    // 2026-12-01 (user, reviewer): a secured connection is described by its mode and policy (AID Table 44,
+    // opcua_channel_sc), a user name by the token it took (Table 45, opcua_authentication_sc); both are asked for.
+    [Fact]
+    public void A_secured_connection_is_described_by_its_mode_policy_and_user_token()
+    {
+        var (doc, line, _, _) = Document();
+        var secured = Practice with { Secured = true, SecurityMode = "SignAndEncrypt", SecurityPolicy = "Basic256Sha256", UserName = "operator" };
+
+        var env = Verified(Export(doc, line, servers: secured).Environment);
+
+        var face = (Aas.ISubmodelElementCollection)Submodel(env, "AssetInterfacesDescription").SubmodelElements!.Single();
+        var endpoint = Child<Aas.ISubmodelElementCollection>(face.Value, "EndpointMetadata");
+        var definitions = Child<Aas.ISubmodelElementCollection>(endpoint.Value, "securityDefinitions");
+        var channel = Child<Aas.ISubmodelElementCollection>(definitions.Value, "opcua_channel_sc");
+        Assert.Equal("http://opcfoundation.org/UA/WoT-Binding/OPCUASecurityChannelScheme", channel.SemanticId!.Keys[0].Value);
+        Assert.Equal(("uav_channelsec", "SignAndEncrypt", "Basic256Sha256"),
+            (PropertyValue(channel.Value, "scheme"), PropertyValue(channel.Value, "uav_securityMode"), PropertyValue(channel.Value, "uav_securityPolicy")));
+        Assert.Equal("http://opcfoundation.org/UA/WoT-Binding/securityMode", Child<Aas.IProperty>(channel.Value, "uav_securityMode").SemanticId!.Keys[0].Value);
+        var user = Child<Aas.ISubmodelElementCollection>(definitions.Value, "opcua_authentication_sc");
+        Assert.Equal(("uav_authentication", "UserName"), (PropertyValue(user.Value, "scheme"), PropertyValue(user.Value, "uav_userIdentityToken")));
+        var security = Child<Aas.ISubmodelElementList>(endpoint.Value, "security");
+        Assert.Equal(["opcua_channel_sc", "opcua_authentication_sc"], security.Value!.Cast<Aas.IReferenceElement>().Select(r => r.Value!.Keys[^1].Value));
+    }
+
+    [Fact]
+    public void A_secured_connection_without_a_user_asks_for_the_channel_only()
+    {
+        var (doc, line, _, _) = Document();
+
+        var env = Verified(Export(doc, line, servers: Practice with { Secured = true, SecurityMode = "Sign", SecurityPolicy = "Aes128_Sha256_RsaOaep" }).Environment);
+
+        var face = (Aas.ISubmodelElementCollection)Submodel(env, "AssetInterfacesDescription").SubmodelElements!.Single();
+        var endpoint = Child<Aas.ISubmodelElementCollection>(face.Value, "EndpointMetadata");
+        var security = Child<Aas.ISubmodelElementList>(endpoint.Value, "security");
+        Assert.Equal(["opcua_channel_sc"], security.Value!.Cast<Aas.IReferenceElement>().Select(r => r.Value!.Keys[^1].Value));
+    }
+
     [Fact]
     public void A_server_not_connected_leaves_the_security_to_the_client()
     {

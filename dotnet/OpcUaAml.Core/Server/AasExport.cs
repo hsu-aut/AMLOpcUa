@@ -26,7 +26,15 @@ using OpcUaAml.Alarms;
 namespace OpcUaAml.Server;
 
 /// <summary>A server connected: its name, endpoint, whether the connection is secured, its ServerUri.</summary>
-public sealed record AasServer(string Name, string EndpointUrl, bool Secured, string? ServerUri);
+public sealed record AasServer(string Name, string EndpointUrl, bool Secured, string? ServerUri)
+{
+    /// <summary>The connection's security mode (Sign, SignAndEncrypt) and policy (Basic256Sha256 …) when secured; null when not known.</summary>
+    public string? SecurityMode { get; init; }
+    public string? SecurityPolicy { get; init; }
+
+    /// <summary>The user the session was opened as; null for anonymous.</summary>
+    public string? UserName { get; init; }
+}
 
 /// <summary>The environment, how many shells and bindings it holds, and what the export could not do as asked.</summary>
 public sealed record AasExportResult(JsonObject Environment, int Shells, int Bindings, IReadOnlyList<AasNote> Notes);
@@ -322,28 +330,43 @@ public static partial class AasExport
 
     /// <summary>
     /// An interface. Its security is nosec_sc when the plugin is connected to the server without security, which proves an
-    /// endpoint without (AAS-Camel-DMP applies nothing else to OPC UA, 2026-11-30); else auto_sc: the client chooses the
-    /// endpoint (AID 2.26), a secured connection or none telling nothing about the endpoints (review 2026-11-29).
+    /// endpoint without (AAS-Camel-DMP applies nothing else to OPC UA, 2026-11-30); the channel (and a user name) of a
+    /// secured connection (2026-12-01); else, not connected, auto_sc: the client chooses the endpoint (AID 2.26).
     /// </summary>
     private static JsonObject Interface(string idShort, string title, string? url, string aidId, IReadOnlyList<Bound> bound, AasServer? server)
     {
-        var scheme = server is { Secured: false } ? "nosec" : "auto";
-        var schemeName = scheme + "_sc";
+        const string Wot = "https://www.w3.org/2019/wot/security#";
+        // Secured with mode and policy known: the channel as connected (AID Table 44), and a user name as its token
+        // (Table 45), both asked for (2026-12-01); else as above.
+        var schemes = new List<JsonObject>();
+        if (server is { Secured: true, SecurityMode: { } mode, SecurityPolicy: { } policy })
+        {
+            schemes.Add(Collection("opcua_channel_sc", UaBinding + "OPCUASecurityChannelScheme", null,
+                Prop("scheme", Wot + "SecurityScheme", "uav_channelsec"),
+                Prop("uav_securityMode", UaBinding + "securityMode", mode),
+                Prop("uav_securityPolicy", UaBinding + "securityPolicy", policy)));
+            if (server.UserName != null)
+                schemes.Add(Collection("opcua_authentication_sc", UaBinding + "OPCUASecurityAuthenticationScheme", null,
+                    Prop("scheme", Wot + "SecurityScheme", "uav_authentication"),
+                    Prop("uav_userIdentityToken", UaBinding + "userIdentityToken", "UserName")));
+        }
+        else
+        {
+            var scheme = server is { Secured: false } ? "nosec" : "auto";
+            schemes.Add(Collection(scheme + "_sc", Wot + (scheme == "nosec" ? "NoSecurityScheme" : "AutoSecurityScheme"), null,
+                Prop("scheme", Wot + "SecurityScheme", scheme)));
+        }
         var endpoint = new JsonArray(
             Prop("base", Td + "baseURI", url is { Length: > 0 } ? url : null),
             List("security", Td + "hasSecurityConfiguration", Td + "definesSecurityScheme", "ReferenceElement",
-            [
-                new JsonObject
+                schemes.Select(c => new JsonObject
                 {
                     ["modelType"] = "ReferenceElement",
                     ["semanticId"] = Semantic(Td + "definesSecurityScheme"),
                     ["value"] = Reference(aidId, ("SubmodelElementCollection", idShort), ("SubmodelElementCollection", "EndpointMetadata"),
-                        ("SubmodelElementCollection", "securityDefinitions"), ("SubmodelElementCollection", schemeName)),
-                },
-            ]),
-            Collection("securityDefinitions", Td + "definesSecurityScheme", null,
-                Collection(schemeName, "https://www.w3.org/2019/wot/security#" + (scheme == "nosec" ? "NoSecurityScheme" : "AutoSecurityScheme"), null,
-                    Prop("scheme", "https://www.w3.org/2019/wot/security#SecurityScheme", scheme))));
+                        ("SubmodelElementCollection", "securityDefinitions"), ("SubmodelElementCollection", (string)c["idShort"]!)),
+                })),
+            Collection("securityDefinitions", Td + "definesSecurityScheme", null, schemes.ToArray<JsonNode>()));
         var properties = new JsonArray(bound.Select(b => (JsonNode?)AidProperty(b)).ToArray());
         return Collection(idShort, Aid + "Interface", [UaBinding, "https://www.w3.org/2019/wot/td"],
             Prop("title", Td + "title", title),

@@ -97,7 +97,7 @@ public class AasWindowTests
     [Fact]
     public void The_mapping_is_saved_as_AIMC_1_0_unless_2_0_is_chosen()
     {
-        (AimcVersion Default, string First, string Second, string Tip10, string Tip20) seen = (AimcVersion.V2_0, "", "", "", "");
+        (AimcVersion Default, string First, string Second, string Tip10, string Tip20, string Note) seen = (AimcVersion.V2_0, "", "", "", "", "");
         Run(async (plugin, _, pki) =>
         {
             plugin.ShowAas = async w =>
@@ -105,6 +105,7 @@ public class AasWindowTests
                 seen.Default = w.Aimc;
                 seen.Tip10 = w.AimcTips.V10;
                 seen.Tip20 = w.AimcTips.V20;
+                seen.Note = w.AimcNote;
                 w.ChooseFile = () => Path.Combine(pki, "first.aasx");
                 await w.SaveAsync();
                 w.Aimc = AimcVersion.V2_0;
@@ -120,6 +121,8 @@ public class AasWindowTests
         Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/Submodel", seen.First);
         Assert.Equal("https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel", seen.Second);
         Assert.Contains("FA³ST", seen.Tip10);
+        // 2026-12-01 (reviewer): a runtime of the other version stays silent; the window says so.
+        Assert.Contains("without a message", seen.Note);
         Assert.Contains("AAS-Camel-DMP", seen.Tip20);
     }
 

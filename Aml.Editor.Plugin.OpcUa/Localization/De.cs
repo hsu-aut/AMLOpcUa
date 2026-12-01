@@ -1756,6 +1756,7 @@ internal static class De
         ["Also for other computers in the network"] = "Auch für andere Rechner im Netz",
         ["Mapping (AIMC):"] = "Zuordnung (AIMC):",
         ["Asset ID: {0}"] = "Anlagenkennung: {0}",
+        ["A runtime that reads the other version passes the mapping over without a message, and its values stay as written."] = "Eine Laufzeit, die die andere Fassung liest, übergeht die Zuordnung ohne Meldung, und ihre Werte bleiben stehen.",
         ["From the element's GlobalAssetId, else its ProductInstanceUri (an attribute, or a child element with a Value); else from its ID. A SerialNumber goes beside it as a specific asset ID."] = "Aus GlobalAssetId des Elements, sonst aus seiner ProductInstanceUri (als Attribut oder als Kindelement mit Value); sonst aus seiner ID. Eine SerialNumber kommt als weitere Kennung dazu.",
         ["Mapping served as AIMC {0}."] = "Die Zuordnung wird als AIMC {0} bereitgestellt.",
         ["Read by FA³ST, the AASX Package Explorer and nodered-dmp (RWTH), as of November 2026."] = "Wird von FA³ST, dem AASX Package Explorer und nodered-dmp (RWTH) gelesen (Stand November 2026).",
