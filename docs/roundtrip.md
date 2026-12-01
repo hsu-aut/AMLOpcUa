@@ -143,50 +143,57 @@ defines itself (DI has two, AutoID two, 122 in the corpus, each taking its
 subtree with it), and the instances of the model, which stay in the converted
 document's instance hierarchy and are not merged into the target.
 
-#### Corpus of companion specifications
+#### Corpus of NodeSets
 
-The same chain over 34 companion specifications of
+The same chain over 34 NodeSet files of
 [OPCFoundation/UA-Nodeset](https://github.com/OPCFoundation/UA-Nodeset)
-(commit `4b79bcf`, 2026-08-18; newest version where a model has several),
-every fact of every node of the model counted:
+(commit `4b79bcf`, 2026-08-18): the models of a checkout of its machinery and
+manufacturing folders, the newest version where a model has several, among
+them also the GDS, the IRDI dictionary and the Machinery examples. A selection
+of convenience, not a systematic one. Every fact of every node of the model
+counted; run on AMLOpcUa `78f95f5` (2026-12-01, the files with their SHA-256,
+the command and the report in the dataset of the run). A loss counts for
+Annex A where the report says so (the share "lost on the way into AML"), and
+the whole loss of a criterion whose note names what Annex A does not carry
+or keep, or writes otherwise:
 
 | Model | Nodes kept | Facts kept | Lost by Annex A | Lost by the inverse |
 |---|---:|---:|---:|---:|
-| AMB | 80/92 | 664/804 (83 %) | 139 | 1 |
-| AutoID | 185/305 | 1764/2895 (61 %) | 1130 | 1 |
+| AMB | 80/92 | 664/804 (83 %) | 140 | 0 |
+| AutoID | 185/305 | 1764/2895 (61 %) | 1131 | 0 |
 | CommercialKitchenEquipment | 793/797 | 7288/7406 (98 %) | 118 | 0 |
-| CranesHoists | 88/89 | 690/748 (92 %) | 48 | 10 |
-| Gds | 355/405 | 3236/3766 (86 %) | 522 | 8 |
+| CranesHoists | 88/89 | 690/748 (92 %) | 57 | 1 |
+| Gds | 355/405 | 3236/3766 (86 %) | 529 | 1 |
 | Glass.v2 | 110/149 | 1052/1380 (76 %) | 327 | 1 |
 | gms | 246/273 | 2152/2410 (89 %) | 255 | 3 |
 | IA | 111/122 | 960/1099 (87 %) | 139 | 0 |
-| Ijt.Base | 617/782 | 6015/7760 (78 %) | 1708 | 37 |
+| Ijt.Base | 617/782 | 6015/7760 (78 %) | 1714 | 31 |
 | Ijt.Tightening | 30/36 | 305/372 (82 %) | 67 | 0 |
-| isa95-jobcontrol | 199/258 | 2104/2625 (80 %) | 510 | 11 |
-| LADS | 624/650 | 5097/5451 (94 %) | 318 | 36 |
-| LaserSystems | 275/287 | 2337/2721 (86 %) | 377 | 7 |
-| Machinery | 180/180 | 1683/1772 (95 %) | 89 | 0 |
+| isa95-jobcontrol | 199/258 | 2104/2625 (80 %) | 512 | 9 |
+| LADS | 624/650 | 5097/5451 (94 %) | 348 | 6 |
+| LaserSystems | 275/287 | 2593/2721 (95 %) | 121 | 7 |
+| Machinery | 180/180 | 1747/1772 (99 %) | 25 | 0 |
 | Machinery.Examples | 293/514 | 2744/4900 (56 %) | 2143 | 13 |
 | Machinery.Energy | 93/112 | 864/956 (90 %) | 92 | 0 |
 | Machinery.Jobs | 40/60 | 383/566 (68 %) | 183 | 0 |
-| Machinery.ProcessValues | 138/138 | 1266/1280 (99 %) | 9 | 5 |
-| Machinery_Result | 77/124 | 732/1212 (60 %) | 453 | 27 |
+| Machinery.ProcessValues | 138/138 | 1266/1280 (99 %) | 13 | 1 |
+| Machinery_Result | 77/124 | 732/1212 (60 %) | 454 | 26 |
 | MachineTool | 560/589 | 5029/5430 (93 %) | 398 | 3 |
-| MachineVision | 718/790 | 7194/7958 (90 %) | 746 | 18 |
+| MachineVision | 718/790 | 7194/7958 (90 %) | 747 | 17 |
 | MetalForming | 151/155 | 1298/1368 (95 %) | 57 | 13 |
 | PackML | 220/248 | 1988/2265 (88 %) | 277 | 0 |
 | IRDI | 271/271 | 1387/1389 (100 %) | 2 | 0 |
 | PADIM | 786/788 | 6586/7338 (90 %) | 750 | 2 |
-| PlasticsRubber.GeneralTypes | 907/961 | 8651/9255 (93 %) | 589 | 15 |
-| PlasticsRubber.IMM2MES | 317/321 | 3198/3300 (97 %) | 79 | 23 |
-| Pumps | 9585/9624 | 91973/92552 (99 %) | 524 | 55 |
-| Robotics | 461/531 | 3787/4457 (85 %) | 667 | 3 |
+| PlasticsRubber.GeneralTypes | 907/961 | 8652/9255 (93 %) | 591 | 12 |
+| PlasticsRubber.IMM2MES | 317/321 | 3214/3300 (97 %) | 77 | 9 |
+| Pumps | 9585/9624 | 92021/92552 (99 %) | 524 | 7 |
+| Robotics | 461/531 | 3787/4457 (85 %) | 668 | 2 |
 | Scales | 1244/1348 | 11434/12533 (91 %) | 1062 | 37 |
-| TMC | 9272/9376 | 87783/89068 (99 %) | 1088 | 197 |
+| TMC | 9272/9376 | 87783/89068 (99 %) | 1100 | 185 |
 | Weihenstephan | 59/59 | 423/440 (96 %) | 17 | 0 |
 | Woodworking | 1802/1816 | 16759/16954 (99 %) | 195 | 0 |
 | Eumabois | 212/212 | 2025/2044 (99 %) | 19 | 0 |
-| **All 34** | 31099/32462 | 290851/306474 (94.9 %) | 15097 | 526 (0.17 %) |
+| **All 34** | 31099/32462 | 291236/306474 (95.0 %) | 14852 | 386 (0.13 %) |
 
 Four of them first stopped inside Opc2Aml, which patches 0005 to 0008 fix
 (see [UPSTREAM.md](../third_party/Opc2Aml/UPSTREAM.md)): a structure that
@@ -198,9 +205,13 @@ two parents, the "ThreeD" XML names of the base model's 3D types, models with
 instances only (IRDI), and an index of interfaces for models with tens of
 thousands of links (TMC, Pumps).
 
-Still open, losses of the inverse above ten in one model: MethodDeclarationId
-in TMC (96), ParentNodeId in TMC (58), Scales (36) and Machinery Result (20),
-references in Pumps (48) and LADS (30), values in TMC (23) and MachineVision (17).
+Still open, losses of the inverse above ten in one criterion of a model:
+MethodDeclarationId in TMC (96), ParentNodeId in TMC (58), Scales (36),
+Machinery Result (20), Ijt.Base (15) and Machinery.Examples (12), values in TMC
+(23), MachineVision (17) and PlasticsRubber.GeneralTypes (11), DisplayName in
+MetalForming (13). Against the run of 2026-09-19 (`f5d3f61`, 290 851 facts,
+94.9 %), LaserSystems, Machinery, both PlasticsRubber models and Pumps keep
+more since the fixes of the import and export audits.
 
 The run takes about half an hour the first time and under a minute from the
 conversion cache:
