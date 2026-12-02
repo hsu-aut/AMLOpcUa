@@ -1312,9 +1312,12 @@ usual; the list follows a binding changed meanwhile, and that row loses its
 tick. **Start again** counts every change from zero and keeps the ticks.
 **Save…** writes the list as CSV with the server, the time and each
 row's server and status, a simple record, not a commissioning protocol.
-A row's server is its name where several are checked, the address
-otherwise; a value is written as the server gave it (`0012` stays `0012`,
-long integers keep every digit), with the decimal sign of the spreadsheet. **End** closes the list;
+The row's server is the last column: its name where several are checked,
+the address otherwise, empty for a binding of none of them; a value is
+written as the server gave it (`0012` stays `0012`, long integers keep every
+digit), with the decimal sign of the spreadsheet. Excel itself turns `0012`
+into `12` when it opens the file; the file is right, import it as text to
+keep the zeros. **End** closes the list;
 disconnecting or opening another document ends it too.
 
 Nothing is written into the document. The check belongs to the feature

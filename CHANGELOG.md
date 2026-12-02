@@ -133,8 +133,10 @@ minor versions.
 - The CSV of **Check bindings** and of **Watch limits** passed each value
   through a floating point number: `0012` became `12`, an integer above 2^53
   lost its last digits. The value is written as the server gave it, with the
-  spreadsheet's decimal sign. Both files have a column **Server** now, so a
-  row can be told to its server where several are connected.
+  spreadsheet's decimal sign. Both files have a column **Server** now, added
+  as the last column so a spreadsheet that reads by position finds the others
+  where they were; a row can be told to its server where several are
+  connected, and a row of none of them leaves it empty.
 - **Bind from signal list** took an element bound to the same NodeId on another
   server for bound already, so twin plants with the same NodeIds could not be
   bound from one list. The server is compared too.

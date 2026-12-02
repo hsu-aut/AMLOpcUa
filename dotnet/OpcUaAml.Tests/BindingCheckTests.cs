@@ -115,15 +115,15 @@ public class BindingCheckTests
         var b = new BindingCheckRow(null, "Station/Number", StationNumber, "ST10/StationNumber");
         var c = new BindingCheckRow(null, "Station/Broken", null, "", "'NodeId' has no RootNodeId.");
 
-        var csv = BindingCheck.ToCsv([a, b, c], "opc.tcp://plant:4840", new DateTime(2026, 11, 27, 14, 5, 0), CultureInfo.GetCultureInfo("de-DE"));
+        var csv = BindingCheck.ToCsv([a, b, c], ["opc.tcp://plant:4840"], new DateTime(2026, 11, 27, 14, 5, 0), CultureInfo.GetCultureInfo("de-DE"));
         var lines = csv.Split(Environment.NewLine);
 
         Assert.Equal("Server;opc.tcp://plant:4840", lines[0]);
         Assert.Equal("Checked at;2026-11-27 14:05:00", lines[1]);
-        Assert.Equal("Checked;Element;Server;Variable;NodeId;Value;Last change;Changes;Status", lines[3]);
-        Assert.Equal($"yes;Station/Swivel;opc.tcp://plant:4840;ST10/Swivel/Speed;\"{SwivelSpeed}\";1500,5;2026-11-27 14:03:12;1;Good", lines[4]);
-        Assert.Equal($"no;Station/Number;opc.tcp://plant:4840;ST10/StationNumber;\"{StationNumber}\";;;0;", lines[5]);
-        Assert.Equal("no;Station/Broken;opc.tcp://plant:4840;;;;;0;'NodeId' has no RootNodeId.", lines[6]);
+        Assert.Equal("Checked;Element;Variable;NodeId;Value;Last change;Changes;Status;Server", lines[3]);
+        Assert.Equal($"yes;Station/Swivel;ST10/Swivel/Speed;\"{SwivelSpeed}\";1500,5;2026-11-27 14:03:12;1;Good;opc.tcp://plant:4840", lines[4]);
+        Assert.Equal($"no;Station/Number;ST10/StationNumber;\"{StationNumber}\";;;0;;opc.tcp://plant:4840", lines[5]);
+        Assert.Equal("no;Station/Broken;;;;;0;'NodeId' has no RootNodeId.;opc.tcp://plant:4840", lines[6]);
     }
 
     // Review 2026-11-27: with several servers a row of the CSV could not be told to its server.
@@ -133,11 +133,16 @@ public class BindingCheckTests
         var a = new BindingCheckRow(null, "Station/Swivel", SwivelSpeed, "ST10/Swivel/Speed") { Server = "Line A" };
         var b = new BindingCheckRow(null, "Station/Swivel", SwivelSpeed, "ST10/Swivel/Speed") { Server = "Line B" };
 
-        var lines = BindingCheck.ToCsv([a, b], "opc.tcp://a:4840, opc.tcp://b:4840", DateTime.Now, CultureInfo.InvariantCulture)
+        var c = new BindingCheckRow(null, "Station/Loose", SwivelSpeed, "ST10/Swivel/Speed");
+
+        var lines = BindingCheck.ToCsv([a, b, c], ["opc.tcp://a:4840", "opc.tcp://b:4840"], DateTime.Now, CultureInfo.InvariantCulture)
             .Split(Environment.NewLine);
 
-        Assert.StartsWith("no,Station/Swivel,Line A,", lines[4]);
-        Assert.StartsWith("no,Station/Swivel,Line B,", lines[5]);
+        Assert.Equal("Server,\"opc.tcp://a:4840, opc.tcp://b:4840\"", lines[0]);
+        Assert.EndsWith(",Line A", lines[4]);
+        Assert.EndsWith(",Line B", lines[5]);
+        // Review 2026-12-02: a row of no server got the list of all of them.
+        Assert.EndsWith(",", lines[6]);
     }
 
     // Review 2026-11-27: the value went through a double, "0012" became 12 and an integer above 2^53 was rounded.
@@ -152,10 +157,10 @@ public class BindingCheckTests
         var row = Row(SwivelSpeed);
         row.Take(Read(SwivelSpeed, value), DateTime.Now);
 
-        var line = BindingCheck.ToCsv([row], "opc.tcp://plant:4840", DateTime.Now, CultureInfo.GetCultureInfo("de-DE")).Split(Environment.NewLine)[4];
+        var line = BindingCheck.ToCsv([row], ["opc.tcp://plant:4840"], DateTime.Now, CultureInfo.GetCultureInfo("de-DE")).Split(Environment.NewLine)[4];
 
         // The NodeId holds a semicolon and is quoted: counted from the end.
-        Assert.Equal(cell, line.Split(';')[^4]);
+        Assert.Equal(cell, line.Split(';')[^5]);
     }
 
     // Review 2026-11-27: a binding the server cannot resolve is the one the check should show.

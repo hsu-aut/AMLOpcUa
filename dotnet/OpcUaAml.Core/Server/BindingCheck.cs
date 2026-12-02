@@ -131,24 +131,26 @@ public static class BindingCheck
     }
 
     /// <summary>
-    /// The check as CSV for <paramref name="culture"/>'s spreadsheet: the server and the time, then a line per row
-    /// with its server (the row's where several are checked, else <paramref name="server"/>) and the value as the
-    /// server gave it.
+    /// The check as CSV for <paramref name="culture"/>'s spreadsheet: the servers and the time, then a line per row
+    /// with the value as the server gave it and, last, its server: the row's own, else the one server checked;
+    /// with several, a row of none is left empty (review 2026-12-02). Last, so a spreadsheet reading by position
+    /// finds the columns where they were before the column came (review 2026-12-02).
     /// </summary>
-    public static string ToCsv(IEnumerable<BindingCheckRow> rows, string server, DateTime at, CultureInfo? culture = null)
+    public static string ToCsv(IEnumerable<BindingCheckRow> rows, IReadOnlyList<string> servers, DateTime at, CultureInfo? culture = null)
     {
         culture ??= CultureInfo.CurrentCulture;
         var separator = Csv.Separator(culture);
+        var only = servers.Count == 1 ? servers[0] : "";
         var text = new StringBuilder();
-        Csv.Line(text, separator, ("Server", false), (server, false));
+        Csv.Line(text, separator, ("Server", false), (string.Join(", ", servers), false));
         Csv.Line(text, separator, ("Checked at", false), (Time(at), false));
         text.Append(Environment.NewLine);
-        Csv.Line(text, separator, ("Checked", false), ("Element", false), ("Server", false), ("Variable", false), ("NodeId", false), ("Value", false),
-            ("Last change", false), ("Changes", false), ("Status", false));
+        Csv.Line(text, separator, ("Checked", false), ("Element", false), ("Variable", false), ("NodeId", false), ("Value", false),
+            ("Last change", false), ("Changes", false), ("Status", false), ("Server", false));
         foreach (var r in rows)
-            Csv.Line(text, separator, (r.Checked ? "yes" : "no", false), (r.Element, false), (r.Server is { Length: > 0 } own ? own : server, false),
+            Csv.Line(text, separator, (r.Checked ? "yes" : "no", false), (r.Element, false),
                 (r.Variable, false), (r.Address?.ToString() ?? "", false), Csv.Value(r.Value, culture), (r.Last is { } last ? Time(last) : "", false),
-                (r.Changes.ToString(CultureInfo.InvariantCulture), true), (r.Problem ?? r.Status, false));
+                (r.Changes.ToString(CultureInfo.InvariantCulture), true), (r.Problem ?? r.Status, false), (r.Server is { Length: > 0 } own ? own : only, false));
         return text.ToString();
     }
 
