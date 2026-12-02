@@ -210,17 +210,40 @@ public sealed class ReadOnlyHttpServerLimitTests
         var idle = new List<TcpClient>();
         try
         {
-            for (var i = 0; i < ReadOnlyHttpServer.MaxConnectionsPerAddress + 10; i++)
+            // This computer may hold more than another (the browser and the editor's own page), still not all.
+            for (var i = 0; i < ReadOnlyHttpServer.MaxConnectionsFromThisComputer; i++)
             {
                 var c = new TcpClient();
                 await c.ConnectAsync(IPAddress.Loopback, server.Port);
                 idle.Add(c);
             }
-            await Task.Delay(500);
+            await Task.Delay(300);
+            using var more = new TcpClient();
+            await more.ConnectAsync(IPAddress.Loopback, server.Port);
 
-            Assert.True(server.Open <= ReadOnlyHttpServer.MaxConnectionsPerAddress, server.Open.ToString());
-            Assert.True(ReadOnlyHttpServer.MaxConnectionsPerAddress < ReadOnlyHttpServer.MaxConnections);
+            // Second review 2026-12-02: one more was dropped without a word; it is told to come back.
+            var stream = more.GetStream();
+            stream.ReadTimeout = 5000;
+            var answer = await new StreamReader(stream).ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.StartsWith("HTTP/1.1 503", answer);
+            Assert.Contains("Retry-After: ", answer);
+            Assert.True(server.Open <= ReadOnlyHttpServer.MaxConnectionsFromThisComputer, server.Open.ToString());
+            Assert.True(ReadOnlyHttpServer.MaxConnectionsPerAddress < ReadOnlyHttpServer.MaxConnectionsFromThisComputer);
+            Assert.True(ReadOnlyHttpServer.MaxConnectionsFromThisComputer < ReadOnlyHttpServer.MaxConnections);
         }
         finally { idle.ForEach(c => c.Dispose()); }
+    }
+
+    // Second review 2026-12-02: the failure is said in the language of the page.
+    [Fact]
+    public async Task A_failed_answer_speaks_the_language_given()
+    {
+        await using var server = await LivePageServer.StartAsync(0, network: false, "Anlage", _ => throw new InvalidOperationException("x"));
+        server.Texts = new HttpTexts("Die Antwort schlug fehl.", "Zu viele Verbindungen.");
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+
+        var body = await (await http.GetAsync($"http://127.0.0.1:{server.Port}/values?t={server.Token}")).Content.ReadAsStringAsync();
+
+        Assert.Equal("Die Antwort schlug fehl.", body);
     }
 }

@@ -200,7 +200,8 @@ What changes for you after the update, beyond the new commands:
   (`http://…`) is not fetched, and the log says so.
 - The live values page and the AAS served live answer a failure with a plain
   "The answer failed" and write the reason into the plugin's log, not to the
-  client; one computer may hold at most 16 of their 64 connections at once.
+  client; another computer may hold at most 16 of their 64 connections at once, this computer 48,
+  and one more is answered 503 with Retry-After.
 
 ## [0.5.3] - 2026-11-21
 

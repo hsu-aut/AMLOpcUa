@@ -19,9 +19,10 @@ close the plugin or end the editor.
 | Asset Administration Shell, served live | **Asset Administration Shell…** › serve | 48481 | as the live page | Who knows the address with its key (first path segment). HTTP without TLS; reading only (AAS API, Part 2) |
 | Pipe for assistants (AML MCP server) | on by default while a document with a file is open (**Settings ▾ › Let assistants read bound values**) | named pipe, no TCP port | this computer, this Windows user only (`CurrentUserOnly`) | Programs of the same user; they can read the bound values of the open document, nothing else; each question is logged |
 
-The two HTTP servers answer at most 64 connections at once and at most 16 from one address, give
-each two seconds for its request, and answer a failure with a plain "The answer failed" (the reason
-goes to the plugin's log). Their key keeps chance visitors out; it is not a password, and it travels
+The two HTTP servers answer at most 64 connections at once, at most 16 from another computer and 48
+from this one (a browser opens several); one more is answered "503, try again" with Retry-After. They
+give each connection two seconds for its request and answer a failure with a plain "The answer
+failed", in the plugin's language (the reason goes to the plugin's log). Their key keeps chance visitors out; it is not a password, and it travels
 in clear text: in a network, use them only where everybody who can listen may read the values.
 
 The graphical modeler runs in WebView2 from a virtual host name inside the editor; it opens no port.

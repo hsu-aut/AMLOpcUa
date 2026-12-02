@@ -39,6 +39,11 @@ public partial class OpcUaPlugin
     /// keeps running until the new one has started: a port that is taken leaves it as it was
     /// (review 2026-11-29). At its own port it stops first.
     /// </summary>
+    /// <summary>What the live page and the AAS server say themselves, in the plugin's language.</summary>
+    private static HttpTexts ServerTexts() => new(
+        L.T("The answer failed. The log of the program serving this says why."),
+        L.T("Too many connections from this computer; try again in a few seconds."));
+
     internal async Task<LivePageServer> StartLivePageAsync(int port, bool network)
     {
         var old = _livePage;
@@ -47,6 +52,7 @@ public partial class OpcUaPlugin
         var texts = new LivePageTexts(L.German ? "de" : "en", L.T("Connecting …"), L.T("No values"), L.T("value(s), read"), L.T("from"), L.T("No answer"));
         var page = await LivePageServer.StartAsync(port, network, L.T("Live values: {0}", title), ValuesForPageAsync, texts);
         page.Log = message => PluginLog.Warn("Live values page: " + message);
+        page.Texts = ServerTexts();
         if (_livePage is { } running && !ReferenceEquals(running, page)) await running.DisposeAsync();
         _livePage = page;
         PluginLog.Info($"Live values page started at {string.Join(", ", page.Urls.Select(u => u.Split('?')[0]))}{(network ? ", to the network" : "")}.");

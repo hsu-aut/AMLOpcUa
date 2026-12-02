@@ -11,6 +11,13 @@ using System.Text;
 
 namespace OpcUaAml.Server;
 
+/// <summary>What the server says itself, in the language of the page: a failed answer, and too many connections.</summary>
+public sealed record HttpTexts(string Failed, string Busy)
+{
+    public static HttpTexts English { get; } = new("The answer failed. The log of the program serving this says why.",
+        "Too many connections from this computer; try again in a few seconds.");
+}
+
 /// <summary>An answer: status, content type, body, and headers of its own (each ending in CRLF).</summary>
 public sealed record HttpAnswer(int Status, string ContentType, string Body, string ExtraHeaders = "");
 
@@ -21,6 +28,12 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
 
     /// <summary>Connections one address may hold at once, so one computer cannot take them all (review 2026-12-02).</summary>
     public const int MaxConnectionsPerAddress = 16;
+
+    /// <summary>Connections this computer may hold: the browser beside the editor opens several, and the editor's pages too.</summary>
+    public const int MaxConnectionsFromThisComputer = 48;
+
+    /// <summary>The texts of the server's own answers; English unless the plugin gives its language.</summary>
+    public HttpTexts Texts { get; set; } = HttpTexts.English;
 
     /// <summary>Told why an answer failed; the client is told only that it did (review 2026-12-02).</summary>
     public Action<string>? Log { get; set; }
@@ -77,7 +90,7 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
         // Named by what was asked, not by the address: that carries the key.
         try { Log?.Invoke($"Answering {what} failed: {ex.GetType().Name}: {ex.Message}"); }
         catch (Exception) { /* the client is answered all the same */ }
-        return "The answer failed. The log of the program serving this says why.";
+        return Texts.Failed;
     }
 
     /// <summary>Starts taking connections; called once the server is ready to answer.</summary>
@@ -120,7 +133,8 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
             if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
             if (!Take(address))
             {
-                client.Dispose();
+                // Told to come back, not dropped without a word (second review 2026-12-02).
+                _ = Task.Run(() => RefuseAsync(client));
                 continue;
             }
             if (Interlocked.Increment(ref _open) > MaxConnections)
@@ -134,12 +148,27 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
         }
     }
 
+    /// <summary>Answers 503 with Retry-After at once, without waiting for the request, and closes.</summary>
+    private async Task RefuseAsync(TcpClient client)
+    {
+        try
+        {
+            using (client)
+            using (var writing = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token))
+            {
+                writing.CancelAfter(WriteTime);
+                await WriteAsync(client.GetStream(), new HttpAnswer(503, "text/plain; charset=utf-8", Texts.Busy, "Retry-After: 2\r\n"), writing.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException) { }
+    }
+
     private bool Take(IPAddress address)
     {
         lock (_byAddress)
         {
             _byAddress.TryGetValue(address, out var held);
-            if (held >= MaxConnectionsPerAddress) return false;
+            if (held >= (IPAddress.IsLoopback(address) ? MaxConnectionsFromThisComputer : MaxConnectionsPerAddress)) return false;
             _byAddress[address] = held + 1;
             return true;
         }

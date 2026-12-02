@@ -1362,6 +1362,8 @@ internal static class De
         ["The server stopped after {0} value(s): {1}. The values before are shown."] = "Der Server brach nach {0} Wert(en) ab: {1}. Die Werte davor werden gezeigt.",
         ["Manual on this computer"] = "Handbuch auf diesem Computer",
         ["The manual of this version as the plugin brings it, for reading without a network: shown in Explorer, opened with any text editor."] = "Das Handbuch dieser Version, wie das Plugin es mitbringt, zum Lesen ohne Netz: im Explorer gezeigt, mit jedem Texteditor zu öffnen.",
+        ["The answer failed. The log of the program serving this says why."] = "Die Antwort schlug fehl. Das Protokoll des Programms, das dies bereitstellt, sagt warum.",
+        ["Too many connections from this computer; try again in a few seconds."] = "Zu viele Verbindungen von diesem Computer; versuche es in ein paar Sekunden wieder.",
         ["Save diagnostics…"] = "Diagnose speichern…",
         ["One zip for support: the logs, the settings without user names, the versions and the servers connected. Nothing is sent; you decide whom to give it."] = "Eine Zip-Datei für den Support: die Protokolle, die Einstellungen ohne Benutzernamen, die Versionen und die verbundenen Server. Nichts wird gesendet; du entscheidest, wem du sie gibst.",
         ["AMLOpcUa version {0}"] = "AMLOpcUa Version {0}",
