@@ -1744,7 +1744,7 @@ internal static class De
         ["AASX package (*.aasx)|*.aasx|AAS JSON (*.json)|*.json"] = "AASX-Paket (*.aasx)|*.aasx|AAS-JSON (*.json)|*.json",
         ["Asset Administration Shell…"] = "Verwaltungsschale…",
         ["The bindings below the element selected in the editor as Asset Administration Shells with an Asset Interfaces Description and a Mapping Configuration, so that an AAS runtime keeps the values live; as AASX or JSON."] = "Die Bindungen unter dem im Editor gewählten Element als Verwaltungsschalen mit Asset Interfaces Description und Mapping Configuration, damit eine AAS-Laufzeit die Werte live hält; als AASX oder JSON.",
-        ["{0} is not connected and the document names no address of it: the interface has no base."] = "{0} ist nicht verbunden, und das Dokument nennt keine Adresse dafür: Die Schnittstelle hat keine Basisadresse.",
+        ["{0} is not connected and the document names no address of it: the interface has no base and no mapping."] = "{0} ist nicht verbunden, und das Dokument nennt keine Adresse dafür: Die Schnittstelle hat keine Basisadresse und keine Zuordnung.",
         ["{0} is not connected: its base is the address the document names, its security is to be chosen (auto_sc)."] = "{0} ist nicht verbunden: Die Basisadresse ist die im Dokument genannte, die Sicherheit wählt der Client (auto_sc).",
         ["{0}: {1} Left out."] = "{0}: {1} Weggelassen.",
         ["{0}: the binding names no node. Left out."] = "{0}: Die Bindung nennt keinen Knoten. Weggelassen.",

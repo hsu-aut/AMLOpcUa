@@ -332,6 +332,41 @@ public class AasExportTests
         Assert.Equal([("InterfaceOPCUA", "Drill_Speed"), ("InterfaceOPCUA_2", "Belt")], seen);
     }
 
+    // Review 2026-11-30: a mapping for an interface without an address had the runtime connect to nothing.
+    [Theory]
+    [InlineData(AimcVersion.V1_0)]
+    [InlineData(AimcVersion.V2_0)]
+    public void An_interface_without_an_address_gets_no_mapping(AimcVersion version)
+    {
+        var (doc, line, _, _) = Document();
+        Bound(line.InternalElement["Drilling"]!, "Belt", Node("1200", "urn:unknown:PLC"));
+
+        var result = Export(doc, line, aimc: version);
+        var env = Verified(result.Environment);
+
+        var configurations = Child<Aas.ISubmodelElementList>(Submodel(env, "AssetInterfacesMappingConfiguration").SubmodelElements, "MappingConfigurations");
+        var mapped = configurations.Value!.Cast<Aas.ISubmodelElementCollection>().SelectMany(c => version == AimcVersion.V1_0
+            ? Child<Aas.ISubmodelElementList>(c.Value, "MappingSourceSinkRelations").Value!.Cast<Aas.IRelationshipElement>().Select(r => r.First.Keys[^1].Value)
+            : Child<Aas.ISubmodelElementList>(c.Value, "Sources").Value!.Cast<Aas.ISubmodelElementCollection>()
+                .Select(s => Child<Aas.IReferenceElement>(s.Value, "Source").Value!.Keys[^1].Value)).ToList();
+        Assert.Equal(["Drill_Speed"], mapped);
+        Assert.Contains(result.Notes, n => n.Format == AasNoteTexts.NoAddress);
+        // The description stays: what the interface offers is known, only where to reach it is not.
+        Assert.Equal(2, Submodel(env, "AssetInterfacesDescription").SubmodelElements!.Count);
+    }
+
+    [Theory]
+    [InlineData(AimcVersion.V1_0)]
+    [InlineData(AimcVersion.V2_0)]
+    public void A_shell_whose_only_interface_has_no_address_has_an_empty_mapping(AimcVersion version)
+    {
+        var (doc, line, _, _) = Document();
+
+        var env = Verified(Export(doc, line, aimc: version, servers: new AasServer("Other PLC", "opc.tcp://plc2:4840", false, "urn:other:PLC")).Environment);
+
+        Assert.Null(Child<Aas.ISubmodelElementList>(Submodel(env, "AssetInterfacesMappingConfiguration").SubmodelElements, "MappingConfigurations").Value);
+    }
+
     // 2026-12-01 (user): the asset's id from the element: GlobalAssetId, else ProductInstanceUri (as an attribute, or as
     // a child element with a Value, as OPC UA DI is taken into a document), else urn:aml:<ID>; a SerialNumber as a
     // specific asset id beside it.
