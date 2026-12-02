@@ -2,11 +2,18 @@ name: build and test
 
 # Every branch and every pull request: 130 commits once went out without CI having
 # seen them, because it ran for main, tags and pull requests to main only.
+# A branch of this repository is built by its push; its pull request would build it
+# a second time, so the jobs run for pull requests from forks only (their pushes do not
+# reach this repository). A newer push to the same branch cancels the run before it.
 on:
   push:
     branches: ['**']
     tags: ['v*']
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -20,6 +27,7 @@ env:
 jobs:
   windows:
     # Windows, because the plugin targets net8.0-windows and WPF.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
     steps:
       # Both repositories side by side, as the plugin project expects
@@ -146,6 +154,7 @@ jobs:
     # (checked by hand in a Debian container, 2026-12-01). The test projects
     # stay on Windows: the plugin's are WPF, and the core's have not been run on
     # Linux yet; so a build and two runs of uaaml as a smoke test.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -170,7 +179,7 @@ jobs:
     # Only this job may write, and only for a version tag that matches the
     # package version.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: windows
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -200,7 +209,7 @@ jobs:
     # API key is stored in the repository. A version on nuget.org cannot be replaced,
     # so the environment can require an approval before this job runs.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: windows
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     environment: nuget.org
     permissions:
