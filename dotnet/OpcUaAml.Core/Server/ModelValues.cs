@@ -97,7 +97,15 @@ public static class ModelValues
             }
             string normal;
             try { normal = Typed(info, model); }
-            catch (ValueEntryException ex) { rows.Add(Row(ModelValueState.NotAValue, ex)); continue; }
+            catch (ValueEntryException ex)
+            {
+                var invalid = Row(ModelValueState.NotAValue, ex);
+                // Still a value of the model for the variable: beside another, which is to be written is not clear
+                // (review 2026-11-26). Its own text, apart from every typed one.
+                typed[invalid] = "\0" + model;
+                rows.Add(invalid);
+                continue;
+            }
             var row = Row(normal == plant ? ModelValueState.Same : ModelValueState.Differs);
             typed[row] = normal;
             rows.Add(row);

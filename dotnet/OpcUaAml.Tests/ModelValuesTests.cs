@@ -190,6 +190,33 @@ public class ModelValuesTests : IAsyncLifetime
         Assert.All(rows, r => Assert.False(r.Writable));
     }
 
+    // Review 2026-11-26: a text that is no value was left out of the conflict, so the other element's value was written.
+    [Fact]
+    public async Task Two_elements_for_one_variable_contradict_each_other_even_when_one_text_is_no_value()
+    {
+        var doc = Document(out var machine);
+        Bound(machine, "SpeedA", Speed, "7.5");
+        Bound(machine, "SpeedB", Speed, "fast");
+
+        var rows = await ModelValues.CompareAsync(doc, _client, null);
+
+        Assert.All(rows, r => Assert.Equal(ModelValueState.Conflict, r.State));
+        Assert.All(rows, r => Assert.False(r.Writable));
+        Assert.NotNull(rows.Single(r => r.What == "SpeedB").Problem);
+    }
+
+    [Fact]
+    public async Task Two_elements_with_the_same_text_that_is_no_value_do_not_contradict()
+    {
+        var doc = Document(out var machine);
+        Bound(machine, "SpeedA", Speed, "fast");
+        Bound(machine, "SpeedB", Speed, "fast");
+
+        var rows = await ModelValues.CompareAsync(doc, _client, null);
+
+        Assert.All(rows, r => Assert.Equal(ModelValueState.NotAValue, r.State));
+    }
+
     [Fact]
     public async Task Two_elements_with_the_same_value_for_one_variable_agree()
     {
