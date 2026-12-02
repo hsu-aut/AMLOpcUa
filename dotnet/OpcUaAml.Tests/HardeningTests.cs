@@ -146,6 +146,33 @@ public class HardeningTests
         finally { Directory.Delete(folder, recursive: true); }
     }
 
+    // Second review 2026-12-02: every part of the container was held to the limits, also those never read
+    // (geometry, pictures); only the root document is read, so only it is.
+    [Fact]
+    public void A_container_is_read_whatever_its_other_parts_hold()
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-amlx-").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "plant.amlx");
+            var document = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+            document.CAEXFile.InstanceHierarchy.Append("Plant");
+            using (var package = Package.Open(path, FileMode.Create))
+            {
+                var root = package.CreatePart(new Uri("/plant.aml", UriKind.Relative), "model/vnd.automationml+xml");
+                using (var s = root.GetStream()) document.SaveToStream(true).CopyTo(s);
+                package.CreateRelationship(root.Uri, TargetMode.Internal, "http://schemas.automationml.org/container/relationship/RootDocument");
+                var blank = package.CreatePart(new Uri("/geometry/blank.dae", UriKind.Relative), "model/vnd.collada+xml", CompressionOption.Maximum);
+                using (var s = new StreamWriter(blank.GetStream())) s.Write(new string(' ', 4 * 1024 * 1024));
+            }
+
+            var read = NodeSetImporter.ReadContainer(path);
+
+            Assert.NotNull(read.CAEXFile.InstanceHierarchy["Plant"]);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
     [Fact]
     public void A_descriptor_that_unpacks_to_far_more_than_it_holds_is_no_package()
     {

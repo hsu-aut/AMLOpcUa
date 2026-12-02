@@ -147,14 +147,31 @@ public static class NodeSetImporter
         lock (EngineGate) return CAEXDocument.LoadFromFile(amlPath);
     }
 
-    /// <summary>A part of an .amlx unpacked (the root is read into memory), and the whole.</summary>
-    private const long MaxContainerPart = 1024L * 1024 * 1024, MaxContainer = 4L * 1024 * 1024 * 1024;
+    /// <summary>The root document of an .amlx unpacked at most: it is read into memory.</summary>
+    private const long MaxContainerPart = 1024L * 1024 * 1024;
+
+    /// <summary>Holds the zip entry of the container's root document to the limits of <see cref="SafeZip"/>.</summary>
+    private static void CheckRoot(string amlxPath)
+    {
+        Uri? root;
+        using (var package = System.IO.Packaging.Package.Open(amlxPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var relation = package.GetRelationshipsByType("http://schemas.automationml.org/container/relationship/RootDocument").FirstOrDefault();
+            root = relation == null ? null : System.IO.Packaging.PackUriHelper.ResolvePartUri(relation.SourceUri, relation.TargetUri);
+        }
+        if (root == null) return;
+        using var zip = System.IO.Compression.ZipFile.OpenRead(amlxPath);
+        var name = Uri.UnescapeDataString(root.OriginalString.TrimStart('/'));
+        var entry = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, name, StringComparison.OrdinalIgnoreCase));
+        if (entry != null) SafeZip.Check(entry, MaxContainerPart);
+    }
 
     /// <summary>Reads the root CAEX document of an .amlx container.</summary>
     public static CAEXDocument ReadContainer(string amlxPath)
     {
-        // A container that unpacks to far more than it holds is not opened (review 2026-12-02).
-        try { SafeZip.Check(amlxPath, MaxContainerPart, MaxContainer); }
+        // A root document that unpacks to far more than it holds is not read (review 2026-12-02); the other
+        // parts (geometry, pictures) are not read here, so they are not held to it (second review).
+        try { CheckRoot(amlxPath); }
         catch (InvalidDataException ex) { throw new ImportException($"'{amlxPath}': {ex.Message}", ex); }
         using var container = new AutomationMLContainer(amlxPath, FileMode.Open, FileAccess.Read);
         var root = container.RootDocumentStream()
