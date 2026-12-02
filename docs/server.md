@@ -441,6 +441,89 @@ hang off the object above their variable by HasCondition only, with NodeIds
 NodeSet has it, and each such object is a root notifier. The NodeSet file is
 not changed.
 
+### Behave like a PLC
+
+A client that works against the plain practice plant may still fail on a real
+controller: it opens too many sessions or monitored items, does not follow
+continuation points, cannot decode a structure, or takes a Bad value for a
+good one. **`uaaml serve --nodeset <file> --like s7`**
+(`NodeSetServerOptions.Like = PlcProfile.S7`) makes the practice plant behave
+as a small Siemens S7-1500 does, so that shows on a desk. Without `--like`
+nothing changes; the plugin's practice plant never uses it.
+
+The limits are those of a small S7-1500 (CPU 1511, 1513), the lower figure
+where Siemens' depend on CPU and firmware; a client that keeps within them
+keeps within every S7-1500. `--limit <name>=<n>` changes one
+(`PlcLimits.With`), as `--limit MaxSessions=3`.
+
+| Limit | `--like s7` | Kept by | Beyond it |
+|---|---|---|---|
+| `MaxSessions` | 10 | stack | CreateSession: BadTooManySessions |
+| `MaxSubscriptionsPerSession` | 10 | this build | CreateSubscription: BadTooManySubscriptions |
+| `MaxMonitoredItems` (whole server) | 1000 | this build | each item beyond: BadTooManyMonitoredItems, the others are created |
+| `MaxBrowseContinuationPoints` (per session) | 5 | stack | a sixth drops the oldest, which is then BadContinuationPointInvalid |
+| `MaxReferencesPerNode` | 1000 | this build | Browse returns that many and a continuation point, whatever the client asks |
+| `MaxNodesPerRead` / `Write` | 1000 / 1000 | stack | the request: BadTooManyOperations |
+| `MaxNodesPerBrowse` / `TranslateBrowsePathsToNodeIds` | 500 / 500 | stack | the request: BadTooManyOperations |
+| `MaxNodesPerRegisterNodes` | 1000 | stack | the request: BadTooManyOperations |
+| `MaxMonitoredItemsPerCall` | 500 | stack | the request: BadTooManyOperations |
+| `MaxNodesPerMethodCall` | 100 | stack | the request: BadTooManyOperations |
+| `MaxMessageSize` | 1 MiB | stack | a larger response: BadResponseTooLarge |
+
+The OperationLimits, `MaxBrowseContinuationPoints`, `MaxSessions`,
+`MaxSubscriptionsPerSession` and `MaxMonitoredItems` are advertised under
+Server/ServerCapabilities. The stack's client reads the OperationLimits when it
+connects and splits its requests by them; a request that ignores them is
+refused whole.
+
+The profile adds the PLC's data blocks in the namespace
+`http://hsu-hh.de/UA/AMLOpcUa/PlcLike/`: below Objects/PLC_1/DataBlocksGlobal
+one block per station of the model (objects named ST10…, else one
+`DB_Station1`) with `Status`, of the UDT `StationStatus` (Running, Mode,
+CycleCount, CycleTime, Message, LastCycleEnd), and `LastCycleEnd`, of the S7
+date and time `DTL` (YEAR to NANOSECOND). NodeIds as an S7 writes them:
+`"DB_ST10"."Status"`, the types `DT_"DTL"`, their encodings `TE_"DTL"`. Both
+types are subtypes of Structure with a DataTypeDefinition and a binary
+encoding, so a client with a complex type system (the stack's
+`Opc.Ua.Client.ComplexTypes`) decodes them; with `--simulate` each station
+ends a cycle every five seconds. `--sensor-faults` (with `--simulate`) breaks
+one moving value after another every two minutes for 15 seconds
+(BadSensorFailure).
+
+`--application-uri <uri>` takes a PLC's own ApplicationUri instead of
+`urn:AMLOpcUa:…`; two plants on two ports may then have the same one, as two
+PLCs of one project do that nobody renamed. A plant started again on the same
+port with the same `pki` folder keeps its certificate.
+
+**Control file.** `--control <file>` follows a file while the plant serves;
+each line appended is done, its result printed:
+
+| Line | Does |
+|---|---|
+| `status <node> <status>` | the variable reports this status until another is set: `bad-sensor` (BadSensorFailure), `bad-device`, `bad-comm`, `bad-config`, `bad-out-of-service`, `uncertain-last` (UncertainLastUsableValue), `uncertain-eu` (UncertainEngineeringUnitsExceeded), `uncertain-sensor`, a name as `BadSensorFailure`, a number as `0x808D0000`, or `good`. A Bad value and the last usable one stay where they were, others move on. |
+| `namespace <uri> [<variable>]` | adds the namespace while the plant runs, with a Double variable in it below Objects (an online change): the server's NamespaceArray has it at once, a client's table when it reads it again |
+| `quit` | stops serving |
+
+Lines starting with `#` are skipped, so are the lines already in the file when
+the plant starts (a `quit` left from the last run would stop it at once).
+
+```powershell
+uaaml serve --nodeset examples\mps500\MPS500.NodeSet2.xml --simulate --like s7 --control plant.ctl
+# in a second window: the drill spindle's sensor breaks, then works again
+Add-Content plant.ctl 'status nsu=http://hsu-hh.de/UA/MPS500/;i=1167 bad-sensor'
+Add-Content plant.ctl 'status nsu=http://hsu-hh.de/UA/MPS500/;i=1167 good'
+```
+
+Tests call the same through `NodeSetServerHost.SetStatus`, `AddNamespace` and
+`Control`.
+
+**Cutting the line.** The tests take `TcpRelay` (in `dotnet/TestSupport`,
+linked into both test projects, never shipped) between client and plant:
+`Cut()` stops forwarding silently, as a dead Wi-Fi does (the sockets stay
+open, a read times out, what was sent comes through after `Restore()`;
+`Cut(TimeSpan)` restores itself), `Drop()` closes every connection with a
+reset and refuses new ones until `Restore()`.
+
 ## Passing a document on
 
 A mirrored document says where its servers are: the server element carries

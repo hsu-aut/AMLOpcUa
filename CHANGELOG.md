@@ -90,6 +90,7 @@ minor versions.
   hidden feature asks to turn it on.
 - **The practice plant's speeds can be written**: the variables `Speed` of
   its drives; a written speed stays, where the measured values move on.
+- `uaaml serve --nodeset … --like s7`: the practice plant behaves as a small S7-1500 does, with its limits (10 sessions, 10 subscriptions per session, 1000 monitored items, 5 browse continuation points, 1000 references per node, OperationLimits advertised and kept, 1 MiB messages; `--limit` changes one), data blocks with structures (a station UDT and the DTL, decodable by a client with a complex type system) and, with `--sensor-faults`, a broken sensor now and then; `--application-uri` takes a PLC's own; `--control <file>` makes values Bad or Uncertain, adds a namespace while it runs, or quits (docs/server.md, "Behave like a PLC"). The plugin's practice plant stays as it was.
 
 ### Changed
 
