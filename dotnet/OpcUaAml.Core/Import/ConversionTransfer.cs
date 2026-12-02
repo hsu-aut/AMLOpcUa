@@ -14,10 +14,11 @@ namespace OpcUaAml.Import;
 
 public static class ConversionTransfer
 {
+    // The duration in ticks: through seconds a double lost a tick now and then (review 2026-12-02).
     private sealed record Description(
         List<string> LoadedModels,
         List<string> Warnings,
-        double DurationSeconds,
+        long DurationTicks,
         bool FromCache,
         List<string> CatalogNotes);
 
@@ -32,7 +33,7 @@ public static class ConversionTransfer
     {
         lock (NodeSetImporter.EngineGate) result.Document.SaveToFile(amlPath, true);
         var description = new Description(result.LoadedModels.ToList(), result.Warnings.ToList(),
-            result.Duration.TotalSeconds, result.FromCache, catalogNotes.ToList());
+            result.Duration.Ticks, result.FromCache, catalogNotes.ToList());
         File.WriteAllText(DescriptionPath(amlPath), JsonSerializer.Serialize(description, Json));
     }
 
@@ -54,7 +55,7 @@ public static class ConversionTransfer
         var info = NodeSetInfo.TryRead(nodeSetPath)
             ?? throw new ImportException($"'{nodeSetPath}' is not an OPC UA NodeSet (no UANodeSet root element).");
         var result = new ConversionResult(NodeSetImporter.ReadDocument(amlPath), info, description.LoadedModels,
-            description.Warnings, TimeSpan.FromSeconds(description.DurationSeconds), description.FromCache);
+            description.Warnings, TimeSpan.FromTicks(description.DurationTicks), description.FromCache);
         return (result, description.CatalogNotes);
     }
 }
