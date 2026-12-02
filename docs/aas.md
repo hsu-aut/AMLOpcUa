@@ -89,6 +89,9 @@ one per binding, `first` the AID property, `second` the BoundValues property. Se
 Source (a reference to the AID property, `SourceId` = its idShort) and one Sink (a reference to the
 BoundValues property, `SinkId` the same). No transformation.
 
+An interface whose `base` has no value gets no mapping in either version: a runtime would connect to
+nothing. Its AID interface stays, and the message says it has no address.
+
 Both carry the same pairs, so the one converts into the other without loss for what the plugin writes:
 each 1.0 relation becomes a 2.0 configuration with one source and one sink, and back (2.0's polling
 interval aside). A 2.0 configuration with several sources or a transformation has no 1.0 form.

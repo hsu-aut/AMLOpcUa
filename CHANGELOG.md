@@ -115,6 +115,34 @@ minor versions.
 - **Watch limits** never reported an overflowing sensor: a value of plus or
   minus infinity counted as one that cannot tell the limit. Infinity beyond a
   finite limit is out now; NaN still tells nothing.
+- **Write model values to the plant…** left "Comparing the model's values with
+  the plant …" in the status line while its window was open, and for good when
+  it was closed without writing. The status line now says how many values
+  differ, and after closing without writing that nothing was written.
+- **Write model values to the plant…** wrote one element's value to a variable
+  that another element, bound to the same variable, gave a text that is no
+  value of its type: such a text was left out of the conflict. Different texts
+  for one variable are a conflict now, valid or not.
+- **Connect all** connected a server the document names only by its address
+  with the switch **Secure** of the connection band, off for the practice
+  plant, so without security and without asking. A server is connected secured
+  now unless it was connected without security before.
+- The CSV of **Check bindings** and of **Watch limits** passed each value
+  through a floating point number: `0012` became `12`, an integer above 2^53
+  lost its last digits. The value is written as the server gave it, with the
+  spreadsheet's decimal sign. Both files have a column **Server** now, so a
+  row can be told to its server where several are connected.
+- **Bind from signal list** took an element bound to the same NodeId on another
+  server for bound already, so twin plants with the same NodeIds could not be
+  bound from one list. The server is compared too.
+- **History…**: a server that stopped partway with a bad status showed the
+  values it gave before under "The server gave no history"; the line now says
+  it stopped after them, with the status code. A value without any time was
+  drawn in the year 1; it is left out and counted. **Show** read a time whose
+  start was not before its end; it refuses that now.
+- **Asset Administration Shell…** and `uaaml aas` wrote a mapping (AIMC 1.0 and
+  2.0) for an interface without an address, which has a runtime connect to
+  nothing. Such an interface is described, but not mapped.
 
 ## [0.5.3] - 2026-11-21
 

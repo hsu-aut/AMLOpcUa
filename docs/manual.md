@@ -833,7 +833,9 @@ document's bindings name servers that are not connected, the status bar
 offers **Connect all (n more servers in the document)**. It connects a server
 it knows the address of, and that needs no user, without asking; for the
 others one window asks for address, **Secure**, user and password. An address
-left empty skips that server.
+left empty skips that server. A server is connected secured unless it was
+connected without security before; the switch **Secure** of the connection
+band does not carry over to the servers of the document.
 
 With several servers connected, the status bar offers **Assign bindings…**
 for the bindings that name no server; after **+** or **Connect all** has
@@ -1261,11 +1263,15 @@ for the variable (HistoryRead is not in its AccessLevel); the menu asks the
 server when clicked and says so in the status line.
 
 The window reads the last 10 minutes at first; **last hour**, **today** and
-**from … to …** (local times as `2026-11-26 10:30`) read another time. A
+**from … to …** (local times as `2026-11-26 10:30`, the first before the
+second) read another time. A
 curve shows numbers, and booleans as steps; texts and other values are
 listed only. The table holds time (local), value and status, the newest
 first. At most 10 000 values are read; the line below says when there are
-more. **Save as CSV…** writes them with the time in ISO 8601 UTC, as
+more. A server that stops partway with an error leaves the values it gave
+before; the line below says it stopped and names the status code. A value
+the server gives without any time is left out and counted there.
+**Save as CSV…** writes them with the time in ISO 8601 UTC, as
 **Save values…** does.
 
 A history held by another server than the PLC's, a historian with NodeIds
@@ -1302,7 +1308,10 @@ selects its element in the editor, where a wrong binding is put right as
 usual; the list follows a binding changed meanwhile, and that row loses its
 tick. **Start again** counts every change from zero and keeps the ticks.
 **Save…** writes the list as CSV with the server, the time and each
-row's status, a simple record, not a commissioning protocol. **End** closes the list;
+row's server and status, a simple record, not a commissioning protocol.
+A row's server is its name where several are checked, the address
+otherwise; a value is written as the server gave it (`0012` stays `0012`,
+long integers keep every digit), with the decimal sign of the spreadsheet. **End** closes the list;
 disconnecting or opening another document ends it too.
 
 Nothing is written into the document. The check belongs to the feature
@@ -1330,7 +1339,8 @@ watched. A value out already when the watch begins went out then. A bad
 value, or one that cannot tell (a text for a range), changes nothing.
 
 Clicking a row selects its element in the editor. **Save…** writes the
-rows as CSV with the server and the time. Limits and bindings changed in
+rows as CSV with the server and the time, each row with its server and the
+value as the server gave it, as **Check bindings** does. Limits and bindings changed in
 the plugin or the editor are followed within two seconds. Disconnecting or
 opening another document ends the watch. Nothing is written into the
 document or the plant: an alarm made with **Create alarm…** is raised only
@@ -1404,16 +1414,18 @@ and in the plant, and a note:
 | read only | cannot be | the server lets the variable only be read, as a measured value |
 | no value in the model | cannot be | the element's `Value` is empty |
 | the reason, such as "'many' is not a whole number." | cannot be | the model's text is no value of the variable's type; the forms are those of **Write value…** |
-| another element bound to it holds another value | cannot be | several elements bound to one variable hold different values: which one the plant is to get is yours to settle in the model |
+| another element bound to it holds another value | cannot be | several elements bound to one variable hold different values, also where one of them is no value of the variable's type: which one the plant is to get is yours to settle in the model |
 | the variable cannot be read | cannot be | the server has no such variable, or the binding names a namespace it lacks, with the status code |
 | the plant's value cannot be read | no, can be ticked | the server knows the variable but answered the read with its status code |
 
-The line below counts what will be written. **Write** writes the ticked
-rows; a PLC may act on them at once. The window then stays open, compares
-again and notes for each row written `written` or why the server refused it
-(`refused: the server does not let it be written`, or its status code). The
-status line says how many were written and refused. Nothing in the document
-changes.
+While the window is open the status line says how many of the values
+differ from the plant's. The line below counts what will be written.
+**Write** writes the ticked rows; a PLC may act on them at once. The window
+then stays open, compares again and notes for each row written `written` or
+why the server refused it (`refused: the server does not let it be
+written`, or its status code). The status line says how many were written
+and refused, or, closed without writing, that nothing was written. Nothing
+in the document changes.
 
 ### Check the server against its types
 
