@@ -90,7 +90,7 @@ public static class SignalListTexts
     {
         SignalRowState.Found => L.T("found"),
         SignalRowState.BoundAlready => L.T("bound so already"),
-        SignalRowState.BoundElsewhere => L.T("bound to another variable; ticked, it is bound to this one"),
+        SignalRowState.BoundElsewhere => L.T("bound to another variable or server; ticked, it is bound to this one"),
         SignalRowState.ElementMissing => L.T("no such element in the model"),
         SignalRowState.ElementAmbiguous => L.T("several elements: choose one"),
         SignalRowState.VariableMissing => L.T("no such variable on the server"),

@@ -1126,7 +1126,7 @@ or by its name. Case does not count. Each row says what it found:
 |---|---|
 | found | ticked, bound when you choose Bind |
 | bound so already | nothing to do |
-| bound to another variable | not ticked; ticked, it is bound to this one instead |
+| bound to another variable or server | not ticked; ticked, it is bound to this one instead (the same NodeId on another server counts as another variable) |
 | bound another way already | an aml-opcua-variable or a BPR DataVariable; not bound a second time |
 | no such element, no such variable | the name or path is nowhere |
 | several elements, several variables | choose one in the row |
@@ -1423,7 +1423,7 @@ and in the plant, and a note:
 | read only | cannot be | the server lets the variable only be read, as a measured value |
 | no value in the model | cannot be | the element's `Value` is empty |
 | the reason, such as "'many' is not a whole number." | cannot be | the model's text is no value of the variable's type; the forms are those of **Write value…** |
-| another element bound to it holds another value | cannot be | several elements bound to one variable hold different values, also where one of them is no value of the variable's type: which one the plant is to get is yours to settle in the model |
+| another element bound to it holds another value | cannot be | several elements bound to one variable hold different values, also where one of them is no value of the variable's type, which the row then says too: which one the plant is to get is yours to settle in the model |
 | the variable cannot be read | cannot be | the server has no such variable, or the binding names a namespace it lacks, with the status code |
 | the plant's value cannot be read | no, can be ticked | the server knows the variable but answered the read with its status code |
 

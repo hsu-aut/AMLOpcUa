@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using Aml.Editor.Plugin.OpcUa;
+using Aml.Editor.Plugin.OpcUa.Localization;
 using Aml.Engine.CAEX;
 using OpcUaAml.Addressing;
 using OpcUaAml.Binding;
@@ -225,5 +226,19 @@ public class SignalListPluginTests
         });
 
         Assert.Equal(SignalRowState.Found, state);
+    }
+}
+
+/// <summary>What a row of the signal list says (review 2026-12-02).</summary>
+public class SignalListNoteTests
+{
+    // An element bound to the same NodeId on another server is BoundElsewhere too since the server is compared.
+    [Fact]
+    public void Bound_elsewhere_names_another_server_too()
+    {
+        var german = L.German;
+        L.German = false;
+        try { Assert.Contains("server", SignalListTexts.Note(SignalRowState.BoundElsewhere)); }
+        finally { L.German = german; }
     }
 }

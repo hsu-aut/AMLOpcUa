@@ -1424,7 +1424,7 @@ internal static class De
         ["Variables"] = "Variablen",
         ["a row above binds this element"] = "eine Zeile darüber bindet dieses Element",
         ["bound so already"] = "schon so gebunden",
-        ["bound to another variable; ticked, it is bound to this one"] = "an eine andere Variable gebunden; angehakt, wird es an diese gebunden",
+        ["bound to another variable or server; ticked, it is bound to this one"] = "an eine andere Variable oder einen anderen Server gebunden; angehakt, wird es an diese gebunden",
         ["found"] = "gefunden",
         ["no such element in the model"] = "kein solches Element im Modell",
         ["no such variable on the server"] = "keine solche Variable auf dem Server",
