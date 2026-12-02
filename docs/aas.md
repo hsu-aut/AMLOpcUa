@@ -77,7 +77,9 @@ programs that act on AID and AIMC read 1.0 only: FA³ST Service (its AIMC proces
 Checked with the practice plant running (2026-11-30, with shells the export wrote, AIMC 1.0 and 2.0): FA³ST 1.4.0-SNAPSHOT with AIMC 1.0 connected by the AID alone and kept the
 value live, with 2.0 it left the mapping aside; AAS-Camel-DMP (AAU, commit 67d26f8, on Eclipse BaSyx)
 with AIMC 2.0 kept it live (once the properties carried the template's semanticId and the security was
-`nosec_sc`, as the export now writes them); with 1.0 it left the mapping aside. The shells served live keep the version they were started with until stopped.
+`nosec_sc`, as the export now writes them); with 1.0 it left the mapping aside. With a whole station (`examples/aas-runtimes`, 2026-12-02: the processing
+station's 37 values bound by `uaaml bind`) both wrote all 37 values and kept the 32 the plant changes moving;
+FA³ST writes a LocalizedText into a string property in Java's form (`LocalizedText[locale=null, text=…]`). The shells served live keep the version they were started with until stopped.
 
 **1.0** (IDTA 02027-1-0): `MappingConfigurations` holds one configuration per interface: an
 `InterfaceReference` to the AID interface and `MappingSourceSinkRelations`, a list of RelationshipElements,

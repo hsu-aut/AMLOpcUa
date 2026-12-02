@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CAEXFile SchemaVersion="3.0" FileName="model.aml" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.dke.de/CAEX">
+  <SuperiorStandardVersion>AutomationML 2.1</SuperiorStandardVersion>
+  <InstanceHierarchy Name="Plant">
+    <Version>1.0.0</Version>
+    <InternalElement Name="ProcessingStation" ID="82a4a930-72cf-4ed9-a697-5c13c881ca98">
+      <InternalElement Name="Manufacturer" ID="ddc48030-dfaf-59db-bd42-dd4cbce32a13">
+        <Attribute Name="Value" AttributeDataType="xs:string" />
+      </InternalElement>
+      <InternalElement Name="Model" ID="7c68c0d5-d8d5-59b8-b0cd-12fe261912ae">
+        <Attribute Name="Value" AttributeDataType="xs:string" />
+      </InternalElement>
+      <InternalElement Name="SerialNumber" ID="9f4e9a9a-f831-5e81-90d4-6dd3ed68f2b0">
+        <Attribute Name="Value" AttributeDataType="xs:string" />
+      </InternalElement>
+      <InternalElement Name="StationNumber" ID="9b0c8919-faa7-5e51-a14a-f0f91bfb7f1d">
+        <Attribute Name="Value" AttributeDataType="xs:string" />
+      </InternalElement>
+      <InternalElement Name="State" ID="f81a0985-546b-5ec2-a863-bffe62a09f3b">
+        <Attribute Name="Value" AttributeDataType="xs:string" />
+      </InternalElement>
+      <InternalElement Name="CycleCount" ID="b1af3825-130b-5e8e-9f86-125d380267d0">
+        <Attribute Name="Value" AttributeDataType="xs:unsignedInt" />
+      </InternalElement>
+      <InternalElement Name="PartsProduced" ID="358c7f65-6438-545a-8ca9-8656bc485fb5">
+        <Attribute Name="Value" AttributeDataType="xs:unsignedInt" />
+      </InternalElement>
+      <InternalElement Name="CycleTime" ID="4c81eff3-a66b-5bb7-b028-2f3c67f209b9">
+        <Attribute Name="Value" AttributeDataType="xs:double" Unit="s" />
+      </InternalElement>
+      <InternalElement Name="Ready" ID="1d1971d3-4ad8-52a1-8138-f5a39b44847f">
+        <Attribute Name="Value" AttributeDataType="xs:boolean" />
+      </InternalElement>
+      <InternalElement Name="IndexingTable" ID="c22ae506-b09e-59d3-9b1e-78b7fd1e3f85">
+        <InternalElement Name="Ready" ID="c745d4e2-e1d7-5397-97cf-19f546fbf29e">
+          <Attribute Name="Value" AttributeDataType="xs:boolean" />
+        </InternalElement>
+        <InternalElement Name="IndexDrive" ID="e2ce104c-fae2-5a30-99a4-36c8b26f929c">
+          <InternalElement Name="Moving" ID="c782d9da-0b4c-5312-813c-16a24a5d16be">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+          <InternalElement Name="Position" ID="d772695f-d14f-5151-ab06-3ac2800dcc3e">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="deg" />
+          </InternalElement>
+          <InternalElement Name="Speed" ID="63a8bb25-e092-5ecd-b93f-58bbaa538b4e">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="1/min" />
+          </InternalElement>
+        </InternalElement>
+        <InternalElement Name="IndexSensor" ID="cc3ec4d5-c0e8-5f7a-8eaf-be58817235b1">
+          <InternalElement Name="Signal" ID="b1a66dbf-9353-5739-b8c8-17c0f45ccf36">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+        </InternalElement>
+      </InternalElement>
+      <InternalElement Name="ClampingUnit" ID="fb1e833a-2d12-5669-a0a3-1334fab1a988">
+        <InternalElement Name="Ready" ID="668a7fea-69d5-5562-a882-7505f7b9a5eb">
+          <Attribute Name="Value" AttributeDataType="xs:boolean" />
+        </InternalElement>
+        <InternalElement Name="ClampCylinder" ID="0a611779-f328-5d17-b45a-79930c1d12b8">
+          <InternalElement Name="Moving" ID="52203dc7-aff9-5c6d-98b8-a23b022f43d5">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+          <InternalElement Name="Position" ID="3e8c691a-01f5-5462-9807-5e3af73b0eae">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="mm" />
+          </InternalElement>
+        </InternalElement>
+      </InternalElement>
+      <InternalElement Name="Drill" ID="52d0ed96-8621-5e75-8395-97305e884543">
+        <InternalElement Name="Ready" ID="bb7144a5-1711-5a84-9d5b-d407968b5bac">
+          <Attribute Name="Value" AttributeDataType="xs:boolean" />
+        </InternalElement>
+        <InternalElement Name="Spindle" ID="0c04c683-692f-5fce-b1c2-103c9ecca67b">
+          <InternalElement Name="Moving" ID="a04cf289-053f-5072-86a6-902ed0e18841">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+          <InternalElement Name="Position" ID="75fceb75-2551-5a62-9203-694f9f15a6de">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="mm" />
+          </InternalElement>
+          <InternalElement Name="SpindleSpeed" ID="48211331-5e15-53ce-b00d-1797791a628d">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="1/min" />
+          </InternalElement>
+        </InternalElement>
+        <InternalElement Name="ZAxis" ID="acca2dbd-2098-5b09-9e74-9c2cb2eb9ab6">
+          <InternalElement Name="Moving" ID="fda653eb-9aaa-5af3-9f9f-e56c480e515b">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+          <InternalElement Name="Position" ID="5bc2676e-9da8-5202-8add-f517b4471215">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="mm" />
+          </InternalElement>
+          <InternalElement Name="Speed" ID="df6da00c-fe67-5016-a1e2-d49c2ea630f5">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="mm/s" />
+          </InternalElement>
+        </InternalElement>
+        <InternalElement Name="ZEndSensor" ID="ef35f586-6cf5-5ead-a4be-2a1aac6e7456">
+          <InternalElement Name="Signal" ID="275f8faf-1473-5b6b-9b27-a00f774bd9bb">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+        </InternalElement>
+      </InternalElement>
+      <InternalElement Name="TestingUnit" ID="ed6a2e05-29ad-5d36-9d1a-d9600ac1d500">
+        <InternalElement Name="Ready" ID="1236c151-8b7d-5189-bd80-30fd1fc82aa5">
+          <Attribute Name="Value" AttributeDataType="xs:boolean" />
+        </InternalElement>
+        <InternalElement Name="ProbeCylinder" ID="9c2af4d5-dce7-5ab4-8301-22b48ca874f0">
+          <InternalElement Name="Moving" ID="0fba9f4b-9c0e-5170-b999-ee76eb957d8c">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+          <InternalElement Name="Position" ID="bfeb74b3-761c-5cd7-893a-e0da4e2fe99d">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="mm" />
+          </InternalElement>
+        </InternalElement>
+        <InternalElement Name="DepthProbe" ID="64683c35-d566-5ede-86d3-7b474adc14a7">
+          <InternalElement Name="Signal" ID="5139af75-4aa9-5bfa-af52-96f7769a1d8f">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+        </InternalElement>
+      </InternalElement>
+      <InternalElement Name="HandlingUnit" ID="c08096a1-e14e-548a-9f94-f9fe88aeb545">
+        <InternalElement Name="Ready" ID="b6f2ca0d-71db-5cf8-a28e-df93d1e1066a">
+          <Attribute Name="Value" AttributeDataType="xs:boolean" />
+        </InternalElement>
+        <InternalElement Name="TransferCylinder" ID="c0db8a1a-0a7a-5f79-b6f4-5f9a97f00410">
+          <InternalElement Name="Moving" ID="9b79b0e4-9b7a-5f11-b73f-90aae2f6064f">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+          <InternalElement Name="Position" ID="647900cc-9125-59bb-993c-daa8d04088b2">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="mm" />
+          </InternalElement>
+        </InternalElement>
+      </InternalElement>
+      <InternalElement Name="Control" ID="5300add9-3298-5f41-b0a6-60bf61bdc779">
+        <InternalElement Name="Ready" ID="bc2928f7-34e5-59e0-92a2-fc1047f216d0">
+          <Attribute Name="Value" AttributeDataType="xs:boolean" />
+        </InternalElement>
+        <InternalElement Name="PLC" ID="3535f056-9285-5c2f-91d7-6853e3f92030">
+          <InternalElement Name="Online" ID="4b800e4e-21e8-5c7c-aa34-91c24e84f228">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+          <InternalElement Name="CpuLoad" ID="ce1a7c64-f94e-5998-8fde-70aa8df721bb">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="%" />
+          </InternalElement>
+        </InternalElement>
+        <InternalElement Name="ValveTerminal" ID="3b1ef237-a3ad-5c6a-bac7-ed41fd7d948a">
+          <InternalElement Name="Online" ID="7819f20a-5c60-515a-b2bc-95a623090111">
+            <Attribute Name="Value" AttributeDataType="xs:boolean" />
+          </InternalElement>
+          <InternalElement Name="CpuLoad" ID="948bbdc3-a5e9-5e35-8a77-a33323da5eea">
+            <Attribute Name="Value" AttributeDataType="xs:double" Unit="%" />
+          </InternalElement>
+        </InternalElement>
+      </InternalElement>
+    </InternalElement>
+  </InstanceHierarchy>
+</CAEXFile>
