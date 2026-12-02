@@ -46,6 +46,7 @@ public partial class OpcUaPlugin
         var title = _document?.CAEXFile.InstanceHierarchy.FirstOrDefault()?.Name is { Length: > 0 } name ? name : "AMLOpcUa";
         var texts = new LivePageTexts(L.German ? "de" : "en", L.T("Connecting …"), L.T("No values"), L.T("value(s), read"), L.T("from"), L.T("No answer"));
         var page = await LivePageServer.StartAsync(port, network, L.T("Live values: {0}", title), ValuesForPageAsync, texts);
+        page.Log = message => PluginLog.Warn("Live values page: " + message);
         if (_livePage is { } running && !ReferenceEquals(running, page)) await running.DisposeAsync();
         _livePage = page;
         PluginLog.Info($"Live values page started at {string.Join(", ", page.Urls.Select(u => u.Split('?')[0]))}{(network ? ", to the network" : "")}.");

@@ -102,15 +102,16 @@ public sealed class LivePageServerTests : IAsyncLifetime
         await Assert.ThrowsAsync<HttpRequestException>(() => _http.GetAsync($"http://127.0.0.1:{port}/"));
     }
 
-    // Values the plugin cannot give are said on the page, not a broken connection.
+    // Values the plugin cannot give are said on the page, not a broken connection; why goes to the
+    // log, not to whoever asks (review 2026-12-02).
     [Fact]
-    public async Task A_failing_value_source_gives_a_server_error_with_its_reason()
+    public async Task A_failing_value_source_gives_a_server_error()
     {
         await using var failing = await LivePageServer.StartAsync(0, network: false, "x", _ => throw new InvalidOperationException("no document"));
         var response = await _http.GetAsync($"http://127.0.0.1:{failing.Port}/values?t={failing.Token}");
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Contains("no document", await response.Content.ReadAsStringAsync());
+        Assert.Contains("The answer failed", await response.Content.ReadAsStringAsync());
     }
 
     // Review 2026-11-29 (I3): a plugin that does not answer in time is said, within the
@@ -179,5 +180,47 @@ public sealed class LivePageServerTests : IAsyncLifetime
 
         Assert.Contains("lang=\"de\"", html);
         Assert.Contains("Verbinde …", html);
+    }
+}
+
+/// <summary>What the read-only HTTP servers give away and how much one computer may take (review 2026-12-02).</summary>
+public sealed class ReadOnlyHttpServerLimitTests
+{
+    [Fact]
+    public async Task A_failed_answer_says_no_details_and_logs_them()
+    {
+        var logged = new List<string>();
+        await using var server = await LivePageServer.StartAsync(0, network: false, "Plant",
+            _ => throw new InvalidOperationException(@"C:\Users\someone\secret.aml is locked"));
+        server.Log = logged.Add;
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+
+        var response = await http.GetAsync($"http://127.0.0.1:{server.Port}/values?t={server.Token}");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.DoesNotContain("secret", body);
+        Assert.Contains(logged, l => l.Contains("secret.aml is locked", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task One_computer_cannot_take_every_connection()
+    {
+        await using var server = await LivePageServer.StartAsync(0, network: false, "Plant", _ => Task.FromResult("{}"));
+        var idle = new List<TcpClient>();
+        try
+        {
+            for (var i = 0; i < ReadOnlyHttpServer.MaxConnectionsPerAddress + 10; i++)
+            {
+                var c = new TcpClient();
+                await c.ConnectAsync(IPAddress.Loopback, server.Port);
+                idle.Add(c);
+            }
+            await Task.Delay(500);
+
+            Assert.True(server.Open <= ReadOnlyHttpServer.MaxConnectionsPerAddress, server.Open.ToString());
+            Assert.True(ReadOnlyHttpServer.MaxConnectionsPerAddress < ReadOnlyHttpServer.MaxConnections);
+        }
+        finally { idle.ForEach(c => c.Dispose()); }
     }
 }

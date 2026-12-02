@@ -19,6 +19,12 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
     /// <summary>Connections served at once; one more is closed at once (a slow or silent client cannot gather them).</summary>
     public const int MaxConnections = 64;
 
+    /// <summary>Connections one address may hold at once, so one computer cannot take them all (review 2026-12-02).</summary>
+    public const int MaxConnectionsPerAddress = 16;
+
+    /// <summary>Told why an answer failed; the client is told only that it did (review 2026-12-02).</summary>
+    public Action<string>? Log { get; set; }
+
     private const int MaxRequest = 8 * 1024;
     private static readonly TimeSpan RequestTime = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan WriteTime = TimeSpan.FromSeconds(3);
@@ -26,6 +32,9 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
     private int _open;
+
+    /// <summary>Connections held now by each address.</summary>
+    private readonly Dictionary<IPAddress, int> _byAddress = new();
 
     public int Port { get; }
 
@@ -57,6 +66,18 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
         else listener = new TcpListener(IPAddress.Loopback, port);
         listener.Start();
         return listener;
+    }
+
+    /// <summary>
+    /// What a client is told when answering <paramref name="what"/> failed: that it did, not why, as the
+    /// message may name a path or a server; the why goes to <see cref="Log"/> (review 2026-12-02).
+    /// </summary>
+    protected string Failure(Exception ex, string what)
+    {
+        // Named by what was asked, not by the address: that carries the key.
+        try { Log?.Invoke($"Answering {what} failed: {ex.GetType().Name}: {ex.Message}"); }
+        catch (Exception) { /* the client is answered all the same */ }
+        return "The answer failed. The log of the program serving this says why.";
     }
 
     /// <summary>Starts taking connections; called once the server is ready to answer.</summary>
@@ -95,17 +116,46 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
             catch (OperationCanceledException) { return; }
             catch (ObjectDisposedException) { return; }
             catch (SocketException) when (_stop.IsCancellationRequested) { return; }
-            if (Interlocked.Increment(ref _open) > MaxConnections)
+            var address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address ?? IPAddress.None;
+            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+            if (!Take(address))
             {
-                Interlocked.Decrement(ref _open);
                 client.Dispose();
                 continue;
             }
-            _ = Task.Run(() => ServeAsync(client));
+            if (Interlocked.Increment(ref _open) > MaxConnections)
+            {
+                Interlocked.Decrement(ref _open);
+                Give(address);
+                client.Dispose();
+                continue;
+            }
+            _ = Task.Run(() => ServeAsync(client, address));
         }
     }
 
-    private async Task ServeAsync(TcpClient client)
+    private bool Take(IPAddress address)
+    {
+        lock (_byAddress)
+        {
+            _byAddress.TryGetValue(address, out var held);
+            if (held >= MaxConnectionsPerAddress) return false;
+            _byAddress[address] = held + 1;
+            return true;
+        }
+    }
+
+    private void Give(IPAddress address)
+    {
+        lock (_byAddress)
+        {
+            if (!_byAddress.TryGetValue(address, out var held)) return;
+            if (held <= 1) _byAddress.Remove(address);
+            else _byAddress[address] = held - 1;
+        }
+    }
+
+    private async Task ServeAsync(TcpClient client, IPAddress address)
     {
         try
         {
@@ -123,9 +173,10 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
                 else
                     try { answer = await AnswerAsync(request.Value.Method, request.Value.Target).ConfigureAwait(false); }
                     // Whatever went wrong in answering, the client gets an answer, not a closed connection.
+                    // What failed is logged, not sent: a message may name a path or a server (review 2026-12-02).
                     catch (Exception ex) when (ex is not OperationCanceledException || !_stop.IsCancellationRequested)
                     {
-                        answer = new HttpAnswer(500, "text/plain; charset=utf-8", "The answer failed: " + ex.Message);
+                        answer = new HttpAnswer(500, "text/plain; charset=utf-8", Failure(ex, "a request"));
                     }
                 using var writing = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 writing.CancelAfter(WriteTime);
@@ -136,7 +187,11 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
         {
             // The client went, took too long or sent too much, or the server stopped: nothing to answer.
         }
-        finally { Interlocked.Decrement(ref _open); }
+        finally
+        {
+            Interlocked.Decrement(ref _open);
+            Give(address);
+        }
     }
 
     private static async Task<(string Method, string Target)?> ReadRequestAsync(NetworkStream stream, CancellationToken ct)

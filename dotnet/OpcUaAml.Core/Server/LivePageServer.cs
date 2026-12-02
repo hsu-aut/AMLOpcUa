@@ -93,7 +93,7 @@ public sealed class LivePageServer : ReadOnlyHttpServer
         }
         catch (TimeoutException) { return new HttpAnswer(504, "text/plain; charset=utf-8", "The plugin did not answer in time.", PageHeaders); }
         catch (OperationCanceledException) when (!Stopping.IsCancellationRequested) { return new HttpAnswer(504, "text/plain; charset=utf-8", "The plugin did not answer in time.", PageHeaders); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { return new HttpAnswer(500, "text/plain; charset=utf-8", ex.Message, PageHeaders); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return new HttpAnswer(500, "text/plain; charset=utf-8", Failure(ex, "the values"), PageHeaders); }
     }
 }
 

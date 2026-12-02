@@ -157,6 +157,19 @@ minor versions.
   2.0) for an interface without an address, which has a runtime connect to
   nothing. Such an interface is described, but not mapped.
 
+### Security
+
+- Signal lists from Excel, external libraries and XML text compared in NodeSets
+  are read without a DTD, as NodeSets and documents already were.
+- An .xlsx signal list, an .amlx container and a UAFX Descriptor that would
+  unpack to far more than they hold (more than 200 times their packed size for a
+  part above 1 MB, or beyond a size limit) are refused with a sentence.
+- An external library a document references on another computer (`\server\share`,
+  `file://host/`) is not opened; the log says so.
+- The live values page and the AAS served live answer a failure with a plain
+  "The answer failed" and write the reason into the plugin's log, not to the
+  client; one computer may hold at most 16 of their 64 connections at once.
+
 ## [0.5.3] - 2026-11-21
 
 ### Added

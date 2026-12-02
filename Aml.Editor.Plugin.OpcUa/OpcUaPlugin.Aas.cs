@@ -65,6 +65,7 @@ public partial class OpcUaPlugin
         var old = _aasServer;
         if (old != null && old.Port == port) await StopAasServerAsync();
         var server = await AasHttpServer.StartAsync(port, network, EnvironmentForServerAsync);
+        server.Log = message => PluginLog.Warn("AAS server: " + message);
         if (_aasServer is { } running && !ReferenceEquals(running, server)) await running.DisposeAsync();
         _aasServer = server;
         _aasServed = (element, perChild, aimc);

@@ -77,7 +77,7 @@ public sealed class AasHttpServer : ReadOnlyHttpServer
         catch (AasUnavailableException ex) { return Error(503, ex.Message); }
         catch (TimeoutException) { return Error(504, "The plugin did not answer in time."); }
         catch (OperationCanceledException) when (!Stopping.IsCancellationRequested) { return Error(504, "The plugin did not answer in time."); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { return Error(500, ex.Message); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return Error(500, Failure(ex, "the shells")); }
         return Answer(AasApi.Answer(environment, method, rest, query));
     }
 
