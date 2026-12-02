@@ -305,7 +305,11 @@ public static class LimitWatch
     private static IEnumerable<AttributeType> All(IEnumerable<AttributeType> attributes) =>
         attributes.SelectMany(a => All(a.Attribute).Prepend(a));
 
-    /// <summary>The limits that were out as CSV for <paramref name="culture"/>'s spreadsheet: the server and the time, then a line per row.</summary>
+    /// <summary>
+    /// The limits that were out as CSV for <paramref name="culture"/>'s spreadsheet: the server and the time, then a
+    /// line per row with its server (the row's where several are watched, else <paramref name="server"/>) and the
+    /// value as the server gave it.
+    /// </summary>
     public static string ToCsv(IEnumerable<LimitRow> rows, string server, DateTime at, CultureInfo? culture = null)
     {
         culture ??= CultureInfo.CurrentCulture;
@@ -314,15 +318,13 @@ public static class LimitWatch
         Csv.Line(text, separator, ("Server", false), (server, false));
         Csv.Line(text, separator, ("Saved at", false), (Time(at), false));
         text.Append(Environment.NewLine);
-        Csv.Line(text, separator, ("Since", false), ("Element", false), ("Value", false), ("Limit", false), ("State", false),
+        Csv.Line(text, separator, ("Since", false), ("Element", false), ("Server", false), ("Value", false), ("Limit", false), ("State", false),
             ("Back at", false), ("Times", false));
         foreach (var r in rows)
-        {
-            var number = double.TryParse(r.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? Csv.Number(d, culture) : null;
-            Csv.Line(text, separator, (r.Since is { } since ? Time(since) : "", false), (r.Limit.Element, false), (number ?? r.Value, number != null),
+            Csv.Line(text, separator, (r.Since is { } since ? Time(since) : "", false), (r.Limit.Element, false),
+                (r.Server is { Length: > 0 } own ? own : server, false), Csv.Value(r.Value, culture),
                 (r.Limit.Rule, false), (r.Out ? "out" : "back", false), (r.Back is { } back ? Time(back) : "", false),
                 (r.Times.ToString(CultureInfo.InvariantCulture), true));
-        }
         return text.ToString();
     }
 
