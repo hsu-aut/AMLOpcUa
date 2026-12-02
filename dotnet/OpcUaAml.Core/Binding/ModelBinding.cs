@@ -186,15 +186,22 @@ public static class ModelBinder
         CAEXDocument document, UaClient client, CancellationToken ct = default)
     {
         var resolved = new Dictionary<System.Xml.Linq.XElement, UaNodeAddress>();
+        var asked = new List<(System.Xml.Linq.XElement Node, IndirectNodeId Id)>();
         foreach (var e in document.CAEXFile.InstanceHierarchy.SelectMany(ih => ih.Descendants<InternalElementType>()))
         {
             IndirectNodeId? id;
             try { id = AnnexANodeId.IndirectOf(e); }
             catch (AddressingException) { continue; }
             if (id == null || !client.Serves(id.ServerUri)) continue;
-            try { resolved[e.Node] = (await client.ResolveAsync(id, ct).ConfigureAwait(false)) with { ServerUri = null }; }
-            catch (Exception ex) when (ex is AddressingException or Opc.Ua.ServiceResultException) { /* not on this server */ }
+            asked.Add((e.Node, id));
         }
+        if (asked.Count == 0) return resolved;
+        // All in one request (industry round P3); what the server cannot resolve is not on this server.
+        IReadOnlyList<(UaNodeAddress? Address, AddressingException? Problem)> answers;
+        try { answers = await client.ResolveManyAsync(asked.Select(a => a.Id).ToList(), ct).ConfigureAwait(false); }
+        catch (Opc.Ua.ServiceResultException) { return resolved; }
+        for (var i = 0; i < asked.Count; i++)
+            if (answers[i].Address is { } address) resolved[asked[i].Node] = address with { ServerUri = null };
         return resolved;
     }
 

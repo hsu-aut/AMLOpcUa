@@ -116,18 +116,24 @@ public static class ValueSnapshot
     {
         var indirect = new List<(InternalElementType Element, IndirectNodeId Id)>();
         var (targets, problems, skipped) = Targets(doc, client, indirect, unresolved, within);
+        var asked = new List<(InternalElementType Element, IndirectNodeId Id)>();
         foreach (var (ie, id) in indirect)
         {
             if (OtherServer(id.ServerUri, client)) { skipped++; continue; }
-            try
-            {
-                var address = await client.ResolveAsync(id, ct);
+            asked.Add((ie, id));
+        }
+        // All browse paths in one request, not one each (industry round P3).
+        var answers = await client.ResolveManyAsync(asked.Select(a => a.Id).ToList(), ct);
+        for (var i = 0; i < asked.Count; i++)
+        {
+            var ie = asked[i].Element;
+            if (answers[i].Address is { } address)
                 targets.Add(new Target(r => SetValue(ie, r), address, ie.Name, () => ie.Attribute["Value"], ie) { Key = ie.Node });
-            }
-            catch (AddressingException ex)
+            else
             {
-                problems.Add($"{ie.Name}: {ex.Message}");
-                unresolved?.Add(new Unresolved(ie, ie.Name, ex.Message));
+                var message = answers[i].Problem!.Message;
+                problems.Add($"{ie.Name}: {message}");
+                unresolved?.Add(new Unresolved(ie, ie.Name, message));
             }
         }
         return (targets, problems, skipped);

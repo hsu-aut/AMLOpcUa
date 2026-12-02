@@ -117,20 +117,17 @@ public static class ModelValues
             rangesUnknown = true;
             RangesUnreadable?.Invoke($"The ranges of {distinct.Count} variable(s) could not be read from {client.EndpointUrl}: {ex.Message}");
         }
+        // What each variable is and where it lies, for all in a few requests (industry round P3).
         var variables = new Dictionary<UaNodeAddress, (UaVariableInfo? Info, string? Path, string? Status)>();
-        foreach (var address in targets.Select(t => t.Address).Distinct())
+        var described = await client.DescribeVariablesAsync(distinct, ct);
+        var paths = await client.PathTextsAsync(distinct.Where((_, k) => described[k].Info != null).ToList(), ct);
+        for (var k = 0; k < distinct.Count; k++)
         {
-            try
-            {
-                var info = await client.DescribeVariableAsync(address, ct);
-                var path = await client.PathAsync(address, ct);
-                variables[address] = (info, string.Join("/", path.Skip(1).Select(p => p.DisplayName)), null);
-            }
-            // No such node, a namespace the server lacks, a lost connection: this row, not the comparison.
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                variables[address] = (null, null, StatusOf(ex));
-            }
+            var (info, status) = described[k];
+            // No such node or a namespace the server lacks: this row, not the comparison.
+            if (info == null) variables[distinct[k]] = (null, null, status);
+            else if (paths.TryGetValue(distinct[k], out var path)) variables[distinct[k]] = (info, path, null);
+            else variables[distinct[k]] = (null, null, "BadNodeIdUnknown");
         }
 
         var rows = new List<ModelValueRow>();
@@ -204,11 +201,16 @@ public static class ModelValues
         (await WriteEachAsync(client, rows, stopAtFirstRefusal: false, stop: ct)).Results;
 
     /// <summary>
-    /// Writes the rows one after another, as <see cref="WriteAsync"/> does, and says what happened to each:
-    /// written, refused, or not attempted. <paramref name="stop"/> is looked at between two values only,
-    /// never while a write waits for its answer, so a write sent is a write answered. With
-    /// <paramref name="stopAtFirstRefusal"/> a refusal leaves the rows after it alone. A write log that
-    /// cannot be written, or writing locked by the administrator, stops at once: nothing more is sent.
+    /// Writes the rows, as <see cref="WriteAsync"/> does, and says what happened to each: written,
+    /// refused, or not attempted. The values go in requests of growing size, one value first, then
+    /// ten, then a hundred (industry round P3: one request each made 2000 values take minutes), each
+    /// value with its own rows in the write log. <paramref name="stop"/> is looked at between two
+    /// requests only, never while one waits for its answer, so a request sent is a request answered.
+    /// With <paramref name="stopAtFirstRefusal"/> a refusal leaves the rows after its request alone;
+    /// one the client knows before sending (a variable only to be read, a text of another type) is
+    /// not sent, nor anything after it. A refusal the server gives can only come with the answer to
+    /// the whole request, so the rows sent with it are written. A write log that cannot be written,
+    /// or writing locked by the administrator, stops at once: nothing of that request is sent.
     /// <paramref name="each"/> hears each answer as it comes.
     /// </summary>
     public static async Task<ModelValueWriteReport> WriteEachAsync(UaClient client, IReadOnlyList<ModelValueRow> rows, bool stopAtFirstRefusal,
@@ -217,29 +219,39 @@ public static class ModelValues
         var written = new Dictionary<(UaNodeAddress, string), UaWriteResult>();
         var results = new List<(ModelValueRow, UaWriteResult)>();
         ModelValueWriteReport Stopped(int at, ModelValueStop why, string? problem = null) => new(results, rows.Skip(at).ToList(), why, problem);
-        for (var i = 0; i < rows.Count; i++)
+        var size = 1;
+        for (var i = 0; i < rows.Count; i += size, size = Math.Min(size * 10, ChunkSize))
         {
-            var row = rows[i];
             if (stop.IsCancellationRequested) return Stopped(i, ModelValueStop.Cancelled);
-            var text = row.ModelText ?? "";
-            if (!written.TryGetValue((row.Address, text), out var result))
+            var chunk = rows.Skip(i).Take(size).ToList();
+            // A variable that two rows share with the same value is written once.
+            var asked = chunk.Select(r => (r.Address, Text: r.ModelText ?? "")).Distinct().Where(v => !written.ContainsKey(v)).ToList();
+            IReadOnlyList<UaWriteResult?> answers;
+            // A request that fails keeps the answers of those written before it: they are on the plant.
+            try { answers = await client.WriteValuesAsync(asked, stopAtFirstRefusal, CancellationToken.None); }
+            catch (WriteAuditException ex) { return Stopped(i, ModelValueStop.LogUnavailable, ex.Message); }
+            catch (PolicyLockedException ex) { return Stopped(i, ModelValueStop.Locked, ex.Message); }
+            catch (Exception ex) { answers = asked.Select(_ => (UaWriteResult?)new UaWriteResult(false, StatusOf(ex))).ToList(); }
+            for (var k = 0; k < asked.Count; k++)
+                if (answers[k] is { } answer) written[asked[k]] = answer;
+            var refused = false;
+            for (var k = 0; k < chunk.Count; k++)
             {
-                // A row that fails keeps the answers of those written before it: they are on the plant.
-                try { result = await client.WriteValueAsync(row.Address, text, CancellationToken.None); }
-                catch (WriteAuditException ex) { return Stopped(i, ModelValueStop.LogUnavailable, ex.Message); }
-                catch (PolicyLockedException ex) { return Stopped(i, ModelValueStop.Locked, ex.Message); }
-                // No answer: the value may be on the plant; the row says so, comparing again reads it back.
-                catch (WriteOutcomeUnknownException ex) { result = new UaWriteResult(false, UaClient.UnknownStatus(ex.Status)) { Unknown = true }; }
-                catch (ValueEntryException) { result = new UaWriteResult(false, "BadTypeMismatch"); }
-                catch (Exception ex) { result = new UaWriteResult(false, StatusOf(ex)); }
-                written[(row.Address, text)] = result;
+                var row = chunk[k];
+                // Not sent: a value before it in the request was refused before sending.
+                if (!written.TryGetValue((row.Address, row.ModelText ?? ""), out var result)) return Stopped(i + k, ModelValueStop.Refused);
+                results.Add((row, result));
+                each?.Invoke(row, result);
+                refused |= !result.Good;
             }
-            results.Add((row, result));
-            each?.Invoke(row, result);
-            if (!result.Good && stopAtFirstRefusal && i + 1 < rows.Count) return Stopped(i + 1, ModelValueStop.Refused);
+            // The rows sent in the same request as a refusal are written; those after it are not attempted.
+            if (refused && stopAtFirstRefusal && i + chunk.Count < rows.Count) return Stopped(i + chunk.Count, ModelValueStop.Refused);
         }
         return new ModelValueWriteReport(results, [], ModelValueStop.None);
     }
+
+    /// <summary>The most values written in one request.</summary>
+    internal const int ChunkSize = 100;
 
     /// <summary>
     /// The status code a failure names, for a message in the user's language: the

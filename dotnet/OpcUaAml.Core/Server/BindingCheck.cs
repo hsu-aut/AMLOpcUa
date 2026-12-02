@@ -116,13 +116,13 @@ public static class BindingCheck
         var (targets, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, unresolved, ct);
         targets = ValueSnapshot.Below(targets, under);
         paths ??= new Dictionary<UaNodeAddress, string>();
-        foreach (var address in targets.Select(t => t.Address).Distinct())
-        {
-            if (paths.ContainsKey(address)) continue;
-            try { paths[address] = string.Join("/", (await client.PathAsync(address, ct)).Skip(1).Select(p => p.DisplayName)); }
-            // No such node or a namespace the server lacks: the row shows the NodeId, and the check tells the rest.
-            catch (Exception) when (!ct.IsCancellationRequested) { paths[address] = address.ToString(); }
-        }
+        // The paths of all variables not known yet in a few requests, not several each (industry round P3).
+        var open = targets.Select(t => t.Address).Distinct().Where(a => !paths.ContainsKey(a)).ToList();
+        IReadOnlyDictionary<UaNodeAddress, string> found;
+        try { found = await client.PathTextsAsync(open, ct); }
+        catch (Exception) when (!ct.IsCancellationRequested) { found = new Dictionary<UaNodeAddress, string>(); }
+        // No such node or a namespace the server lacks: the row shows the NodeId, and the check tells the rest.
+        foreach (var address in open) paths[address] = found.TryGetValue(address, out var path) ? path : address.ToString();
         var rows = targets.Select(t => new BindingCheckRow(t.Owner, PathOf(t.Owner, t.What), t.Address,
             paths[t.Address] is { Length: > 0 } p ? p : t.Address.ToString())).ToList();
         foreach (var u in unresolved.Where(u => under == null || u.Owner.Node == under.Node || u.Owner.Node.Ancestors().Contains(under.Node)))
