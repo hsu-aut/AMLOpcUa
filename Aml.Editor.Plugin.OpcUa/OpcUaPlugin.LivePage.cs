@@ -39,13 +39,20 @@ public partial class OpcUaPlugin
     /// keeps running until the new one has started: a port that is taken leaves it as it was
     /// (review 2026-11-29). At its own port it stops first.
     /// </summary>
+    /// <summary>What the live page and the AAS server say themselves, in the plugin's language.</summary>
+    private static HttpTexts ServerTexts() => new(
+        L.T("The answer failed. The log of the program serving this says why."),
+        L.T("Too many connections from this computer; try again in a few seconds."));
+
     internal async Task<LivePageServer> StartLivePageAsync(int port, bool network)
     {
         var old = _livePage;
         if (old != null && old.Port == port) await StopLivePageAsync();
         var title = _document?.CAEXFile.InstanceHierarchy.FirstOrDefault()?.Name is { Length: > 0 } name ? name : "AMLOpcUa";
         var texts = new LivePageTexts(L.German ? "de" : "en", L.T("Connecting …"), L.T("No values"), L.T("value(s), read"), L.T("from"), L.T("No answer"));
-        var page = await LivePageServer.StartAsync(port, network, L.T("Live values: {0}", title), ValuesForPageAsync, texts);
+        var page = await LivePageServer.StartAsync(port, network, L.T("Live values: {0}", title), ValuesForPageAsync, texts, Policy);
+        page.Log = message => PluginLog.Warn("Live values page: " + message);
+        page.Texts = ServerTexts();
         if (_livePage is { } running && !ReferenceEquals(running, page)) await running.DisposeAsync();
         _livePage = page;
         PluginLog.Info($"Live values page started at {string.Join(", ", page.Urls.Select(u => u.Split('?')[0]))}{(network ? ", to the network" : "")}.");
@@ -107,6 +114,14 @@ public sealed class LivePageWindow : Window
         _port.Text = (plugin.LivePage?.Port ?? OpcUaPlugin.LivePagePort).ToString(System.Globalization.CultureInfo.InvariantCulture);
         _network.Content = L.T("To the network: tablets and other computers reach it too");
         _network.IsChecked = plugin.LivePage?.Network == true;
+        // Serving to the network may be locked by the administrator (industry round P4).
+        if (!plugin.Policy.Allows(PolicyAction.NetworkServe))
+        {
+            _network.IsEnabled = false;
+            _network.IsChecked = false;
+            _network.ToolTip = OpcUaPlugin.LockedReason;
+            ToolTipService.SetShowOnDisabled(_network, true);
+        }
         System.Windows.Automation.AutomationProperties.SetName(_port, L.T("Port"));
 
         var body = new StackPanel();

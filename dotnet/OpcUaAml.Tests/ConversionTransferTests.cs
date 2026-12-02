@@ -15,14 +15,15 @@ public class ConversionTransferTests(BundledDiConversion di) : IClassFixture<Bun
         try
         {
             var aml = Path.Combine(folder, "DI.aml");
-            var original = di.Result with { Warnings = ["first warning", "second warning"], FromCache = true };
+            // A duration whose seconds a double does not hold exactly: read back through seconds it lost a tick (review 2026-12-02).
+            var original = di.Result with { Warnings = ["first warning", "second warning"], FromCache = true, Duration = TimeSpan.FromTicks(704_251_535) };
 
             ConversionTransfer.Write(original, ["catalog note"], aml);
             var (read, notes) = ConversionTransfer.Read(aml, di.Catalog.Find(Fixtures.DiUri)!.FilePath);
 
             Assert.Equal(original.LoadedModels, read.LoadedModels);
             Assert.Equal(original.Warnings, read.Warnings);
-            Assert.Equal(original.Duration.TotalMilliseconds, read.Duration.TotalMilliseconds, 3);
+            Assert.Equal(original.Duration, read.Duration);
             Assert.True(read.FromCache);
             Assert.Equal(original.NodeSet.PrimaryModel.Model.ModelUri, read.NodeSet.PrimaryModel.Model.ModelUri);
             Assert.Equal(["catalog note"], notes);

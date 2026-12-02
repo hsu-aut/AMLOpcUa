@@ -101,6 +101,11 @@ public static class ModelBindRows
 {
     public static IReadOnlyList<ModelBindRow> From(BindingPlan plan) => plan.Proposals.Select(p => new ModelBindRow(p)).ToList();
 
+    /// <summary>What is said above the table when an element of the model seems to be another object than the one found; null when none.</summary>
+    public static string? Note(BindingPlan plan) =>
+        plan.Differing.Count == 0 ? null
+            : string.Join(" ", plan.Differing.Select(d => L.T("{0} does not seem to be {1}: each name has a word the other lacks, so its values are left to check.", d.Element, d.Object)));
+
     /// <summary>The proposals to bind: the ticked rows, each with the variable chosen in it.</summary>
     public static IReadOnlyList<BindingProposal> Kept(IEnumerable<ModelBindRow> rows) =>
         rows.Where(r => r.Keep).Select(r => r.Proposal with { Variable = r.Chosen.Variable }).ToList();
@@ -148,6 +153,7 @@ public sealed class ModelBindWindow : Window
     private readonly ComboBox _models = new() { MinWidth = 260 };
     private readonly ListView _table = new();
     private readonly TextBlock _summary = DialogKit.Message();
+    private readonly TextBlock _note = new() { TextWrapping = TextWrapping.Wrap, Foreground = DialogKit.Danger, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
     private readonly Button _bind = DialogKit.Action(L.T("Bind"), primary: true);
     private BindingPlan _plan = new([], []);
     private IReadOnlyList<ModelBindRow> _rows = [];
@@ -210,6 +216,8 @@ public sealed class ModelBindWindow : Window
             DockPanel.SetDock(limit, Dock.Top);
             body.Children.Add(limit);
         }
+        DockPanel.SetDock(_note, Dock.Top);
+        body.Children.Add(_note);
         DockPanel.SetDock(_summary, Dock.Bottom);
         _summary.Margin = new Thickness(0, 8, 0, 0);
         body.Children.Add(_summary);
@@ -237,6 +245,8 @@ public sealed class ModelBindWindow : Window
         _rows = ModelBindRows.From(_plan);
         foreach (var r in _rows) r.PropertyChanged += RowChanged;
         _table.ItemsSource = _rows;
+        _note.Text = ModelBindRows.Note(_plan) ?? "";
+        _note.Visibility = _note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Summarize();
     }
 

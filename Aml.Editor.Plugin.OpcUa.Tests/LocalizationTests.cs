@@ -49,6 +49,8 @@ public class LocalizationTests
         foreach (var text in OpcUaAml.Server.ProfileTexts.All) keys.Add(text);
         // And what an AAS export could not do as asked.
         foreach (var text in OpcUaAml.Server.AasNoteTexts.All) keys.Add(text);
+        // And the texts of the files saved for people (CSV, reports).
+        foreach (var text in OpcUaAml.Server.FileTexts.All) keys.Add(text);
         return keys;
     }
 

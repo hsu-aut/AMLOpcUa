@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Aml.Editor.Plugin.OpcUa;
+using Aml.Editor.Plugin.OpcUa.Diagnostics;
 using Aml.Editor.Plugin.OpcUa.Localization;
 using OpcUaAml.Server;
 
@@ -103,7 +104,9 @@ public class AddressTreeServerTests
         // empty for good, without a word.
         var pki = Directory.CreateTempSubdirectory("opcuaaml-tree-pki-").FullName;
         bool expandable = false, collapsed = false;
-        string? status = null;
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void Keep(string line) => lines.Enqueue(line);
+        PluginLog.OnLine += Keep;
         try
         {
             OnUiThread(async () =>
@@ -116,11 +119,13 @@ public class AddressTreeServerTests
                     await plant.DisposeAsync();
 
                     item.IsExpanded = true;
-                    for (var i = 0; i < 300 && item.IsExpanded; i++) await Task.Delay(100);
+                    // Until the browse has failed and folded the node again: how long a dead server takes to
+                    // fail depends on the load, so the condition is waited for, not a fixed time (review 2026-12-02).
+                    var until = DateTime.UtcNow.AddMinutes(2);
+                    while (item.IsExpanded && DateTime.UtcNow < until) await Task.Delay(100);
 
                     expandable = item.Items.Count == 1 && item.Items[0] is string;
                     collapsed = !item.IsExpanded;
-                    status = plugin.StatusText.Text;
                 }
                 finally
                 {
@@ -128,13 +133,17 @@ public class AddressTreeServerTests
                 }
             });
         }
-        finally { Directory.Delete(pki, recursive: true); }
+        finally
+        {
+            PluginLog.OnLine -= Keep;
+            Directory.Delete(pki, recursive: true);
+        }
 
         Assert.True(expandable, "the node has no placeholder for its children any more");
         Assert.True(collapsed);
-        // Either the failed browse says so, or the connection watch, which may come first under
-        // load: both tell the server stopped answering instead of leaving the node empty unsaid.
-        Assert.Matches(@"^(The server did not answer|Connection to .+ lost; it is being restored)", status);
+        // The failed browse is told in the log, whatever the status line says last: the connection
+        // watch may write after it (review 2026-12-02: the status line is last writer wins).
+        Assert.Contains(lines, l => l.Contains("[ERROR] Browsing ", StringComparison.Ordinal) && l.Contains(" failed", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -159,9 +168,9 @@ public class AddressTreeServerTests
                     ((System.Windows.Automation.Provider.IToggleProvider)System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(box)).Toggle();
                     await plant.DisposeAsync();
 
-                    plugin.MirrorButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                    await Task.Delay(200);
-                    for (var i = 0; i < 300 && plugin.Busy.Visibility == System.Windows.Visibility.Visible; i++) await Task.Delay(100);
+                    // Awaited to its end: a fixed wait and then the busy bar polled asserted too early under load,
+                    // while taking the nodes still waited for the server that had gone (review 2026-12-02).
+                    await plugin.MirrorAsync();
 
                     hierarchies = document.CAEXFile.InstanceHierarchy.Select(h => h.Name).ToList();
                     status = plugin.StatusText.Text;

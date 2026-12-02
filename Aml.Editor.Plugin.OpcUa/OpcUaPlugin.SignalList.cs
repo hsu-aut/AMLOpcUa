@@ -73,10 +73,9 @@ public partial class OpcUaPlugin
         string? note = null;
         try
         {
+            // Their paths begin at the top, as a list names them, also below the object selected.
             var found = await ServerVariables.CollectAsync(client, start?.Address, ct: token);
-            // Their paths begin below the object selected; a list names them from the top.
-            var prefix = start == null ? [] : (await client.PathAsync(start.Address, token)).Skip(1).Select(p => p.BrowseName).ToList();
-            variables = SignalList.Rooted(found.Variables, prefix);
+            variables = found.Variables;
             if (found.Truncated) note = L.T("The search stopped after {0} variables; select a part of the server to narrow it.", found.Variables.Count);
             else if (found.Unbrowsed > 0) note = L.T("{0} node(s) of the server could not be browsed; what is below them is missing.", found.Unbrowsed);
             if (note != null) PluginLog.Warn($"Bind from signal list: {note}");
@@ -105,8 +104,8 @@ public partial class OpcUaPlugin
 
         var file = Path.GetFileName(path);
         var window = new SignalListWindow(book, file, client.EndpointUrl, start?.DisplayName ?? WholeServer(client),
-            (table, columns) => SignalList.Propose(document, table, columns, variables, client.NamespaceTable, resolved), RememberedColumns,
-            rows => SignalList.Judge(rows, resolved), note)
+            (table, columns) => SignalList.Propose(document, table, columns, variables, client.NamespaceTable, resolved, client.Serves), RememberedColumns,
+            rows => SignalList.Judge(rows, resolved, client.Serves), note)
         { Owner = Window.GetWindow(this) };
         await (ShowSignalList ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
         if (!window.Accepted || _released || !ReferenceEquals(_document, document)) return;

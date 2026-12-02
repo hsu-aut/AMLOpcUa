@@ -117,7 +117,9 @@ public partial class OpcUaPlugin
     internal async Task AddServerAsync()
     {
         if (_busy) return;
-        var window = new AddServerWindow(_settings.RecentEndpoints, _settings.UseSecurity) { Owner = Window.GetWindow(this) };
+        // Secured, whatever another server was connected with (industry round P4).
+        var window = new AddServerWindow(_settings.RecentEndpoints, true) { Owner = Window.GetWindow(this) };
+        window.Secure.IsEnabled = Policy.Allows(PolicyAction.Insecure);
         var ok = ShowAddServer != null ? ShowAddServer(window) : window.ShowDialog() == true;
         var url = window.Address.Text.Trim();
         if (!ok || url.Length == 0) return;
@@ -167,10 +169,12 @@ public partial class OpcUaPlugin
             UseSecurity = secure,
             UserName = string.IsNullOrWhiteSpace(user) ? null : user.Trim(),
             Password = password,
+            Policy = Policy, ConfirmUnsecured = ConfirmUnsecuredAsync,
         };
         return ClientPkiRoot == null ? options : new UaConnectOptions
         {
             EndpointUrl = url, UseSecurity = secure, UserName = options.UserName, Password = password, PkiRoot = ClientPkiRoot,
+            Policy = Policy, ConfirmUnsecured = ConfirmUnsecuredAsync,
         };
     }
 

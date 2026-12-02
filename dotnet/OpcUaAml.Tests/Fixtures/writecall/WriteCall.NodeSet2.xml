@@ -39,6 +39,7 @@
       <Reference ReferenceType="HasComponent">ns=1;i=1006</Reference>
       <Reference ReferenceType="HasComponent">ns=1;i=1007</Reference>
       <Reference ReferenceType="HasComponent">ns=1;i=2001</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=1010</Reference>
     </References>
   </UAObject>
 
@@ -111,6 +112,65 @@
       <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
       <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=1000</Reference>
     </References>
+  </UAVariable>
+
+  <!-- An analog setpoint with the ranges and the unit OPC 10000-8 gives it: for the range check before writing. -->
+  <UAVariable NodeId="ns=1;i=1010" BrowseName="1:Setpoint" ParentNodeId="ns=1;i=1000" DataType="Double" AccessLevel="3" UserAccessLevel="3">
+    <DisplayName>Setpoint</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=2368</Reference>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=1000</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=1011</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=1012</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=1013</Reference>
+    </References>
+    <Value><uax:Double>1200</uax:Double></Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=1011" BrowseName="EURange" ParentNodeId="ns=1;i=1010" DataType="i=884">
+    <DisplayName>EURange</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1010</Reference>
+    </References>
+    <Value>
+      <uax:ExtensionObject>
+        <uax:TypeId><uax:Identifier>i=886</uax:Identifier></uax:TypeId>
+        <uax:Body><uax:Range><uax:Low>0</uax:Low><uax:High>3000</uax:High></uax:Range></uax:Body>
+      </uax:ExtensionObject>
+    </Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=1012" BrowseName="InstrumentRange" ParentNodeId="ns=1;i=1010" DataType="i=884">
+    <DisplayName>InstrumentRange</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1010</Reference>
+    </References>
+    <Value>
+      <uax:ExtensionObject>
+        <uax:TypeId><uax:Identifier>i=886</uax:Identifier></uax:TypeId>
+        <uax:Body><uax:Range><uax:Low>-100</uax:Low><uax:High>3500</uax:High></uax:Range></uax:Body>
+      </uax:ExtensionObject>
+    </Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=1013" BrowseName="EngineeringUnits" ParentNodeId="ns=1;i=1010" DataType="i=887">
+    <DisplayName>EngineeringUnits</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1010</Reference>
+    </References>
+    <Value>
+      <uax:ExtensionObject>
+        <uax:TypeId><uax:Identifier>i=888</uax:Identifier></uax:TypeId>
+        <uax:Body>
+          <uax:EUInformation>
+            <uax:NamespaceUri>http://www.opcfoundation.org/UA/units/un/cefact</uax:NamespaceUri>
+            <uax:UnitId>4405556</uax:UnitId>
+            <uax:DisplayName><uax:Text>1/min</uax:Text></uax:DisplayName>
+            <uax:Description><uax:Text>reciprocal minute</uax:Text></uax:Description>
+          </uax:EUInformation>
+        </uax:Body>
+      </uax:ExtensionObject>
+    </Value>
   </UAVariable>
 
   <UAMethod NodeId="ns=1;i=2001" BrowseName="1:Scale" ParentNodeId="ns=1;i=1000">

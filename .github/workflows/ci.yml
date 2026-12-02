@@ -1,11 +1,19 @@
 name: build and test
 
+# Every branch and every pull request: 130 commits once went out without CI having
+# seen them, because it ran for main, tags and pull requests to main only.
+# A branch of this repository is built by its push; its pull request would build it
+# a second time, so the jobs run for pull requests from forks only (their pushes do not
+# reach this repository). A newer push to the same branch cancels the run before it.
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*']
   pull_request:
-    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -19,6 +27,7 @@ env:
 jobs:
   windows:
     # Windows, because the plugin targets net8.0-windows and WPF.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
     steps:
       # Both repositories side by side, as the plugin project expects
@@ -67,6 +76,27 @@ jobs:
         working-directory: AMLOpcUa
         run: dotnet test Aml.Editor.Plugin.OpcUa.Tests -c Release --no-build
 
+      # Known vulnerabilities of the packages, the transitive ones too; high and critical fail the build.
+      - name: Check the packages for known vulnerabilities
+        working-directory: AMLOpcUa
+        shell: pwsh
+        run: |
+          $report = dotnet list AMLOpcUa.sln package --vulnerable --include-transitive --format json | Out-String | ConvertFrom-Json
+          $found = @()
+          foreach ($project in @($report.projects)) {
+            foreach ($framework in @($project.frameworks)) {
+              foreach ($package in @($framework.topLevelPackages) + @($framework.transitivePackages)) {
+                foreach ($vulnerability in @($package.vulnerabilities)) {
+                  if ($vulnerability -and $vulnerability.severity -in @('High', 'Critical')) {
+                    $found += "$($project.path): $($package.id) $($package.resolvedVersion) $($vulnerability.severity) $($vulnerability.advisoryurl)"
+                  }
+                }
+              }
+            }
+          }
+          if ($found.Count -gt 0) { $found | ForEach-Object { Write-Host $_ }; throw "$($found.Count) package(s) with a high or critical vulnerability." }
+          Write-Host "No package with a high or critical vulnerability."
+
       # The package of 0.1.0 went out without the modeler, because the build
       # skipped it and nothing looked. A package without it is refused here.
       - name: Check the package
@@ -81,7 +111,8 @@ jobs:
                         'nodesets/Opc.Ua.NodeSet2.xml', 'nodesets/Opc.Ua.Di.NodeSet2.xml', 'modeler-assets/index.html',
                         'converter/uaaml.exe', 'converter/uaaml.dll', 'converter/uaaml.runtimeconfig.json',
                         'converter/Aml.Engine.dll', 'converter/Opc2Aml.dll', 'converter/nodesets/Opc.Ua.NodeSet2.xml',
-                        'examples/MPS500.NodeSet2.xml')
+                        'examples/MPS500.NodeSet2.xml', 'docs/manual.md', 'docs/kurzanleitung.md', 'docs/security.md',
+                        'docs/servers.md')
           foreach ($package in $packages) {
             $zip = [System.IO.Compression.ZipFile]::OpenRead($package.FullName)
             try {
@@ -118,11 +149,37 @@ jobs:
           name: Aml.Editor.Plugin.OpcUa-nupkg
           path: AMLOpcUa/build/Plugins/Aml.Editor.Plugin.OpcUa/Release/*.nupkg
 
+  linux:
+    # The core and the command line tool run without the editor, on Linux too
+    # (checked by hand in a Debian container, 2026-12-01). The test projects
+    # stay on Windows: the plugin's are WPF, and the core's have not been run on
+    # Linux yet; so a build and two runs of uaaml as a smoke test.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build the core and uaaml
+        run: |
+          dotnet build dotnet/OpcUaAml.Core -c Release
+          dotnet build dotnet/OpcUaAml.Tool -c Release
+
+      - name: Round trip of the DI NodeSet
+        working-directory: nodesets
+        run: dotnet ../dotnet/OpcUaAml.Tool/bin/Release/net8.0/uaaml.dll roundtrip Opc.Ua.Di.NodeSet2.xml --inverse
+
+      - name: Serve the practice plant for ten seconds
+        run: dotnet dotnet/OpcUaAml.Tool/bin/Release/net8.0/uaaml.dll serve --nodeset examples/mps500/MPS500.NodeSet2.xml --simulate --for 10
+
   release:
     # Only this job may write, and only for a version tag that matches the
     # package version.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: windows
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -152,7 +209,7 @@ jobs:
     # API key is stored in the repository. A version on nuget.org cannot be replaced,
     # so the environment can require an approval before this job runs.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: windows
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     environment: nuget.org
     permissions:

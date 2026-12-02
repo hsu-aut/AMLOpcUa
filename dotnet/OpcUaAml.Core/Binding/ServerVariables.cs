@@ -1,6 +1,10 @@
 // The variables of a running server a model can be bound to: browsed from a
 // start node (the Objects folder unless given), breadth first, so a node
-// reached on two ways keeps its shortest path. Left out: the server's own
+// reached on two ways keeps its shortest path. A path begins below the
+// Objects folder wherever the search starts: below ST30_Processing, the
+// drill's speed is MPS500/ST30_Processing/MD_Drilling_unit/DV_Drill_spindle/Speed
+// as when the whole server is searched, so the words of the station count
+// for binding a model the same in both. Left out: the server's own
 // nodes (the base namespace: Server object, diagnostics), methods, and the
 // properties that describe a variable rather than being a value of the plant
 // (EngineeringUnits, EURange, ...). The kind of each value is read in batches.
@@ -33,12 +37,12 @@ public static class ServerVariables
         int limit = 20000, int depth = 12, CancellationToken ct = default)
     {
         // A start node the server does not have (a typo) is an error, not a server without variables.
-        if (start != null) await client.DescribeAsync(start, ct).ConfigureAwait(false);
+        var above = start == null ? [] : await AboveAsync(client, start, ct).ConfigureAwait(false);
         var found = new List<(UaNodeAddress Address, string[] Path)>();
         var seen = new HashSet<UaNodeAddress>();
         var unbrowsed = 0;
         var queue = new Queue<(UaNodeAddress? Node, string[] Path)>();
-        queue.Enqueue((start, []));
+        queue.Enqueue((start, above));
         var truncated = false;
         while (queue.Count > 0 && !truncated)
         {
@@ -57,7 +61,7 @@ public static class ServerVariables
                     if (found.Count >= limit) { truncated = true; break; }
                     found.Add((c.Address, here));
                 }
-                if (here.Length < depth) queue.Enqueue((c.Address, here));
+                if (here.Length - above.Length < depth) queue.Enqueue((c.Address, here));
             }
         }
 
@@ -72,5 +76,24 @@ public static class ServerVariables
                 variables.Add(new ServerVariable(chunk[k].Address, chunk[k].Path, read?[k] is { Good: true } r ? r.DataType : null));
         }
         return new CollectedVariables(variables, truncated) { Unbrowsed = unbrowsed };
+    }
+
+    /// <summary>
+    /// The browse names from below the Objects (or Views) folder down to <paramref name="start"/>, its
+    /// own included; its own name alone where the server does not say what holds it.
+    /// </summary>
+    private static async Task<string[]> AboveAsync(UaClient client, UaNodeAddress start, CancellationToken ct)
+    {
+        var self = await client.DescribeAsync(start, ct).ConfigureAwait(false);
+        try
+        {
+            var path = await client.PathAsync(start, ct).ConfigureAwait(false);
+            var roots = new[] { client.FromExpanded(Opc.Ua.ObjectIds.ObjectsFolder), client.FromExpanded(Opc.Ua.ObjectIds.ViewsFolder) };
+            return path.Where(p => !roots.Contains(p.Address)).Select(p => p.BrowseName).ToArray();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [self.BrowseName];
+        }
     }
 }

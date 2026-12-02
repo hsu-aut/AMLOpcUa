@@ -245,7 +245,7 @@ public sealed class BeforeAfterWindow : Window
         if (path == null) return;
         try
         {
-            File.WriteAllText(path, ValueComparison.Csv(_changes, _beforeName, _afterName), new System.Text.UTF8Encoding(true));
+            File.WriteAllText(path, ValueComparison.Csv(_changes, _beforeName, _afterName, null, (format, args) => L.T(format, args)), new System.Text.UTF8Encoding(true));
             DialogKit.ShowInfo(_message, L.T("Saved to {0}.", path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

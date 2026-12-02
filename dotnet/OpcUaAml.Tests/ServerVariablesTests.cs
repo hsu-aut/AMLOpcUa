@@ -139,4 +139,154 @@ public class ServerVariablesTests
         Assert.True(bound >= 1);
         Assert.False(string.IsNullOrEmpty(speed.Attribute["Value"]?.Value), read.ToString());
     }
+
+    private static async Task<UaBrowseItem> StationAsync(UaClient client, string name)
+    {
+        var plant = (await client.BrowseAsync(null)).Single(i => i.BrowseName == "MPS500");
+        return (await client.BrowseAsync(plant.Address)).Single(i => i.BrowseName == name);
+    }
+
+    [Fact]
+    public async Task Variables_found_below_an_object_carry_their_path_from_the_top()
+    {
+        var (host, client) = await PracticePlantAsync();
+        await using var _ = host;
+        await using var __ = client;
+
+        var found = await ServerVariables.CollectAsync(client, (await StationAsync(client, "ST30_Processing")).Address);
+
+        Assert.Contains(found.Variables, v => v.PathText == "MPS500/ST30_Processing/MD_Drilling_unit/DV_Drill_spindle/Speed");
+        Assert.All(found.Variables, v => Assert.StartsWith("MPS500/ST30_Processing/", v.PathText));
+    }
+
+    // A model of each station of the practice plant in engineering words, as an engineer would name its parts,
+    // with no OPC UA in it; ProcessingStation is the model of the AAS example (examples/aas-runtimes/model.aml).
+    private static readonly string[] Common =
+    [
+        "Manufacturer:string", "Model:string", "SerialNumber:string", "StationNumber:string", "State:string", "CycleCount:unsignedInt",
+        "PartsProduced:unsignedInt", "CycleTime:double", "Ready:boolean",
+    ];
+
+    private static readonly string[] Control =
+    [
+        "Control/Ready:boolean", "Control/PLC/Online:boolean", "Control/PLC/CpuLoad:double", "Control/ValveTerminal/Online:boolean",
+        "Control/ValveTerminal/CpuLoad:double",
+    ];
+
+    private static readonly (string Model, string Station, string[] Values)[] Stations =
+    [
+        ("DistributingStation", "ST10_Distributing", [.. Common,
+            "Magazine/Ready:boolean", "Magazine/EjectionCylinder/Moving:boolean", "Magazine/EjectionCylinder/Position:double",
+            "Magazine/EmptySensor/Signal:boolean", "Magazine/EjectionEndSensor/Signal:boolean",
+            "TransferArm/Ready:boolean", "TransferArm/SwivelDrive/Moving:boolean", "TransferArm/SwivelDrive/Position:double",
+            "TransferArm/SwivelDrive/Speed:double", "TransferArm/VacuumGripper/Moving:boolean", "TransferArm/VacuumGripper/Position:double",
+            .. Control]),
+        ("PartsDistributingStation", "ST20_PartsDistributing", [.. Common,
+            "PartsMagazine/Ready:boolean", "PartsMagazine/FeederCylinder/Moving:boolean", "PartsMagazine/FeederCylinder/Position:double",
+            "PartsMagazine/PartSensor/Signal:boolean",
+            "PickAndPlace/Ready:boolean", "PickAndPlace/XAxis/Moving:boolean", "PickAndPlace/XAxis/Position:double", "PickAndPlace/XAxis/Speed:double",
+            "PickAndPlace/LiftCylinder/Moving:boolean", "PickAndPlace/LiftCylinder/Position:double",
+            "PickAndPlace/Gripper/Moving:boolean", "PickAndPlace/Gripper/Position:double",
+            .. Control]),
+        ("ProcessingStation", "ST30_Processing", [.. Common,
+            "IndexingTable/Ready:boolean", "IndexingTable/IndexDrive/Moving:boolean",
+            "IndexingTable/IndexDrive/Position:double", "IndexingTable/IndexDrive/Speed:double", "IndexingTable/IndexSensor/Signal:boolean",
+            "ClampingUnit/Ready:boolean", "ClampingUnit/ClampCylinder/Moving:boolean", "ClampingUnit/ClampCylinder/Position:double", "Drill/Ready:boolean",
+            "Drill/Spindle/Moving:boolean", "Drill/Spindle/Position:double", "Drill/Spindle/SpindleSpeed:double", "Drill/ZAxis/Moving:boolean",
+            "Drill/ZAxis/Position:double", "Drill/ZAxis/Speed:double", "Drill/ZEndSensor/Signal:boolean", "TestingUnit/Ready:boolean",
+            "TestingUnit/ProbeCylinder/Moving:boolean", "TestingUnit/ProbeCylinder/Position:double", "TestingUnit/DepthProbe/Signal:boolean",
+            "HandlingUnit/Ready:boolean", "HandlingUnit/TransferCylinder/Moving:boolean", "HandlingUnit/TransferCylinder/Position:double",
+            .. Control]),
+        ("AssemblyStation", "ST40_Assembly", [.. Common,
+            "Robot/Ready:boolean", "Robot/Arm/Moving:boolean", "Robot/Arm/Position:double", "Robot/Arm/Speed:double",
+            "Robot/Controller/Online:boolean", "Robot/Controller/CpuLoad:double", "Robot/Gripper/Moving:boolean", "Robot/Gripper/Position:double",
+            "PartsBuffer/Ready:boolean", "PartsBuffer/BufferSensor/Signal:boolean",
+            .. Control]),
+        ("StorageStation", "ST50_Storage", [.. Common,
+            "Rack/Ready:boolean", "StackerCrane/Ready:boolean",
+            "StackerCrane/XAxis/Moving:boolean", "StackerCrane/XAxis/Position:double", "StackerCrane/XAxis/Speed:double",
+            "StackerCrane/ZAxis/Moving:boolean", "StackerCrane/ZAxis/Position:double", "StackerCrane/ZAxis/Speed:double",
+            "StackerCrane/Gripper/Moving:boolean", "StackerCrane/Gripper/Position:double",
+            .. Control]),
+    ];
+
+    private static List<ModelSignal> SignalsOf(string model) =>
+        Stations.Single(s => s.Model == model).Values.Select(v => v.Split(':'))
+            .Select(v => new ModelSignal((model + "/" + v[0]).Split('/'), "xs:" + v[1], null)).ToList();
+
+    // AAS example 2026-12-02: against the whole plant all 37 values of the station were sure or likely; searched
+    // below ST30_Processing only 1 was, 35 were left to check and Ready got nothing, though the variables were the same.
+    [Fact]
+    public async Task A_station_searched_below_its_object_is_rated_as_against_the_whole_server()
+    {
+        var (host, client) = await PracticePlantAsync();
+        await using var _ = host;
+        await using var __ = client;
+        var signals = SignalsOf("ProcessingStation");
+
+        var whole = ModelBinder.Propose(signals, (await ServerVariables.CollectAsync(client)).Variables);
+        var below = ModelBinder.Propose(signals,
+            (await ServerVariables.CollectAsync(client, (await StationAsync(client, "ST30_Processing")).Address)).Variables);
+
+        Assert.All(whole.Proposals, p => Assert.True(p.Keep, p.ToString()));
+        for (var i = 0; i < signals.Count; i++)
+        {
+            var (w, b) = (whole.Proposals[i], below.Proposals[i]);
+            Assert.Equal(w.Variable!.Address, b.Variable?.Address);
+            Assert.True(b.Confidence >= w.Confidence, $"whole: {w}\nbelow: {b}");
+        }
+    }
+
+    // Review 2026-12-02: the model of ST30 searched below ST10 bound ST10's swivel drive to the indexing drive,
+    // its ejection cylinder to the clamp cylinder and its ejection sensor to the drill's end sensor, as likely.
+    // Below another station a model keeps nothing; only where one station's name is the other's with a word more
+    // (Distributing, PartsDistributing) the words cannot tell them apart, and what is kept there is the other
+    // station's own counterpart of the value (its Manufacturer, its magazine's Ready), no part it lacks.
+    [Fact]
+    public async Task A_station_model_searched_below_another_station_keeps_no_part_of_it()
+    {
+        var (host, client) = await PracticePlantAsync();
+        await using var _ = host;
+        await using var __ = client;
+        var below = new Dictionary<string, IReadOnlyList<ServerVariable>>();
+        foreach (var (_, station, _) in Stations)
+            below[station] = (await ServerVariables.CollectAsync(client, (await StationAsync(client, station)).Address)).Variables;
+        static IEnumerable<string> Words(string name) => NameWords.Of(name).Where(w => !char.IsDigit(w[0]));
+        static bool Counterpart(ServerVariable own, ServerVariable other) =>
+            own.Path[^1] == other.Path[^1]
+            && (!Words(own.Path[^2]).Except(Words(other.Path[^2])).Any() || !Words(other.Path[^2]).Except(Words(own.Path[^2])).Any());
+
+        var wrong = new List<string>();
+        foreach (var (model, own, _) in Stations)
+        {
+            var right = ModelBinder.Propose(SignalsOf(model), below[own]).Proposals;
+            foreach (var other in Stations.Select(s => s.Station).Where(s => s != own))
+            {
+                var alike = (own, other) is ("ST10_Distributing", "ST20_PartsDistributing") or ("ST20_PartsDistributing", "ST10_Distributing");
+                var proposals = ModelBinder.Propose(SignalsOf(model), below[other]).Proposals;
+                for (var i = 0; i < proposals.Count; i++)
+                    if (proposals[i].Keep && !(alike && Counterpart(right[i].Variable!, proposals[i].Variable!)))
+                        wrong.Add($"{model} below {other}: {proposals[i]}");
+            }
+        }
+
+        Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
+    }
+
+    [Fact]
+    public async Task Each_station_model_keeps_all_its_values_below_its_station_and_only_its_own_against_the_whole_server()
+    {
+        var (host, client) = await PracticePlantAsync();
+        await using var _ = host;
+        await using var __ = client;
+        var whole = (await ServerVariables.CollectAsync(client)).Variables;
+
+        foreach (var (model, station, _) in Stations)
+        {
+            var below = ModelBinder.Propose(SignalsOf(model), (await ServerVariables.CollectAsync(client, (await StationAsync(client, station)).Address)).Variables);
+            Assert.All(below.Proposals, p => Assert.True(p.Keep && p.Variable!.PathText.StartsWith($"MPS500/{station}/", StringComparison.Ordinal), p.ToString()));
+            var all = ModelBinder.Propose(SignalsOf(model), whole);
+            Assert.All(all.Proposals.Where(p => p.Keep), p => Assert.StartsWith($"MPS500/{station}/", p.Variable!.PathText));
+        }
+    }
 }

@@ -25,6 +25,9 @@ public partial class OpcUaPlugin
     /// <summary>For tests: answers the window of Connect all; true connects.</summary>
     internal Func<ConnectAllWindow, bool>? ShowConnectAll { get; set; }
 
+    /// <summary>For tests: connects a server of Connect all with the options planned, in place of the trust prompt.</summary>
+    internal Func<UaConnectOptions, CancellationToken, Task<UaClient>>? ConnectDocumentServer { get; set; }
+
     /// <summary>For tests: answers the window of Assign bindings; true writes the servers chosen.</summary>
     internal Func<AssignBindingsWindow, bool>? ShowAssignBindings { get; set; }
 
@@ -111,8 +114,9 @@ public partial class OpcUaPlugin
 
     /// <summary>
     /// Connect all: connects each server the document names and no connection serves. One remembered
-    /// with its address and without a user connects without asking; for the others a window asks once
-    /// for address, security, user and password. An address left empty skips that server.
+    /// with its address and without a user connects without asking, secured as it was before; for the
+    /// others a window asks once for address, security (ticked), user and password. An address left
+    /// empty skips that server.
     /// </summary>
     internal async Task ConnectAllAsync()
     {
@@ -123,15 +127,24 @@ public partial class OpcUaPlugin
         var ask = new List<ConnectAllRow>();
         foreach (var server in MissingServers)
         {
-            var known = server.ServerUri == null ? null : _settings.KnownServers.FirstOrDefault(k => OwnApplicationUris.Same(k.ServerUri, server.ServerUri));
+            // A binding of the old kind names its server only by address: looked up there (review 2026-12-02).
+            var known = server.ServerUri != null
+                ? _settings.KnownServers.FirstOrDefault(k => OwnApplicationUris.Same(k.ServerUri, server.ServerUri))
+                : server.Url != null ? _settings.KnownServers.FirstOrDefault(k => SameAddress(k.Url, server.Url)) : null;
             var url = known?.Url ?? server.Url;
-            var secure = known?.Secure ?? _settings.UseSecurity;
-            if (url != null && string.IsNullOrEmpty(known?.User)) plan.Add((server, url, secure, null, ""));
+            // Secured, as a fresh connection is, unless this server was connected without before: the switch of the
+            // connection band is for the server typed there, not for every server of the document (review 2026-11-28).
+            // Under allowInsecure: false every server is connected secured (review 2026-12-02).
+            var secure = (known?.Secure ?? true) || !Policy.Allows(PolicyAction.Insecure);
+            // A server never connected is asked for, with Secure ticked: one that offers no secured endpoint (the
+            // practice plant, some PLCs) was else refused every time without a word to change it (review 2026-12-02).
+            if (known != null && url != null && string.IsNullOrEmpty(known.User)) plan.Add((server, url, secure, null, ""));
             else ask.Add(new ConnectAllRow(server, url, secure, known?.User));
         }
         var skipped = 0;
         if (ask.Count > 0)
         {
+            foreach (var row in ask) ApplyInsecureLock(row, Policy);
             var window = new ConnectAllWindow(ask) { Owner = Window.GetWindow(this) };
             var ok = ShowConnectAll != null ? ShowConnectAll(window) : window.ShowDialog() == true;
             if (!ok) return;
@@ -156,7 +169,8 @@ public partial class OpcUaPlugin
                 try
                 {
                     var options = Options(url!, secure, user ?? "", password);
-                    var client = await UntilCancelled(ConnectWithTrustPromptAsync(options, token), token, c => c.DisposeAsync().AsTask());
+                    var client = await UntilCancelled(ConnectDocumentServer?.Invoke(options, token) ?? ConnectWithTrustPromptAsync(options, token), token,
+                        c => c.DisposeAsync().AsTask());
                     if (_released) { await client.DisposeAsync(); break; }
                     // Another server may answer at a remembered address now: it is not taken for the one the document names.
                     if (server.ServerUri != null && !DocumentServers.Serves(client.ServerUri, url!, server))

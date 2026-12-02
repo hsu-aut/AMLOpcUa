@@ -6,7 +6,9 @@
 // less; a word few variables carry counts more than one most carry (the
 // station's name). An element of the model that clearly stands for an object
 // of the server (ProcessingStation for ST30_Processing) keeps the signals below
-// it to the variables below that object. Numbers in a name must agree
+// it to the variables below that object; one whose name says it is another
+// object (ProcessingStation and ST10_Distributing: each name has a word the
+// other lacks) keeps none of them. Numbers in a name must agree
 // (Motor1 is not Motor2), and a value of another kind (a boolean for a double)
 // is never proposed. Each variable goes to one signal. What is sure is kept;
 // the rest is proposed for the user to check.
@@ -82,12 +84,27 @@ public sealed record BindingProposal(
 }
 
 /// <summary>An element of the model that stands for an object of the server: the signals below it look there first.</summary>
-public sealed record StandsFor(string Element, string Object);
+public sealed record StandsFor(string Element, string Object)
+{
+    /// <summary>
+    /// The names say otherwise: each has a word the other lacks (ProcessingStation and ST10_Distributing).
+    /// The model does not seem to describe this object, so no value below the element is kept. The object
+    /// is then the one nearest in words, though it may be too weak a match to stand for the element.
+    /// </summary>
+    public bool Differs { get; init; }
+}
 
 /// <summary>What the model and the server have to say to each other.</summary>
 public sealed record BindingPlan(IReadOnlyList<BindingProposal> Proposals, IReadOnlyList<ServerVariable> Unmatched)
 {
     public IReadOnlyList<StandsFor> Stands { get; init; } = [];
+
+    /// <summary>
+    /// The elements whose names say they are another object than the one found for them, the topmost
+    /// only: ProcessingStation searched below ST10_Distributing, not each part of it as well.
+    /// </summary>
+    public IReadOnlyList<StandsFor> Differing =>
+        Stands.Where(s => s.Differs && !Stands.Any(o => o.Differs && s.Element.StartsWith(o.Element + "/", StringComparison.Ordinal))).ToList();
 
     /// <summary>
     /// The variables no value of the model is bound to by the plan: those matched by
@@ -169,15 +186,22 @@ public static class ModelBinder
         CAEXDocument document, UaClient client, CancellationToken ct = default)
     {
         var resolved = new Dictionary<System.Xml.Linq.XElement, UaNodeAddress>();
+        var asked = new List<(System.Xml.Linq.XElement Node, IndirectNodeId Id)>();
         foreach (var e in document.CAEXFile.InstanceHierarchy.SelectMany(ih => ih.Descendants<InternalElementType>()))
         {
             IndirectNodeId? id;
             try { id = AnnexANodeId.IndirectOf(e); }
             catch (AddressingException) { continue; }
             if (id == null || !client.Serves(id.ServerUri)) continue;
-            try { resolved[e.Node] = (await client.ResolveAsync(id, ct).ConfigureAwait(false)) with { ServerUri = null }; }
-            catch (Exception ex) when (ex is AddressingException or Opc.Ua.ServiceResultException) { /* not on this server */ }
+            asked.Add((e.Node, id));
         }
+        if (asked.Count == 0) return resolved;
+        // All in one request (industry round P3); what the server cannot resolve is not on this server.
+        IReadOnlyList<(UaNodeAddress? Address, AddressingException? Problem)> answers;
+        try { answers = await client.ResolveManyAsync(asked.Select(a => a.Id).ToList(), ct).ConfigureAwait(false); }
+        catch (Opc.Ua.ServiceResultException) { return resolved; }
+        for (var i = 0; i < asked.Count; i++)
+            if (answers[i].Address is { } address) resolved[asked[i].Node] = address with { ServerUri = null };
         return resolved;
     }
 
@@ -335,7 +359,7 @@ public static class ModelBinder
             foreach (var (v, first, shared) in raw[i])
             {
                 var score = first;
-                foreach (var (prefix, obj) in stands.Where(s => IsBelow(signals[i].Path, s.Prefix)).Select(s => (s.Prefix, s.Object)))
+                foreach (var (prefix, obj, _, _) in stands.Where(s => s.Stands && IsBelow(signals[i].Path, s.Prefix)))
                     if (!v.PathText.StartsWith(obj + "/", StringComparison.Ordinal)) score *= Elsewhere;
                 if (score < Least) continue;
                 candidates[i].Add((v, score, shared));
@@ -378,10 +402,12 @@ public static class ModelBinder
             var confidence = c.Score >= 0.75 && c.Score - next >= 0.15 ? BindingConfidence.Sure
                 : c.Score >= 0.6 && c.Score - next >= 0.1 ? BindingConfidence.Likely
                 : BindingConfidence.Check;
+            // Below an element whose name says it is another object than the one it found, nothing is kept.
+            if (stands.Any(s => s.Differs && IsBelow(signals[i].Path, s.Prefix))) confidence = BindingConfidence.Check;
             proposals.Add(new BindingProposal(signals[i], c.Variable, c.Score, confidence, c.Shared, shown));
         }
         var unmatched = variables.Where(v => !taken.Contains(Bare(v.Address))).ToList();
-        return new BindingPlan(proposals, unmatched) { Stands = stands.Select(s => new StandsFor(string.Join("/", s.Prefix), s.Object)).ToList() };
+        return new BindingPlan(proposals, unmatched) { Stands = stands.Select(s => new StandsFor(string.Join("/", s.Prefix), s.Object) { Differs = s.Differs }).ToList() };
     }
 
     private static UaNodeAddress Bare(UaNodeAddress a) => a with { ServerUri = null };
@@ -401,13 +427,17 @@ public static class ModelBinder
         return keys.Select(k => new ServerObject(k, Weighted(k.Split('/'), VariableLevels))).ToList();
     }
 
-    private static List<(IReadOnlyList<string> Prefix, string Object)> StandsFor(
+    /// <summary>
+    /// The elements of the model that stand for an object of the server (Stands), and those whose name
+    /// says they are another object than the one nearest in words (Differs), standing for it or not.
+    /// </summary>
+    private static List<(IReadOnlyList<string> Prefix, string Object, bool Stands, bool Differs)> StandsFor(
         IReadOnlyList<ModelSignal> signals, List<ServerObject> objects, Corpus corpus)
     {
         var containers = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in signals)
             for (var n = 1; n < s.Path.Count; n++) containers.Add(string.Join("/", s.Path.Take(n)));
-        var stands = new List<(IReadOnlyList<string>, string)>();
+        var stands = new List<(IReadOnlyList<string>, string, bool, bool)>();
         foreach (var c in containers)
         {
             var path = c.Split('/');
@@ -415,12 +445,12 @@ public static class ModelBinder
             var ranked = objects
                 .Select(o => (o.Key, Score: Score(words, null, o.Words, null, corpus).Score))
                 .Where(o => o.Score > 0).OrderByDescending(o => o.Score).ToList();
-            if (ranked.Count == 0 || ranked[0].Score < 0.3) continue;
+            if (ranked.Count == 0) continue;
             var best = ranked[0].Key;
             // Objects above or below the best one do not compete with it.
             var rival = ranked.Skip(1).Where(o => !o.Key.StartsWith(best + "/", StringComparison.Ordinal) && !best.StartsWith(o.Key + "/", StringComparison.Ordinal))
                 .Select(o => o.Score).DefaultIfEmpty(0).Max();
-            if (ranked[0].Score - rival < 0.15) continue;
+            var standing = ranked[0].Score >= 0.3 && ranked[0].Score - rival >= 0.15;
             // An object above the best one that fits nearly as well is taken
             // instead: ProcessingStation is ST30_Processing, not its StationState,
             // though "station" is in the name of that one only. The wider
@@ -428,9 +458,31 @@ public static class ModelBinder
             var wider = ranked
                 .Where(o => best.StartsWith(o.Key + "/", StringComparison.Ordinal) && o.Score >= 0.3 && o.Score >= ranked[0].Score / 2)
                 .OrderBy(o => o.Key.Length).Select(o => o.Key).FirstOrDefault();
-            stands.Add((path, wider ?? best));
+            // ProcessingStation is not ST10_Distributing though both are stations: each name has a
+            // word the other lacks. The object nearest in words decides as well as the wider one,
+            // and an element found only weakly, PartsDistributingStation in ST30_Processing, too.
+            var differs = Differ(path[^1], best) && Differ(path[^1], wider ?? best);
+            if (standing || differs) stands.Add((path, wider ?? best, standing, differs));
         }
         return stands;
+    }
+
+    // Words that say what kind of part a name is, not which: the station's ST, the module's MD, the device's DV.
+    private static readonly HashSet<string> KindWords = new(StringComparer.Ordinal)
+        { "station", "st", "stn", "module", "md", "mod", "device", "dv", "dev", "control", "ctrl" };
+
+    /// <summary>
+    /// Whether an element and an object name different things: the element's name has a word the
+    /// object's lacks, and the object's a word of its own the element's lacks. A word more on one side
+    /// only (MainConveyor for DV_Conveyor, Drill for MD_Drilling_unit) is no difference; numbers are
+    /// judged elsewhere.
+    /// </summary>
+    private static bool Differ(string element, string obj)
+    {
+        var mine = NameWords.Of(element).Where(w => !IsNumber(w)).ToList();
+        var theirs = NameWords.Of(obj[(obj.LastIndexOf('/') + 1)..]).Where(w => !IsNumber(w)).ToList();
+        return mine.Any(m => !theirs.Any(t => Words.Match(m, t) > 0))
+            && theirs.Any(t => !KindWords.Contains(t) && !mine.Any(m => Words.Match(m, t) > 0));
     }
 
     // ── Scoring ──

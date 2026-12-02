@@ -1,4 +1,4 @@
-// Events and alarms of a server (OPC 10000-4 Events, OPC 10000-9 Alarms and
+﻿// Events and alarms of a server (OPC 10000-4 Events, OPC 10000-9 Alarms and
 // Conditions): one subscription with an event item at the Server object,
 // which every event of the server reaches through its notifiers. The filter
 // selects the fields of BaseEventType and, for conditions, those of
@@ -126,35 +126,79 @@ public sealed partial class UaClient
     /// Acknowledges a condition (OPC 10000-9 Acknowledge) with the EventId of
     /// the state acknowledged, which must be its newest, and a comment. The
     /// server's answer is returned, also when the server is gone: BadEventIdUnknown
-    /// says the alarm changed meanwhile.
+    /// says the alarm changed meanwhile. <paramref name="displayName"/> names the alarm in the write log.
     /// </summary>
-    public async Task<UaWriteResult> AcknowledgeAsync(UaNodeAddress condition, byte[] eventId, string comment, CancellationToken ct = default)
+    public async Task<UaWriteResult> AcknowledgeAsync(UaNodeAddress condition, byte[] eventId, string comment, string? displayName = null,
+        CancellationToken ct = default)
+    {
+        Policy.Demand(PolicyAction.Acknowledge);
+        var request = new CallMethodRequestCollection
+        {
+            new CallMethodRequest
+            {
+                ObjectId = ToNodeId(condition),
+                MethodId = MethodIds.AcknowledgeableConditionType_Acknowledge,
+                InputArguments = new VariantCollection { new Variant(eventId), new Variant(new LocalizedText(comment)) },
+            },
+        };
+        return await LoggedAsync("Acknowledge", condition.ToString(), displayName ?? "", null, "comment: " + comment, null, async () =>
+        {
+            try
+            {
+                var result = (await Online.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
+                return new UaWriteResult(StatusCode.IsGood(result.StatusCode), Symbol(result.StatusCode));
+            }
+            catch (ServiceResultException ex)
+            {
+                // A lost answer is no refusal: the acknowledgement may have reached the controller.
+                return new UaWriteResult(false, Symbol(ex.StatusCode)) { Unknown = LostCodes.Contains(Symbol(ex.StatusCode)) };
+            }
+        }, r => r.Status, ct).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// Whether the condition is acknowledged now: its AckedState/Id (OPC 10000-9), read once, for an
+    /// acknowledgement whose answer got lost. Null where the server does not say (no such node, the
+    /// connection gone).
+    /// </summary>
+    public async Task<bool?> ReadAckedAsync(UaNodeAddress condition, CancellationToken ct = default)
     {
 
         try
 
         {
-            var request = new CallMethodRequestCollection
+            var path = new BrowsePathCollection
             {
-                new CallMethodRequest
+                new BrowsePath
                 {
-                    ObjectId = ToNodeId(condition),
-                    MethodId = MethodIds.AcknowledgeableConditionType_Acknowledge,
-                    InputArguments = new VariantCollection { new Variant(eventId), new Variant(new LocalizedText(comment)) },
+                    StartingNode = ToNodeId(condition),
+                    RelativePath = new RelativePath
+                    {
+                        Elements = new RelativePathElementCollection
+                        {
+                            new RelativePathElement { ReferenceTypeId = ReferenceTypeIds.HasComponent, IncludeSubtypes = true, TargetName = new QualifiedName(BrowseNames.AckedState) },
+                            new RelativePathElement { ReferenceTypeId = ReferenceTypeIds.HasProperty, IncludeSubtypes = true, TargetName = new QualifiedName(BrowseNames.Id) },
+                        },
+                    },
                 },
             };
-            var result = (await Online.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
-            return new UaWriteResult(StatusCode.IsGood(result.StatusCode), Symbol(result.StatusCode));
+            var found = (await Online.TranslateBrowsePathsToNodeIdsAsync(null, path, ct).ConfigureAwait(false)).Results[0];
+            NodeId id;
+            if (StatusCode.IsGood(found.StatusCode) && found.Targets.Count > 0)
+                id = ExpandedNodeId.ToNodeId(found.Targets[0].TargetId, _session.NamespaceUris);
+            else
+            {
+                // A server that does not resolve the path (the practice plant) is browsed: two small requests.
+                var state = (await BrowseAsync(condition, ct).ConfigureAwait(false)).FirstOrDefault(c => c.BrowseName == BrowseNames.AckedState);
+                var idItem = state == null ? null : (await BrowseAsync(state.Address, ct).ConfigureAwait(false)).FirstOrDefault(c => c.BrowseName == BrowseNames.Id);
+                if (idItem == null) return null;
+                id = ToNodeId(idItem.Address);
+            }
+            var read = new ReadValueIdCollection { new ReadValueId { NodeId = id, AttributeId = Attributes.Value } };
+            var value = (await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results[0];
+            return StatusCode.IsGood(value.StatusCode) && value.Value is bool acked ? acked : null;
         }
-        catch (ServiceResultException ex)
-        {
-            return new UaWriteResult(false, Symbol(ex.StatusCode));
-        }
-        catch (UaConnectionException ex) when (ex.Reconnecting)
-        {
-            return new UaWriteResult(false, Symbol(StatusCodes.BadNotConnected));
-        }
+        catch (Exception ex) when (ex is ServiceResultException or FormatException or ObjectDisposedException) { return null; }
     }
 
     /// <summary>

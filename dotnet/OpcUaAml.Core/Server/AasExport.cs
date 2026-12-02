@@ -51,7 +51,7 @@ public sealed record AasNote(string Format, params string[] Args)
 /// <summary>The notes' texts, to translate.</summary>
 public static class AasNoteTexts
 {
-    public const string NoAddress = "{0} is not connected and the document names no address of it: the interface has no base.";
+    public const string NoAddress = "{0} is not connected and the document names no address of it: the interface has no base and no mapping.";
     public const string NotConnected = "{0} is not connected: its base is the address the document names, its security is to be chosen (auto_sc).";
     public const string Unreadable = "{0}: {1} Left out.";
     public const string NoNode = "{0}: the binding names no node. Left out.";
@@ -168,6 +168,7 @@ public static partial class AasExport
             var faces = new JsonArray();
             var sources = new Dictionary<Bound, string>();
             var faceNames = new HashSet<string>(StringComparer.Ordinal);
+            var unaddressed = new HashSet<string>(StringComparer.Ordinal);
             foreach (var group in bound.GroupBy(b => b.ServerUri ?? b.Url ?? ""))
             {
                 var first = group.First();
@@ -184,17 +185,20 @@ public static partial class AasExport
                 var face = Unique("InterfaceOPCUA", faceNames);
                 faces.Add(Interface(face, title, url, aidId, group.ToList(), server));
                 foreach (var b in group) sources[b] = face;
+                if (string.IsNullOrEmpty(url)) unaddressed.Add(face);
             }
 
+            // An interface without an address is described, but not mapped: a runtime would connect to nothing (review 2026-11-30).
+            var mapped = bound.Where(b => !unaddressed.Contains(sources[b])).ToList();
             submodels.Add(Submodel(aidId, "AssetInterfacesDescription", AidSubmodel, faces));
             submodels.Add(Submodel(valuesId, "BoundValues", BoundValuesSubmodel, new JsonArray(bound.Select(ValueProperty).ToArray<JsonNode?>())));
             submodels.Add(aimc == AimcVersion.V1_0
                 ? Submodel(aimcId, "AssetInterfacesMappingConfiguration", AimcSubmodel10, new JsonArray(
                     List("MappingConfigurations", Aimc + "1/0/MappingConfigurations", Aimc + "1/0/MappingConfiguration", "SubmodelElementCollection",
-                        bound.GroupBy(b => sources[b]).Select(g => Mapping10(g.Key, g.ToList(), aidId, valuesId)))))
+                        mapped.GroupBy(b => sources[b]).Select(g => Mapping10(g.Key, g.ToList(), aidId, valuesId)))))
                 : Submodel(aimcId, "AssetInterfacesMappingConfiguration", AimcSubmodel, new JsonArray(
                     List("MappingConfigurations", Aimc + "1/0/MappingConfigurations", Aimc + "2/0/MappingConfiguration", "SubmodelElementCollection",
-                        bound.Select(b => Mapping(b, aidId, sources[b], valuesId))))));
+                        mapped.Select(b => Mapping(b, aidId, sources[b], valuesId))))));
             if (SaidId(page) is { } said && !Identifier(said)) notes.Add(new AasNote(AasNoteTexts.BadAssetId, StationProfile.PathOf(page), said.Length > 60 ? said[..60] + "…" : said));
             assetIds.Add(AssetIdOf(page));
             shells.Add(new JsonObject

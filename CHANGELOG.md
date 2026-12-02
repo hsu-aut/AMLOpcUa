@@ -7,6 +7,47 @@ minor versions.
 
 ## [Unreleased]
 
+### Upgrading from 0.5.3
+
+What changes for you after the update, beyond the new commands:
+
+- **Writing to the plant is visible.** **Write value…**, **Call method…** and **Write model values
+  to the plant…** appear in the Server tab and the node menu, each in a window of its own that
+  shows what will be written. Hide them under
+  **Features** (writing to the plant) where nobody should write; a command of a later version is shown
+  until you hide it. The plant's user rights decide what may be written.
+- **Several servers.** As long as one server is connected, a binding without a server name belongs to
+  it, as before. From the second server on, such a binding belongs to none: give it one with **Assign
+  bindings…** (status bar). The CSV of **Check bindings** and **Watch limits** has a column Server at
+  its end.
+- **Assistants.** **Let assistants read bound values** is off for a new installation. An installation
+  updated from 0.5.3 keeps what its settings file holds, and every earlier version saved it on: a
+  program of the same Windows user (the AML MCP server) may then read the bound values of the open
+  document until you switch it off in **Settings ▾**.
+- **Secure is kept for each server.** The one switch **Secure** that was saved for all servers is no
+  longer read: it is ticked for every address except a server you connected without security before.
+  It follows an address chosen (picked from the list, taken from **Find servers**, connected by
+  **Connect all**), not one being typed. Before a connection without security the plugin asks once
+  ("Connect without security?"); the discovery data of **Find servers** no longer unticks it.
+- **Write log.** Every value written, method called and alarm acknowledged goes into
+  `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv` (**Settings ▾ › Open write log**). When the
+  log cannot be written, nothing is written to the plant.
+- **Write model values** asks once before writing, stops at the first value the server refuses
+  (untick **Stop at the first refusal** to try each) and can be stopped between two values. Values
+  outside their EURange, InstrumentRange or the model's limit, or whose unit differs from the plant's,
+  are no longer ticked by themselves.
+- **Administrators** can lock writing, method calls, acknowledging, connections without security and
+  serving to the network with `%ProgramData%\AMLOpcUa\policy.json` (manual, For administrators). A
+  file with a key the plugin does not know locks everything.
+- **`uaaml`** refuses `--accept` together with `--user`; give the server's fingerprint instead:
+  `--accept=<sha256>`.
+- **Files.** The log moved to `%LOCALAPPDATA%\AMLOpcUa\logs`; the old `%TEMP%\opcua-plugin` can be
+  deleted. CSV files and the security report are German when the plugin is.
+- **Manual.** **Manual** opens the manual of the version installed, and the copy beside the plugin where
+  GitHub does not answer.
+- **Connect all** asks once for a server it never connected, with **Secure** ticked; untick it for a
+  server without secured endpoints, such as the practice plant.
+
 ### Added
 
 - `uaaml aas`: the bindings below an element as Asset Administration Shells without the editor, AASX or JSON, AIMC 1.0 or 2.0, with the values read from a server or the document's (docs/aas.md).
@@ -93,9 +134,58 @@ minor versions.
 - `uaaml serve --nodeset … --like s7`: the practice plant behaves as a small S7-1500 does, with its limits (10 sessions, 10 subscriptions per session, 1000 monitored items, 5 browse continuation points, 1000 references per node, OperationLimits advertised and kept, 1 MiB messages; `--limit` changes one), data blocks with structures (a station UDT and the DTL, decodable by a client with a complex type system) and, with `--sensor-faults`, a broken sensor now and then; `--application-uri` takes a PLC's own; `--control <file>` makes values Bad or Uncertain, adds a namespace while it runs, or quits (docs/server.md, "Behave like a PLC"). The plugin's practice plant stays as it was.
 - **A lost connection restores itself**: after a PLC restart, a download, a switch rebooted or a Wi-Fi gone, the client tries again (after 1 s, then doubling up to every 30 s) until the server is back or you disconnect; the session is taken up again where the server kept it, else a new one is made. Each subscription is checked once the server answers and subscribed anew where the server lost it, so values kept live, watched values, the binding check, the limits and the events go on with no one connecting again; alarms still open are asked for again where events were missed. The server's dot turns orange, "Reconnecting since 10:42:13 (attempt 4)"; the status line and the log say when it was lost and after how long it is back; the log names the status of each loss and attempt (BadSecureChannelClosed, BadTimeout …). The connection counts as restored only when the server has every subscription again; a restore that fails (a PLC still starting, too many subscriptions) keeps the dot orange with the status and is tried again, and nothing received before is passed on, so no value of another node slips in after a restart that numbered the namespaces anew. A new session is made only with the same server: another server at the address, a changed or an untrusted certificate turn the dot red ("Another server answers at the address of …"), and no attempt follows. Nodes the server refuses (removed by a download, a namespace not there yet) are asked for again every 30 s. `uaaml watch` says on the error stream when its connection is lost and back. For the library: `UaClient.ConnectionState`, `ConnectionStateChanged` and `Diagnostic` (states Connected, Reconnecting, Restored, Refused with `UaRefusal`), and in `UaConnectOptions` the keep-alive interval, session timeout, reconnect periods, subscription lifetime and how often refused nodes are asked for again.
 
+- The manual comes with the plugin: **Manual** opens the manual of the version installed (its tag on GitHub; a prerelease the main branch), and where GitHub does not answer within 1.5 seconds (no network, or a plant network without the internet) the copy beside the plugin; **Settings ▾ › Manual on this computer** shows that copy at any time.
+- **Save diagnostics…** (Settings ▾): one zip for support with the log files, the settings without user names, the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security. The Settings menu names the plugin's version, and the log names the versions at the start.
+
+- **Write log** (industry round, P4): a row before and a row after each value written, method called
+  and alarm acknowledged, from the plugin and from the library, in `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv`:
+  time (UTC), Windows user, OPC UA user, endpoint, ServerUri, security mode and policy, NodeId, display
+  name, the value read just before writing, the value written, the server's status. Comma separated,
+  UTF-8, only appended to, never rolled away or deleted. **Settings ▾ › Open write log** opens the folder.
+- **Ranges before writing**: **Write value…** shows the unit, the EURange and the InstrumentRange the
+  server states (OPC 10000-8) and the limits the document sets for the variable; a value outside is
+  asked about a second time, naming the range and the unit; NaN and infinite numbers are outside every
+  range. A unit the document gives the bound attribute that differs from the server's is said, and a
+  limit of the model is shown in its own attribute's unit. **Write model values** has a column Unit,
+  marks the rows outside or in another unit and leaves them unticked. Ranges that could not be read are
+  said in both windows.
+- **Write model values** asks once ("Write 4 value(s) to ST30 (opc.tcp://…)?", with how many values each
+  element gets), writes one value after another with **Stop** between them, has **Stop at the first
+  refusal** (on), and says how many were written, refused, not attempted and without an answer.
+- **A write without answer** (a timeout, a closed channel or connection) is logged as `Unknown (<code>):
+  may have reached the plant`, not as refused; **Write value…** says so and reads the value back,
+  **Write model values** notes it in the row and shows the plant's value read again. A write that never
+  went out is logged as `Not sent`. **Call method…** says in its dialog and the status line that the
+  method may have run; **Acknowledge…** says the alarm may have been acknowledged and reads the
+  condition's AckedState again to say what it is now.
+- **Administrator lock**: `%ProgramData%\AMLOpcUa\policy.json` with `allowWrite`, `allowCall`,
+  `allowAcknowledge`, `allowInsecure` and `allowNetworkServe`, read when the editor starts and at each
+  `uaaml` run. Locked commands are greyed with "Locked by your administrator (policy.json)", and the
+  library refuses them itself. A file that cannot be read (also where its folder may not be listed) or
+  that has an unknown key locks all five; what is wrong is shown on the greyed commands and in the
+  status line. Code using the library can add locks, never loosen the machine's.
+- `uaaml … --accept=<sha256>` trusts exactly the server certificate with that SHA-256 fingerprint for
+  one run (colons optional); an unknown certificate is named with its fingerprint in the error.
+
 ### Changed
 
 - **Connecting to a server whose connection is being restored** replaces that connection instead of saying "Already connected"; its watched values move to the new one. While a connection is being restored, a command that needs its server (also the server check and the list of the server's namespaces) fails at once with "it is being restored", in the plugin's language, instead of waiting for the timeout. Disconnecting while a connection is being restored does not wait for the server; the PLC keeps that session until its timeout.
+- **Secure** is remembered for each server, never as a default for the others: it follows an address
+  chosen (picked, taken from **Find servers**, connected by **Connect all**), ticked unless that server
+  was connected without security before; typing leaves it as it is. **Find servers** ticks it for a
+  secured endpoint and unticks it only for a server remembered as unsecured; the status line says when
+  the endpoint taken is not secured.
+- Declining a connection without security, and a connection the administrator locked, are told plainly
+  in the status line, not as errors.
+- **Let assistants read bound values** is off for a new installation; an existing settings file keeps
+  its value.
+- The password box is emptied once a connection succeeded.
+
+- CI runs on every branch and pull request, checks the packages for known high and critical vulnerabilities, builds the core and `uaaml` on Linux and runs a round trip and the practice plant there. Dependabot proposes package updates weekly (`.github/dependabot.yml`). `SECURITY.md` says how to report a vulnerability.
+
+- Files saved from a German user interface are German: the CSV of **Check bindings**, **Watch limits**, **Before and after** and **History**, with their yes/no and state words, and the report of **Check security**. The command line writes them in English as before.
+
+- The log lies in `%LOCALAPPDATA%\AMLOpcUa\logs` now, beside the plugin's other files, not in `%TEMP%\opcua-plugin`; archives older than 30 days are deleted, at most ten kept. A task of the plugin that failed without anyone waiting for it is logged.
 
 - **The edition line** names "AutomationML Edition 2.1" for every document of
   that edition, without the SuperiorStandardVersion in parentheses; the other
@@ -103,6 +193,27 @@ minor versions.
 
 ### Fixed
 
+- **Bind model…** below a selected object, and `uaaml bind --below`, rated a
+  station's values far lower than against the whole server, though the
+  variables proposed were the same: of the 37 values of the AAS example 1
+  was sure, 35 were left to check and Ready got none, so `--apply` bound one.
+  The variables' paths began below the object, so the station's name was in
+  none of them and the model's ProcessingStation was taken for StationState.
+  Their paths begin at the top now wherever the search starts; below
+  ST30_Processing the 37 are sure or likely, as against the whole server.
+- **Bind model…** and `uaaml bind` searched below another station than the
+  model's bound parts that station does not have: the model of ST30 below
+  ST10 took the swivel drive for its indexing drive, the ejection cylinder for
+  its clamp cylinder and the ejection sensor for its drill's end sensor, as
+  likely, with 13 more of ST10's values as sure. An element whose name has a
+  word the object found for it lacks, while the object's name has one of its
+  own (ProcessingStation and ST10_Distributing), now keeps nothing below it,
+  and the dialog and the command line say which element does not seem to be
+  which object. Against the whole plant and below its own station the model
+  of each station is rated as before.
+- The practice plant's alarms named their children (AckedState and the others) in the DI namespace,
+  where the server had no such nodes; they are in the alarm's own namespace now, so a client can read
+  whether an alarm is acknowledged.
 - **The editor crashed when a file was opened** while the plugin was shown:
   the editor unloads the document before it tells the plugin, and a selection
   reported in between made **Create alarm…** read the unloaded document. The
@@ -116,6 +227,76 @@ minor versions.
   patch 0004, which keeps type nodes below Objects from being taken for
   instances, skipped them before it asked whether the reference makes a child.
   It now skips only children.
+- **Watch limits** never reported an overflowing sensor: a value of plus or
+  minus infinity counted as one that cannot tell the limit. Infinity beyond a
+  finite limit is out now; NaN still tells nothing.
+- **Write model values to the plant…** left "Comparing the model's values with
+  the plant …" in the status line while its window was open, and for good when
+  it was closed without writing. The status line now says how many values
+  differ, and how many are in conflict or hold no value, and after closing
+  without writing that nothing was written (not when another document was
+  opened meanwhile).
+- **Write model values to the plant…** wrote one element's value to a variable
+  that another element, bound to the same variable, gave a text that is no
+  value of its type: such a text was left out of the conflict. Different texts
+  for one variable are a conflict now, valid or not.
+- **Connect all** connected a server the document names only by its address
+  with the switch **Secure** of the connection band, off for the practice
+  plant, so without security and without asking. A server is connected secured
+  now unless it was connected without security before. A server named only by
+  its address is found by that address among the servers connected before, and
+  a server never connected is asked for, with **Secure** ticked; one without
+  secured endpoints was else refused every time.
+- **History…** asked the server for the source's time only, so a value with
+  only the server's time was left out instead of shown at that time; a page
+  that failed as a call after others had come (a timeout, the connection lost)
+  threw away the values read before. Both times are asked for now, and the
+  values before stay, shown as stopped. **Save as CSV…** says in its last
+  lines where the server stopped and how many values had no time.
+- The CSV of **Check bindings** and of **Watch limits** passed each value
+  through a floating point number: `0012` became `12`, an integer above 2^53
+  lost its last digits. The value is written as the server gave it, with the
+  spreadsheet's decimal sign. Both files have a column **Server** now, added
+  as the last column so a spreadsheet that reads by position finds the others
+  where they were; a row can be told to its server where several are
+  connected, and a row of none of them leaves it empty.
+- **Bind from signal list** took an element bound to the same NodeId on another
+  server for bound already, so twin plants with the same NodeIds could not be
+  bound from one list. The server is compared too.
+- **History…**: a server that stopped partway with a bad status showed the
+  values it gave before under "The server gave no history"; the line now says
+  it stopped after them, with the status code. A value without any time was
+  drawn in the year 1; it is left out and counted. **Show** read a time whose
+  start was not before its end; it refuses that now.
+- **Asset Administration Shell…** and `uaaml aas` wrote a mapping (AIMC 1.0 and
+  2.0) for an interface without an address, which has a runtime connect to
+  nothing. Such an interface is described, but not mapped.
+
+### Security
+
+- Signal lists from Excel, external libraries and XML text compared in NodeSets
+  are read without a DTD, as NodeSets and documents already were.
+- An .xlsx signal list, the root document of an .amlx container and a UAFX Descriptor that would
+  unpack to far more than they hold (more than 200 times their packed size for a
+  part above 1 MB, or beyond a size limit) are refused with a sentence.
+- An external library a document references is opened as given, as the AutomationML Editor
+  opens it, a share (`\\server\AML\Libs`) too, without a DTD; one at an address that is no file
+  (`http://…`) is not fetched, and the log says so.
+- The live values page and the AAS served live answer a failure with a plain
+  "The answer failed" and write the reason into the plugin's log, not to the
+  client; another computer may hold at most 16 of their 64 connections at once, this computer 48,
+  and one more is answered 503 with Retry-After.
+- A connection that is neither signed nor encrypted is asked for once per connection, in the plugin's
+  connection band, **Add server…** and **Connect all**.
+- `uaaml` refuses `--accept` (trust any certificate) together with `--user`, so a password never goes
+  to a server whose certificate nobody checked.
+- A write, call or acknowledgement whose row in the write log cannot be written is not sent.
+- The two rows of one write stay together in one file of the write log, and the programs of a Windows
+  session append through a named mutex; a failure after a write was sent never surfaces as an error of
+  the write.
+- The policy's locks are kept by the client library and the servers themselves, not only by greyed
+  commands: a locked write, call or acknowledgement throws, a server asked to listen on the network
+  while that is locked does not start.
 
 ## [0.5.3] - 2026-11-21
 

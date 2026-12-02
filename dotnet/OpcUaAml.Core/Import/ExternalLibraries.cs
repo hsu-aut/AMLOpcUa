@@ -24,17 +24,24 @@ public static class ExternalLibraries
     };
 
     /// <summary>Library name to where it comes from; the first reference that provides a name wins.</summary>
-    public static IReadOnlyDictionary<string, Library> Read(CAEXDocument document, string? folder)
+    public static IReadOnlyDictionary<string, Library> Read(CAEXDocument document, string? folder, Action<string>? warn = null)
     {
         var libraries = new Dictionary<string, Library>(StringComparer.Ordinal);
         foreach (var reference in document.CAEXFile.ExternalReference)
         {
+            // A library on a share (\\server\AML\Libs) is read as the AutomationML Editor reads it, without a DTD and
+            // within the limits of every file; one at an address that is no file (http …) is not fetched (second review 2026-12-02).
+            if (NoFile(reference.Path))
+            {
+                warn?.Invoke($"The external library '{reference.Path}' is no file and is not read; reference it by a path.");
+                continue;
+            }
             var file = Locate(reference.Path, folder);
             if (file == null || string.IsNullOrEmpty(reference.Alias)) continue;
             XElement root;
             try
             {
-                root = XDocument.Load(file).Root!;
+                root = SafeXml.Load(file).Root!;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException)
             {
@@ -50,6 +57,10 @@ public static class ExternalLibraries
         }
         return libraries;
     }
+
+    /// <summary>Whether <paramref name="path"/> is an address that is no file (http, ftp …); paths, shares and file URIs are files.</summary>
+    internal static bool NoFile(string? path) =>
+        !string.IsNullOrWhiteSpace(path) && Uri.TryCreate(path, UriKind.Absolute, out var uri) && !uri.IsFile && !uri.IsUnc;
 
     /// <summary>The file a reference names, relative to the document's folder unless absolute.</summary>
     private static string? Locate(string? path, string? folder)

@@ -251,14 +251,47 @@ public class LimitWatchTests(DiDocument di) : IClassFixture<DiDocument>
         row.Take(Read(3150.5), at);
         row.Take(Read(1500.0), at.AddSeconds(11));
 
-        var lines = LimitWatch.ToCsv([row], "opc.tcp://plant:4840", at.AddMinutes(1), CultureInfo.GetCultureInfo("de-DE"))
+        var lines = LimitWatch.ToCsv([row], ["opc.tcp://plant:4840"], at.AddMinutes(1), CultureInfo.GetCultureInfo("de-DE"))
             .Split(Environment.NewLine);
 
         Assert.Equal("Server;opc.tcp://plant:4840", lines[0]);
         Assert.Equal("Saved at;2026-11-27 14:30:51", lines[1]);
         Assert.Equal("", lines[2]);
-        Assert.Equal("Since;Element;Value;Limit;State;Back at;Times", lines[3]);
-        Assert.Equal("2026-11-27 14:29:51;Plant/Station/Speed;1500;allowed 0 to 3000;back;2026-11-27 14:30:02;1", lines[4]);
+        Assert.Equal("Since;Element;Value;Limit;State;Back at;Times;Server", lines[3]);
+        Assert.Equal("2026-11-27 14:29:51;Plant/Station/Speed;1500;allowed 0 to 3000;back;2026-11-27 14:30:02;1;opc.tcp://plant:4840", lines[4]);
+    }
+
+    // Review 2026-11-27: with several servers a row of the CSV could not be told to its server.
+    [Fact]
+    public void Each_line_of_the_csv_names_its_server_where_several_are_watched()
+    {
+        var a = new LimitRow(Range(0, 3000) with { Server = "Line A" });
+        var b = new LimitRow(Range(0, 3000)) { Server = "Line B" };
+
+        var c = new LimitRow(Range(0, 3000));
+
+        var lines = LimitWatch.ToCsv([a, b, c], ["opc.tcp://a:4840", "opc.tcp://b:4840"], DateTime.Now, CultureInfo.InvariantCulture)
+            .Split(Environment.NewLine);
+
+        Assert.EndsWith(",Line A", lines[4]);
+        Assert.EndsWith(",Line B", lines[5]);
+        // Review 2026-12-02: a row of no server got the list of all of them.
+        Assert.EndsWith(",", lines[6]);
+    }
+
+    // Review 2026-11-27: the value went through a double, "0012" became 12 and an integer above 2^53 was rounded.
+    [Theory]
+    [InlineData("0012", "0012")]
+    [InlineData(9007199254740993UL, "9007199254740993")]
+    [InlineData(3150.5, "3150,5")]
+    public void The_csv_keeps_the_value_as_the_server_gave_it(object value, string cell)
+    {
+        var row = new LimitRow(Allowed("1"));
+        row.Take(Read(value), DateTime.Now);
+
+        var line = LimitWatch.ToCsv([row], ["opc.tcp://plant:4840"], DateTime.Now, CultureInfo.GetCultureInfo("de-DE")).Split(Environment.NewLine)[4];
+
+        Assert.Equal(cell, line.Split(';')[2]);
     }
 
     // Review 2026-11-27: Opc2Aml lists an enumeration's names as allowed values; the server sends the number.
@@ -269,6 +302,26 @@ public class LimitWatchTests(DiDocument di) : IClassFixture<DiDocument>
         Assert.Null(Allowed("Running", "Failed").Outside(7u));
         Assert.False(Allowed("0", "1").Outside(0));
         Assert.True(Allowed("0", "1").Outside(2));
+    }
+
+    // Review 2026-11-27: an overflowing sensor reports infinity, which counted as "cannot tell" and was never out.
+    [Fact]
+    public void Infinity_beyond_a_limit_is_out_and_nan_cannot_tell()
+    {
+        Assert.True(Range(0, 3000).Outside(double.PositiveInfinity));
+        Assert.True(Range(0, 3000).Outside(double.NegativeInfinity));
+        Assert.True(Range(0, 3000).Outside(float.PositiveInfinity));
+        Assert.True(Range(0, null).Outside("-Infinity"));
+        Assert.False(Range(0, null).Outside(double.PositiveInfinity));
+        Assert.False(Range(null, 10).Outside(double.NegativeInfinity));
+        Assert.True(new Limit(null!, "P/S", SwivelSpeed, LimitKind.AlarmHigh) { Bound = 1200 }.Outside(double.PositiveInfinity));
+        Assert.True(new Limit(null!, "P/S", SwivelSpeed, LimitKind.AlarmLow) { Bound = 10 }.Outside(double.NegativeInfinity));
+        Assert.Null(Range(0, 3000).Outside(float.NaN));
+        Assert.False(Allowed("1", "2").Outside(1.0));
+        Assert.True(Allowed("1", "2").Outside(double.PositiveInfinity));
+
+        var row = new LimitRow(Range(0, 3000));
+        Assert.Equal(LimitChange.Out, row.Take(Read(double.PositiveInfinity), DateTime.Now));
     }
 
     // Review 2026-11-27: a Float widened to a double is a little above or below what it says.

@@ -52,7 +52,7 @@ public static class InstanceTransfer
         InstanceDestination destination, MergeOptions? options = null)
     {
         options ??= new MergeOptions();
-        var elsewhere = new LibraryMerger.Elsewhere(ExternalLibraries.Read(target, options.DocumentFolder), converted);
+        var elsewhere = new LibraryMerger.Elsewhere(ExternalLibraries.Read(target, options.DocumentFolder, options.Warn), converted);
         var tops = TopInstances(converted, modelUri);
         var copies = tops.Select(t => elsewhere.Rewrite((InternalElementType)t.Copy(deepCopy: true, assignNewIDs: false))).ToList();
 

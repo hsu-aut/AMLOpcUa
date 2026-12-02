@@ -41,6 +41,9 @@ public sealed class MergeOptions
     /// </summary>
     public bool ReplaceGeneratedLibraries { get; init; } = true;
 
+    /// <summary>Told what was left out on purpose, such as an external library on another computer.</summary>
+    public Action<string>? Warn { get; init; }
+
     /// <summary>
     /// Replace a library even when the document's copy was generated from a
     /// newer publication of the same model. Off, the newer copy stays and the
@@ -87,7 +90,7 @@ public static class LibraryMerger
         var changes = new List<LibraryChange>();
         var s = source.CAEXFile;
         var t = target.CAEXFile;
-        var elsewhere = new Elsewhere(ExternalLibraries.Read(target, options.DocumentFolder), source);
+        var elsewhere = new Elsewhere(ExternalLibraries.Read(target, options.DocumentFolder, options.Warn), source);
 
         var steps = new List<Step>();
         steps.AddRange(PlanKind("AttributeTypeLib", s.AttributeTypeLib, t.AttributeTypeLib, options, elsewhere, changes));

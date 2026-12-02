@@ -1,6 +1,8 @@
 // Plugin-wide diagnostics. Logs go to:
 //   1. The Status-Log TextBox in the plugin UI (always, INFO + WARN + ERROR).
-//   2. A file under %TEMP%\opcua-plugin\ (always; also captures DEBUG when enabled).
+//   2. A file under %LOCALAPPDATA%\AMLOpcUa\logs\ (always; also captures DEBUG when enabled),
+//      beside the plugin's other files; until 2026-12 it lay in %TEMP%\opcua-plugin\, which is
+//      left as it is. Archives older than 30 days go, and at most ten are kept.
 //
 // The file can be read directly to investigate a crash without copying text
 // out of the editor UI.
@@ -25,7 +27,8 @@ public static class PluginLog
 
     private const long MaxBytes = 5 * 1024 * 1024;
     private const int RolloverCheckInterval = 500;
-    private const string Subdir = "opcua-plugin";
+    /// <summary>Archives kept at most, and for how many days.</summary>
+    private const int KeepArchives = 10, KeepDays = 30;
 
     /// <summary>Fired for every emitted line; wire the Status-Log TextBox here.</summary>
     public static event Action<string>? OnLine;
@@ -35,7 +38,50 @@ public static class PluginLog
 
     /// <summary>Directory hosting the log file. Useful for an "Open log folder" UI.</summary>
     public static string LogDirectory =>
-        Path.Combine(Path.GetTempPath(), Subdir);
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AMLOpcUa", "logs");
+
+    /// <summary>
+    /// Deletes the archives in <paramref name="folder"/> older than 30 days and all but the ten newest;
+    /// the active files (opcua-plugin-debug.log and those of other editors) and other files stay.
+    /// </summary>
+    internal static void Cleanup(string folder, DateTime now, Func<int, bool>? running = null)
+    {
+        running ??= Running;
+        try
+        {
+            // The log of an editor beside another, once that editor has ended, becomes an archive (second review 2026-12-02).
+            foreach (var file in new DirectoryInfo(folder).GetFiles("opcua-plugin-debug.*.log"))
+            {
+                if (!int.TryParse(file.Name["opcua-plugin-debug.".Length..^".log".Length], out var process) || running(process)) continue;
+                var archive = Path.Combine(folder, $"opcua-plugin-debug.{file.LastWriteTime:yyyyMMdd-HHmmss-fff}-{process}.log");
+                try { file.MoveTo(archive); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* still held: next start */ }
+            }
+            var archives = new DirectoryInfo(folder).GetFiles("opcua-plugin-debug.*.log")
+                // An editor beside this one writes opcua-plugin-debug.<process id>.log: active, not an archive.
+                .Where(f => !int.TryParse(f.Name["opcua-plugin-debug.".Length..^".log".Length], out _))
+                .OrderByDescending(f => f.LastWriteTime)
+                .ToList();
+            foreach (var (file, index) in archives.Select((f, i) => (f, i)))
+            {
+                if (index < KeepArchives && now - file.LastWriteTime <= TimeSpan.FromDays(KeepDays)) continue;
+                try { file.Delete(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* next start tries again */ }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* no folder, nothing to clean */ }
+    }
+
+    /// <summary>Whether a process of that id runs (an editor writing its own log beside another).</summary>
+    private static bool Running(int process)
+    {
+        try
+        {
+            using var found = System.Diagnostics.Process.GetProcessById(process);
+            return !found.HasExited;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+    }
 
     public static bool DebugEnabled
     {
@@ -68,6 +114,7 @@ public static class PluginLog
                 Directory.CreateDirectory(LogDirectory);
                 var candidate = Path.Combine(LogDirectory, "opcua-plugin-debug.log");
                 ArchiveIfTooLarge_NoLock(candidate);
+                Cleanup(LogDirectory, DateTime.Now);
                 try
                 {
                     OpenWriter_NoLock(candidate);

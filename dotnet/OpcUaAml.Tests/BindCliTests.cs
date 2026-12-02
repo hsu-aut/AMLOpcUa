@@ -84,6 +84,24 @@ public class BindCliTests
         Assert.Contains("Bound ", run.Out);
     }
 
+    // Review 2026-12-02: a model of the processing station searched below the distributing station bound parts
+    // that station does not have.
+    [Fact]
+    public async Task Below_another_station_nothing_is_bound_and_it_says_why()
+    {
+        using var uaaml = new Uaaml();
+        await using var plant = await PracticePlantAsync(uaaml.Folder);
+        var doc = uaaml.Save(LessonModel());
+        var output = Path.Combine(uaaml.Folder, "bound.aml");
+
+        var run = await uaaml.RunAsync("bind", plant.EndpointUrl, doc, "--below", "/MPS500/ST10_Distributing", "--apply", "-o", output, "--insecure", "--accept");
+
+        Assert.True(run.Exit == 0, run.Out + run.Error);
+        Assert.Contains("Plant/ProcessingStation does not seem to be MPS500/ST10_Distributing", run.Out);
+        Assert.DoesNotMatch(@"SpindleSpeed\s+->\s+\S+\s+(sure|likely)\s*$", run.Out.Split('\n').First(l => l.Contains("SpindleSpeed")));
+        Assert.Contains("Bound 0 value(s)", run.Out);
+    }
+
     [Fact]
     public async Task A_document_without_a_model_of_its_own_says_so()
     {

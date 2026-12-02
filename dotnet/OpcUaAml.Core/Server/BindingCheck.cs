@@ -116,13 +116,13 @@ public static class BindingCheck
         var (targets, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, unresolved, ct);
         targets = ValueSnapshot.Below(targets, under);
         paths ??= new Dictionary<UaNodeAddress, string>();
-        foreach (var address in targets.Select(t => t.Address).Distinct())
-        {
-            if (paths.ContainsKey(address)) continue;
-            try { paths[address] = string.Join("/", (await client.PathAsync(address, ct)).Skip(1).Select(p => p.DisplayName)); }
-            // No such node or a namespace the server lacks: the row shows the NodeId, and the check tells the rest.
-            catch (Exception) when (!ct.IsCancellationRequested) { paths[address] = address.ToString(); }
-        }
+        // The paths of all variables not known yet in a few requests, not several each (industry round P3).
+        var open = targets.Select(t => t.Address).Distinct().Where(a => !paths.ContainsKey(a)).ToList();
+        IReadOnlyDictionary<UaNodeAddress, string> found;
+        try { found = await client.PathTextsAsync(open, ct); }
+        catch (Exception) when (!ct.IsCancellationRequested) { found = new Dictionary<UaNodeAddress, string>(); }
+        // No such node or a namespace the server lacks: the row shows the NodeId, and the check tells the rest.
+        foreach (var address in open) paths[address] = found.TryGetValue(address, out var path) ? path : address.ToString();
         var rows = targets.Select(t => new BindingCheckRow(t.Owner, PathOf(t.Owner, t.What), t.Address,
             paths[t.Address] is { Length: > 0 } p ? p : t.Address.ToString())).ToList();
         foreach (var u in unresolved.Where(u => under == null || u.Owner.Node == under.Node || u.Owner.Node.Ancestors().Contains(under.Node)))
@@ -130,24 +130,29 @@ public static class BindingCheck
         return rows;
     }
 
-    /// <summary>The check as CSV for <paramref name="culture"/>'s spreadsheet: the server and the time, then a line per row.</summary>
-    public static string ToCsv(IEnumerable<BindingCheckRow> rows, string server, DateTime at, CultureInfo? culture = null)
+    /// <summary>
+    /// The check as CSV for <paramref name="culture"/>'s spreadsheet: the servers and the time, then a line per row
+    /// with the value as the server gave it and, last, its server: the row's own, else the one server checked;
+    /// with several, a row of none is left empty (review 2026-12-02). Last, so a spreadsheet reading by position
+    /// finds the columns where they were before the column came (review 2026-12-02).
+    /// </summary>
+    public static string ToCsv(IEnumerable<BindingCheckRow> rows, IReadOnlyList<string> servers, DateTime at, CultureInfo? culture = null,
+        Func<string, object?[], string>? t = null)
     {
+        (string, bool) C(string text) => FileTexts.Cell(t, text);
         culture ??= CultureInfo.CurrentCulture;
         var separator = Csv.Separator(culture);
+        var only = servers.Count == 1 ? servers[0] : "";
         var text = new StringBuilder();
-        Csv.Line(text, separator, ("Server", false), (server, false));
-        Csv.Line(text, separator, ("Checked at", false), (Time(at), false));
+        Csv.Line(text, separator, C(FileTexts.Server), (string.Join(", ", servers), false));
+        Csv.Line(text, separator, C(FileTexts.CheckedAt), (Time(at), false));
         text.Append(Environment.NewLine);
-        Csv.Line(text, separator, ("Checked", false), ("Element", false), ("Variable", false), ("NodeId", false), ("Value", false),
-            ("Last change", false), ("Changes", false), ("Status", false));
+        Csv.Line(text, separator, C(FileTexts.Checked), C(FileTexts.Element), C(FileTexts.Variable), C(FileTexts.NodeId), C(FileTexts.Value),
+            C(FileTexts.LastChange), C(FileTexts.Changes), C(FileTexts.Status), C(FileTexts.Server));
         foreach (var r in rows)
-        {
-            var number = double.TryParse(r.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? Csv.Number(d, culture) : null;
-            Csv.Line(text, separator, (r.Checked ? "yes" : "no", false), (r.Element, false), (r.Variable, false), (r.Address?.ToString() ?? "", false),
-                (number ?? r.Value, number != null), (r.Last is { } last ? Time(last) : "", false),
-                (r.Changes.ToString(CultureInfo.InvariantCulture), true), (r.Problem ?? r.Status, false));
-        }
+            Csv.Line(text, separator, C(r.Checked ? FileTexts.Yes : FileTexts.No), (r.Element, false),
+                (r.Variable, false), (r.Address?.ToString() ?? "", false), Csv.Value(r.Value, culture), (r.Last is { } last ? Time(last) : "", false),
+                (r.Changes.ToString(CultureInfo.InvariantCulture), true), (r.Problem ?? r.Status, false), (r.Server is { Length: > 0 } own ? own : only, false));
         return text.ToString();
     }
 

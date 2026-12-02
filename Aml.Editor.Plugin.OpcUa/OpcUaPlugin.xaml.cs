@@ -69,8 +69,12 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         PluginLog.OnLine += AppendLog;
         var version = typeof(OpcUaPlugin).Assembly.GetName().Version?.ToString(3) ?? "?";
         PluginLog.Info($"AMLOpcUa v{version}. Log file: {PluginLog.FilePath}");
+        // What support asks first: the editor, Windows, .NET and the OPC UA stack.
+        try { PluginLog.Info(DiagnosticsPackage.Gather([]).ToString()); }
+        catch (Exception ex) { PluginLog.Warn($"The versions could not be read: {ex.Message}"); }
         PluginLog.Info($"Built-in NodeSets: {NodeSetCatalog.BundledFolder}");
         if (settingsProblem != null) PluginLog.Warn(settingsProblem);
+        LogPolicyAndWriteLog();
         PluginErrors.Install(Dispatcher, ex =>
         {
             PluginLog.Error("Unexpected error", ex);
@@ -89,6 +93,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         DebugToggle.IsChecked = PluginLog.DebugEnabled;
         ShowLanguageChoice();
         LogFilePathLabel.Text = PluginLog.FilePath;
+        VersionItem.Header = L.T("AMLOpcUa version {0}", version);
         // What the user hid last time; a feature of a later version is shown.
         _shown = PluginFeatures.Shown(_settings.HiddenFeatures).ToHashSet();
         ApplyFeatures();
@@ -585,6 +590,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             ReplaceGeneratedLibraries = _settings.ReplaceExistingLibraries,
             // Where the document's ExternalReferences lie, so a base library it references is not added twice.
             DocumentFolder = _documentPath != null ? Path.GetDirectoryName(_documentPath) : null,
+            Warn = message => PluginLog.Warn(message),
         };
 
         // Logged before the work starts, so an import that never ends still leaves a trace.

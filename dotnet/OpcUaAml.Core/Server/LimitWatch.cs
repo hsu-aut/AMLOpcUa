@@ -31,6 +31,9 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
 {
     public double? Min { get; init; }
     public double? Max { get; init; }
+
+    /// <summary>The unit of the attribute the limit belongs to (its CAEX Unit); null without one.</summary>
+    public string? Unit { get; init; }
     public IReadOnlyList<string> Allowed { get; init; } = [];
 
     /// <summary>The limit of a limit alarm.</summary>
@@ -58,7 +61,7 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
         switch (Kind)
         {
             case LimitKind.Range:
-                if (Number(value) is not { } n) return null;
+                if (Reported(value) is not { } n) return null;
                 return (Min is { } min && n < min) || (Max is { } max && n > max);
             case LimitKind.Allowed:
                 if (value == null || value is Array || ValueFormatting.ToAml(value) is not { } text) return null;
@@ -66,9 +69,9 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
                 if (value is not (string or bool) && Number(value) != null && !Allowed.Any(a => Number(a) != null)) return null;
                 return !Allowed.Any(a => Same(a, text, value));
             case LimitKind.AlarmHigh:
-                return Number(value) is { } high && Bound is { } over ? high > over : null;
+                return Reported(value) is { } high && Bound is { } over ? high > over : null;
             case LimitKind.AlarmLow:
-                return Number(value) is { } low && Bound is { } under ? low < under : null;
+                return Reported(value) is { } low && Bound is { } under ? low < under : null;
             default:
                 return value is bool b && Normal is { } normal ? b != normal : null;
         }
@@ -102,8 +105,14 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
 
     private static string Text(double d) => d.ToString("R", CultureInfo.InvariantCulture);
 
-    /// <summary>A value as a number: a number of any type, or a text that is one; null otherwise.</summary>
-    internal static double? Number(object? value)
+    /// <summary>A value as a finite number: a number of any type, or a text that is one; null otherwise.</summary>
+    internal static double? Number(object? value) => Reported(value) is { } n && double.IsFinite(n) ? n : null;
+
+    /// <summary>
+    /// A value the server reported as a number, infinity included: an overflowing sensor is
+    /// beyond any finite limit (review 2026-11-27). NaN tells nothing and is null.
+    /// </summary>
+    private static double? Reported(object? value)
     {
         double n;
         switch (value)
@@ -124,7 +133,7 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
             default:
                 return null;
         }
-        return double.IsNaN(n) || double.IsInfinity(n) ? null : n;
+        return double.IsNaN(n) ? null : n;
     }
 
     /// <summary>An allowed value and the value's text: the same text regardless of case, the same number, or a boolean as 1 or 0.</summary>
@@ -237,7 +246,11 @@ public static class LimitWatch
         return limits;
     }
 
-    private static Limit? FromConstraint(ValueSnapshot.Target t, string path, AttributeValueRequirementType c) => FromConstraint(t.Owner, path, t.Address, c);
+    private static Limit? FromConstraint(ValueSnapshot.Target t, string path, AttributeValueRequirementType c) =>
+        FromConstraint(t.Owner, path, t.Address, c) is { } limit ? limit with { Unit = UnitOf(t.Attribute()) } : null;
+
+    /// <summary>An attribute's CAEX Unit; null when it has none.</summary>
+    private static string? UnitOf(AttributeType? attribute) => attribute?.Unit is { Length: > 0 } unit ? unit.Trim() : null;
 
     /// <summary>
     /// The limits the document sets for one binding, without a server: the constraints of its
@@ -250,7 +263,7 @@ public static class LimitWatch
         var limits = new List<Limit>();
         if (attribute != null)
             foreach (var c in attribute.Constraint)
-                if (FromConstraint(owner, path, address, c) is { } limit) limits.Add(limit);
+                if (FromConstraint(owner, path, address, c) is { } limit) limits.Add(limit with { Unit = UnitOf(attribute) });
         if (elementValue)
             foreach (var a in alarms.Where(a => a.Input?.Node == owner.Node && AlarmElements.Problem(a) == null))
             {
@@ -299,24 +312,29 @@ public static class LimitWatch
     private static IEnumerable<AttributeType> All(IEnumerable<AttributeType> attributes) =>
         attributes.SelectMany(a => All(a.Attribute).Prepend(a));
 
-    /// <summary>The limits that were out as CSV for <paramref name="culture"/>'s spreadsheet: the server and the time, then a line per row.</summary>
-    public static string ToCsv(IEnumerable<LimitRow> rows, string server, DateTime at, CultureInfo? culture = null)
+    /// <summary>
+    /// The limits that were out as CSV for <paramref name="culture"/>'s spreadsheet: the servers and the time, then a
+    /// line per row with the value as the server gave it and, last, its server: the row's own, else the one server
+    /// watched; with several, a row of none is left empty (review 2026-12-02).
+    /// </summary>
+    public static string ToCsv(IEnumerable<LimitRow> rows, IReadOnlyList<string> servers, DateTime at, CultureInfo? culture = null,
+        Func<string, object?[], string>? t = null)
     {
+        (string, bool) C(string text) => FileTexts.Cell(t, text);
         culture ??= CultureInfo.CurrentCulture;
         var separator = Csv.Separator(culture);
+        var only = servers.Count == 1 ? servers[0] : "";
         var text = new StringBuilder();
-        Csv.Line(text, separator, ("Server", false), (server, false));
-        Csv.Line(text, separator, ("Saved at", false), (Time(at), false));
+        Csv.Line(text, separator, C(FileTexts.Server), (string.Join(", ", servers), false));
+        Csv.Line(text, separator, C(FileTexts.SavedAt), (Time(at), false));
         text.Append(Environment.NewLine);
-        Csv.Line(text, separator, ("Since", false), ("Element", false), ("Value", false), ("Limit", false), ("State", false),
-            ("Back at", false), ("Times", false));
+        Csv.Line(text, separator, C(FileTexts.Since), C(FileTexts.Element), C(FileTexts.Value), C(FileTexts.Limit), C(FileTexts.State),
+            C(FileTexts.BackAt), C(FileTexts.Times), C(FileTexts.Server));
         foreach (var r in rows)
-        {
-            var number = double.TryParse(r.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? Csv.Number(d, culture) : null;
-            Csv.Line(text, separator, (r.Since is { } since ? Time(since) : "", false), (r.Limit.Element, false), (number ?? r.Value, number != null),
-                (r.Limit.Rule, false), (r.Out ? "out" : "back", false), (r.Back is { } back ? Time(back) : "", false),
-                (r.Times.ToString(CultureInfo.InvariantCulture), true));
-        }
+            Csv.Line(text, separator, (r.Since is { } since ? Time(since) : "", false), (r.Limit.Element, false),
+                Csv.Value(r.Value, culture),
+                (t != null ? t(r.Limit.RuleParts.Format, r.Limit.RuleParts.Args.Cast<object?>().ToArray()) : r.Limit.Rule, false), C(r.Out ? FileTexts.Out : FileTexts.Back), (r.Back is { } back ? Time(back) : "", false),
+                (r.Times.ToString(CultureInfo.InvariantCulture), true), (r.Server is { Length: > 0 } own ? own : only, false));
         return text.ToString();
     }
 

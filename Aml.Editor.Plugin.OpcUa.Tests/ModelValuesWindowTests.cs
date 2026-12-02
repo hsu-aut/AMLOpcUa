@@ -116,6 +116,7 @@ public class ModelValuesWindowTests
             var b = a with { What = "Speed" };
             var window = new ModelValuesWindow([a, b], "opc.tcp://localhost:4840", "all bound values", _ =>
                 Task.FromResult(new ModelValuesWritten([a, b], [(a, new UaWriteResult(true, "Good")), (b, new UaWriteResult(true, "Good"))])));
+            window.ConfirmWrite = _ => true;
             await window.WriteAsync();
             notes = window.Items.Select(i => i.Note).ToArray();
         });
@@ -178,6 +179,7 @@ public class ModelValuesWindowTests
                     [speed with { State = ModelValueState.Same, PlantText = "7.5" }, limit, count],
                     [(speed, new UaWriteResult(true, "Good")), (limit, new UaWriteResult(false, "BadOutOfRange"))]));
             });
+            window.ConfirmWrite = _ => true;
             await window.WriteAsync();
             notes = window.Items.Select(i => i.Note).ToArray();
             close = (string)window.CloseButton.Content;
@@ -203,6 +205,7 @@ public class ModelValuesWindowTests
             var answer = new TaskCompletionSource<ModelValuesWritten>();
             var window = new ModelValuesWindow([speed], "opc.tcp://localhost:4840", "all bound values", _ => answer.Task) { Left = -4000, ShowInTaskbar = false };
             window.Show();
+            window.ConfirmWrite = _ => true;
             var writing = window.WriteAsync();
             window.Close();
             open.During = window.IsVisible;
@@ -228,11 +231,28 @@ public class ModelValuesWindowTests
             var window = new ModelValuesWindow([speed, limit], "opc.tcp://localhost:4840", "all bound values", _ =>
                 Task.FromResult(new ModelValuesWritten([speed with { State = ModelValueState.Same }, limit],
                     [(speed, new UaWriteResult(true, "Good")), (limit, new UaWriteResult(false, "BadOutOfRange"))])));
+            window.ConfirmWrite = _ => true;
             await window.WriteAsync();
             window.Items[1].Write = true;
             footer = window.Summary.Text;
         });
 
         Assert.StartsWith("1 of 2 will be written", footer);
+    }
+    // Review 2026-12-02: a row in conflict whose text is no value showed only the conflict, not why its text is none.
+    [Fact]
+    public void A_conflict_whose_text_is_no_value_says_both()
+    {
+        var problem = new ValueEntryException(ValueProblem.NotNumber, "fast", "Double");
+        var row = Row("Speed", 1, ModelValueState.Conflict, model: "fast", problem: problem);
+
+        var german = L.German;
+        L.German = false;
+        string note, why;
+        try { (note, why) = (ModelValueTexts.Note(row), ValueTexts.Describe(problem)); }
+        finally { L.German = german; }
+
+        Assert.Contains("another element bound to it holds another value", note);
+        Assert.Contains(why, note);
     }
 }

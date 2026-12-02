@@ -332,6 +332,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     private async void AcknowledgeButton_Click(object sender, RoutedEventArgs e)
     {
         if (_client == null || EventList.SelectedItem is not EventRowView view || !_events.CanAcknowledge(view.Row)) return;
+        if (LockedNow(PolicyAction.Acknowledge)) return;
         var window = new AcknowledgeWindow(view.Row, _events.ActiveSince(view.Row)) { Owner = Window.GetWindow(this) };
         if (window.ShowDialog() != true) return;
         await AcknowledgeRowAsync(view.Row, window.Comment.Text);
@@ -361,13 +362,26 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         var shown = row.Event;
         try
         {
-            var answer = await client.AcknowledgeAsync(condition, shown.EventId, comment);
+            var answer = await client.AcknowledgeAsync(condition, shown.EventId, comment, shown.ConditionName ?? shown.SourceName);
             PluginLog.Info($"Acknowledge {shown.ConditionName} ({condition}): {answer.Status}.");
-            SetStatus(AcknowledgeText(answer, shown));
+            // No answer: it may have reached the controller; the condition says what it is now, where the server answers.
+            bool? acked = null;
+            if (answer.Unknown)
+            {
+                acked = await client.ReadAckedAsync(condition);
+                PluginLog.Warn($"Acknowledge {shown.ConditionName}: no answer ({answer.Status}); acknowledged now: {acked?.ToString() ?? "unknown"}.");
+            }
+            SetStatus(AcknowledgeText(answer, shown, acked));
         }
         catch (Exception) when (_released)
         {
         }
+        catch (WriteAuditException ex)
+        {
+            PluginLog.Error(ex.Message);
+            SetStatus(WriteLogUnavailableText(ex));
+        }
+        catch (PolicyLockedException ex) { SetStatus(LockedText(ex.Action)); }
         catch (Exception ex)
         {
             PluginLog.Error("Acknowledging failed", ex);
@@ -376,8 +390,14 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     }
 
     /// <summary>What the status line says of the server's answer to Acknowledge.</summary>
-    internal static string AcknowledgeText(UaWriteResult answer, UaEvent alarm) =>
+    internal static string AcknowledgeText(UaWriteResult answer, UaEvent alarm, bool? ackedNow = null) =>
         answer.Good ? L.T("Acknowledged '{0}'.", alarm.Message)
+        : answer.Unknown ? L.T("No answer from the server for '{0}' ({1}): the alarm may have been acknowledged.", alarm.Message, answer.Status) + " " + ackedNow switch
+        {
+            true => L.T("It reads acknowledged now."),
+            false => L.T("It reads not acknowledged now."),
+            _ => L.T("Check the plant."),
+        }
         : answer.Status == "BadEventIdUnknown" ? L.T("The alarm has changed; select it again.")
         : L.T("Acknowledging failed: {0}", answer.Status);
 
@@ -490,6 +510,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         ReceiveEventsItem.Visibility = _settings.ReceiveEvents || !Shown(PluginFeature.Events) ? Visibility.Collapsed : Visibility.Visible;
         ReceiveEventsItem.IsEnabled = connected && _connections.Any(c => !_eventSubscriptions.ContainsKey(c.Client)) && !_eventsStarting && !_busy;
         AcknowledgeButton.IsEnabled = connected && EventList.SelectedItem is EventRowView view && _events.CanAcknowledge(view.Row);
+        ApplyLock(AcknowledgeButton, PolicyAction.Acknowledge);
         SaveEventsButton.IsEnabled = _events.Count > 0;
         // Receive events comes and goes with its setting; More ▾ with it.
         TidyMenus();

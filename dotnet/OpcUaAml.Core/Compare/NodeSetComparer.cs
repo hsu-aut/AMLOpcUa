@@ -202,7 +202,7 @@ public sealed class NodeSetComparer
         if (!text.TrimStart().StartsWith('<')) return text;
         try
         {
-            return Canonical(XElement.Parse(text, LoadOptions.None), null);
+            return Canonical(SafeXml.Parse(text, LoadOptions.None), null);
         }
         catch (System.Xml.XmlException)
         {

@@ -53,7 +53,7 @@ public static class Program
             Check the instance hierarchies against their UA types. Exits with 1
             when there are errors.
 
-        uaaml check-server <endpoint> [--below <node>] [--limit <n>] [--insecure] [--accept] [--user <name>]
+        uaaml check-server <endpoint> [--below <node>] [--limit <n>] [--insecure] [--accept[=<sha256>]] [--user <name>]
             Check a running server against the types its instances claim: for
             each Object and Variable below the node (the Objects folder unless
             given, the server's own nodes left out), the Mandatory children its
@@ -101,16 +101,22 @@ public static class Program
                                were. Not a standard. --namespace names the model when
                                the document holds several.
 
-        uaaml browse <endpoint> [<nsu=...;s=...>] [--insecure] [--accept] [--user <name>]
+        uaaml browse <endpoint> [<nsu=...;s=...>] [--insecure] [--accept[=<sha256>]] [--user <name>]
             Children of a node of a running server (Objects when omitted).
             Connections to servers are secured; a server without a secured
-            endpoint is refused unless --insecure. --accept trusts an unknown
-            server certificate for this run. --user logs in as that user (every
+            endpoint is refused unless --insecure. --accept=<sha256> trusts the
+            server certificate with that SHA-256 fingerprint for this run, the
+            one the error of a first try (or the plugin's trust dialog) shows,
+            colons optional; compare it with the one the server's administrator
+            gives. It forgives only that the certificate is unknown (or its
+            issuer missing): one that is expired, names another host, or whose
+            revocation cannot be checked is still refused. --accept alone trusts any certificate the server shows, and
+            is refused together with --user. --user logs in as that user (every
             command that connects takes it); the password comes from the
             environment variable AMLOPCUA_PASSWORD or is asked for, never from
             the command line, and never goes over an unsecured connection.
 
-        uaaml read <endpoint> <node>... [--insecure] [--accept] [--user <name>]
+        uaaml read <endpoint> <node>... [--insecure] [--accept[=<sha256>]] [--user <name>]
             The current value of each node. A node is a NodeId, or a path of
             BrowseNames from the Objects folder when it starts with a slash
             ("/MPS500/ST30_Processing/ParameterSet/Ready"). A step matches a
@@ -119,7 +125,7 @@ public static class Program
             namespace index of its BrowseName ("2:Pump1") matches that one only.
 
         uaaml bind <endpoint> <doc.aml> [--model <hierarchy[/element...]>] [--below <node>] [--report <out.csv>]
-                   [--apply] [-o <out.aml>] [--insecure] [--accept] [--user <name>]
+                   [--apply] [-o <out.aml>] [--insecure] [--accept[=<sha256>]] [--user <name>]
             Propose a variable of the server for each value of a model of one's
             own (an element without elements below it, or one with a Value),
             by the words of both paths, as Bind model... in the plugin does: each
@@ -131,7 +137,7 @@ public static class Program
             the sure and likely ones (NodeId and Value, as Bind to element...)
             and saves the document (or -o); without it nothing changes.
 
-        uaaml watch <endpoint> <node>... [--for <seconds>] [--insecure] [--accept] [--user <name>]
+        uaaml watch <endpoint> <node>... [--for <seconds>] [--insecure] [--accept[=<sha256>]] [--user <name>]
             Each value as it changes, one line with the time, until Ctrl+C or
             Enter (or for the seconds given). A node the server does not have
             is named once with its status.
@@ -139,7 +145,7 @@ public static class Program
         uaaml mirror <endpoint> [<node>...] <doc.aml> [--scope node|children|subtree] [--instances-of <type>] [--view <view>]
                      [--depth <n>] [--skip-properties] [--objects-only] [--namespace <uri>]... [--show-server] [--exclude <node>]...
                      [--hierarchy <name>] [--copy] [--preview] [--plan <hierarchy>] [--no-link] [--max-nodes <n>]
-                     [--vanished report|mark|remove] [--insecure] [--accept] [--user <name>] [-o <out.aml>]
+                     [--vanished report|mark|remove] [--insecure] [--accept[=<sha256>]] [--user <name>] [-o <out.aml>]
             Take the nodes into the document below an element for the server, each
             with the way to it from the Objects (or Views) folder, with NodeIds, UA
             types (where the document holds them) and current values. --scope says
@@ -156,7 +162,7 @@ public static class Program
             in --plan or anywhere) is linked to that planned element with
             refBaseObj, unless --no-link.
 
-        uaaml nodeset <endpoint> [<namespace-uri>] [-o <out.xml>] [--into <doc.aml>] [--instances] [--browse] [--search <dir>]... [--insecure] [--accept] [--user <name>]
+        uaaml nodeset <endpoint> [<namespace-uri>] [-o <out.xml>] [--into <doc.aml>] [--instances] [--browse] [--search <dir>]... [--insecure] [--accept[=<sha256>]] [--user <name>]
             The server's namespaces, or the NodeSet of one of them: the file the
             server publishes for it, else rebuilt by browsing its types (with
             --instances also its objects; --browse ignores a published file).
@@ -166,7 +172,7 @@ public static class Program
             the bundled NodeSets provide, fetched from the server too. An import
             takes no objects, also with --instances; 'mirror' takes them.
 
-        uaaml aas [<endpoint>] <doc.aml> --element <path> [--per-station] [--aimc 1.0|2.0] [--insecure] [--accept] [--user <name>] -o <out.aasx|out.json>
+        uaaml aas [<endpoint>] <doc.aml> --element <path> [--per-station] [--aimc 1.0|2.0] [--insecure] [--accept[=<sha256>]] [--user <name>] -o <out.aasx|out.json>
             Write the bindings below the element as Asset Administration Shells, as
             the plugin's window does (docs/aas.md): an Asset Interfaces Description
             (IDTA 02017 1.1), the values, and an Asset Interfaces Mapping
@@ -176,7 +182,7 @@ public static class Program
             without, the document's values are written. .json writes the AAS
             environment, anything else an AASX package.
 
-        uaaml snapshot [<endpoint>] <doc.aml> [--insecure] [--accept] [--user <name>] [-o <out.aml>]
+        uaaml snapshot [<endpoint>] <doc.aml> [--insecure] [--accept[=<sha256>]] [--user <name>] [-o <out.aml>]
             Read the current value of every bound element and DataVariable. Without
             an endpoint, from every server the document names as a data source
             (--accept and --user then need an endpoint: the servers a document
@@ -314,6 +320,8 @@ public static class Program
     {
         try
         {
+            // The administrator's lock binds uaaml as it binds the plugin; a file it cannot read locks everything.
+            if (OpcUaAml.Server.AdminPolicy.Machine.Problem is { } policyProblem) Console.Error.WriteLine("note: " + policyProblem);
             if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
             {
                 Console.WriteLine(Usage);
@@ -363,9 +371,19 @@ public static class Program
         {
             return Fail(ex.Message);
         }
+        catch (OpcUaAml.Server.UaConnectionException ex) when (ex.UntrustedCertificate is { } shown)
+        {
+            // The fingerprint to compare and to pin, never trusted unseen.
+            return Fail($"{ex.Message} It shows {shown.Subject}, SHA-256 {shown.Sha256}. Compare it with the one the server's " +
+                        "administrator gives, then give --accept=<that fingerprint> to trust exactly this certificate for this run.");
+        }
         catch (Exception ex) when (ex is OpcUaAml.Server.UaConnectionException or OpcUaAml.Links.LinkException
                                    or OpcUaAml.NodeSets.CloudLibraryException or OpcUaAml.NodeSets.OpcFoundationNodeSetsException
                                    or OpcUaAml.Addressing.AddressingException or ModelCompilerException or InvalidDataException)
+        {
+            return Fail(ex.Message);
+        }
+        catch (OpcUaAml.Server.PolicyLockedException ex)
         {
             return Fail(ex.Message);
         }
@@ -448,7 +466,7 @@ public static class Program
             target = CaexUpgrade.ToCaex3(target);
         }
         var result = OpcUaImport.ImportInto(target, file, catalog,
-            new MergeOptions { ReplaceGeneratedLibraries = !options.Has("--keep"), DocumentFolder = FolderOf(into) });
+            new MergeOptions { ReplaceGeneratedLibraries = !options.Has("--keep"), DocumentFolder = FolderOf(into), Warn = w => Console.Error.WriteLine($"warning: {w}") });
 
         foreach (var w in result.Warnings) Console.Error.WriteLine($"warning: {w}");
         foreach (var c in result.Merge.Changes) Console.WriteLine($"{c.Action,-8} {c.Kind,-18} {c.Name}" + (c.Note != null ? $"  ({c.Note})" : ""));
@@ -805,14 +823,30 @@ public static class Program
     /// <summary>Where the password for --user comes from; never the command line, which the process list and the shell history show.</summary>
     private const string PasswordVariable = "AMLOPCUA_PASSWORD";
 
+    /// <summary>
+    /// The certificate --accept=&lt;sha256&gt; pins, as 64 hex digits; null for --accept alone or none.
+    /// --accept alone trusts whatever the server shows, so not together with --user: the password
+    /// would go to any server that answers at the address.
+    /// </summary>
+    private static string? Pinned(Options o)
+    {
+        var pin = o.One("--accept");
+        if (o.Has("--accept") && pin == null && o.One("--user") != null)
+            throw new ArgumentException("--accept trusts any certificate the server shows, and --user would send the password to it. " +
+                                        "Give the server's fingerprint instead: --accept=<sha256> (run once without --accept to see it).");
+        return pin == null ? null : OpcUaAml.Server.UaClient.Fingerprint(pin);
+    }
+
     private static OpcUaAml.Server.UaConnectOptions Connect(Options o, string endpoint)
     {
         var user = o.One("--user");
+        var pin = Pinned(o);
         return new()
         {
             EndpointUrl = endpoint,
             UseSecurity = !o.Has("--insecure"),
-            AcceptUntrustedServerCertificates = o.Has("--accept"),
+            AcceptUntrustedServerCertificates = o.Has("--accept") && pin == null,
+            AcceptCertificateSha256 = pin,
             PkiRoot = ClientPki,
             UserName = user,
             Password = user == null ? null : Environment.GetEnvironmentVariable(PasswordVariable) ?? ReadSecret($"Password for {user}: "),
@@ -826,7 +860,8 @@ public static class Program
     /// </summary>
     private static OpcUaAml.Server.UaConnectOptions FromDocument(OpcUaAml.Addressing.DataSource source, Options o)
     {
-        var options = WithClientPki(source.ToConnectOptions(o.Has("--accept")));
+        var pin = Pinned(o);
+        var options = WithClientPki(source.ToConnectOptions(o.Has("--accept") && pin == null), pin);
         if (!options.UseSecurity && !o.Has("--insecure"))
             throw new OpcUaAml.Server.UaConnectionException(
                 $"The document asks for an unsecured connection to '{source.Element.Name}' ({source.Url}). Give --insecure to allow it.");
@@ -834,8 +869,9 @@ public static class Program
     }
 
     /// <summary>Options made elsewhere (from a document's data source), with the client's certificate folder.</summary>
-    private static OpcUaAml.Server.UaConnectOptions WithClientPki(OpcUaAml.Server.UaConnectOptions options) => new()
+    private static OpcUaAml.Server.UaConnectOptions WithClientPki(OpcUaAml.Server.UaConnectOptions options, string? pin = null) => new()
     {
+        AcceptCertificateSha256 = pin,
         EndpointUrl = options.EndpointUrl,
         UseSecurity = options.UseSecurity,
         UserName = options.UserName,
@@ -884,6 +920,8 @@ public static class Program
         var resolved = await OpcUaAml.Binding.ModelBinder.ResolveIndirectAsync(doc, client);
         var plan = OpcUaAml.Binding.ModelBinder.Propose(OpcUaAml.Binding.ModelBinder.OwnSignals(model, resolved), found.Variables);
 
+        foreach (var d in plan.Differing)
+            Console.WriteLine($"{d.Element} does not seem to be {d.Object}: each name has a word the other lacks, so its values are left to check.");
         var width = plan.Proposals.Select(p => p.Signal.PathText.Length).DefaultIfEmpty(0).Max();
         var right = plan.Proposals.Select(p => (p.Variable?.PathText ?? "(none)").Length).DefaultIfEmpty(0).Max();
         foreach (var p in plan.Proposals)
@@ -903,7 +941,7 @@ public static class Program
             Console.WriteLine("Nothing bound: --apply binds the sure and likely ones.");
             return 0;
         }
-        // Proposals from part of the server are not sure enough to write: the rarity of a word was counted on that part.
+        // Variables below a node that could not be browsed are missing: the proposals are not sure enough to write.
         if (found.Unbrowsed > 0) return Fail("Nothing bound: some nodes could not be browsed, so the proposals rest on part of the server.");
         var bound = OpcUaAml.Binding.ModelBinder.Apply(plan.Proposals.Where(p => p.Keep), client.ServerUri);
         var output = o.One("-o") ?? docPath;
@@ -1114,7 +1152,7 @@ public static class Program
                 Console.Error.WriteLine($"note: {into} is CAEX {doc.CAEXFile.SchemaVersion}; converted to CAEX 3.0 for the OPC UA libraries.");
                 doc = CaexUpgrade.ToCaex3(doc);
             }
-            var result = OpcUaImport.ImportInto(doc, files.Paths[0], catalog, new MergeOptions { DocumentFolder = FolderOf(into) });
+            var result = OpcUaImport.ImportInto(doc, files.Paths[0], catalog, new MergeOptions { DocumentFolder = FolderOf(into), Warn = w => Console.Error.WriteLine($"warning: {w}") });
             foreach (var w in result.Warnings) Console.Error.WriteLine($"warning: {w}");
             Documents.Save(doc, output ?? into);
             Console.WriteLine(result.Summary);
@@ -1582,7 +1620,7 @@ public static class Program
                     var target = into != null ? Documents.Load(into) : CAEXDocument.New_CAEXDocument();
                     if (CaexUpgrade.IsNeeded(target)) target = CaexUpgrade.ToCaex3(target);
                     var imported = OpcUaImport.ImportInto(target, result.NodeSetPath, catalog,
-                        new MergeOptions { ReplaceGeneratedLibraries = !o.Has("--keep"), DocumentFolder = FolderOf(into) });
+                        new MergeOptions { ReplaceGeneratedLibraries = !o.Has("--keep"), DocumentFolder = FolderOf(into), Warn = w => Console.Error.WriteLine($"warning: {w}") });
                     foreach (var w in imported.Warnings) Console.Error.WriteLine($"warning: {w}");
                     Documents.Save(target, output);
                     Console.WriteLine(imported.Summary);
@@ -1748,6 +1786,13 @@ public sealed class Options
                 list.Add(args[++i]);
             }
             else if (flags.Contains(a)) o._flags.Add(a);
+            // A flag that may carry a value of its own: --accept=<sha256>.
+            else if (a.IndexOf('=') is > 2 and var eq && flags.Contains(a[..eq]))
+            {
+                o._flags.Add(a[..eq]);
+                if (!o._values.TryGetValue(a[..eq], out var list)) o._values[a[..eq]] = list = new List<string>();
+                list.Add(a[(eq + 1)..]);
+            }
             else if (a.StartsWith('-') && a.Length > 1) throw new ArgumentException($"Unknown option '{a}'.");
             else o.Positional.Add(a);
         }

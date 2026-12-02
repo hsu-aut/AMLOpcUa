@@ -118,7 +118,7 @@ public partial class OpcUaPlugin
         if (path == null) return;
         try
         {
-            File.WriteAllText(path, SecurityChecker.Report(result), new System.Text.UTF8Encoding(false));
+            File.WriteAllText(path, SecurityChecker.Report(result, (format, args) => L.T(format, args)), new System.Text.UTF8Encoding(false));
             var text = L.T("Saved the security report to {0}.", path);
             PluginLog.Info(text);
             SetStatus(text);
