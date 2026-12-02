@@ -817,7 +817,9 @@ public sealed partial class UaClient : IAsyncDisposable
             try { await session.CloseAsync(2000, true, CancellationToken.None).ConfigureAwait(false); }
             catch (Exception) { /* the server may already be gone */ }
         }
-        DisposeQuietly(session);
+        // Disposing may be asked from a handler of this client's events, on the stack's keep-alive
+        // thread: the session waits for its keep-alive to end, so it is disposed on another thread.
+        await Task.Run(() => DisposeQuietly(session)).ConfigureAwait(false);
         try { await _restoring.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
         catch (Exception) { /* it ends with the session */ }
     }

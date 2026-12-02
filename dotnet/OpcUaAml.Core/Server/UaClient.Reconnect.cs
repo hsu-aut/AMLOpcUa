@@ -103,6 +103,7 @@ public sealed partial class UaClient
             before = _state;
             after = _state = change(before);
         }
+        if (ReferenceEquals(before, after)) return;
         ConnectionStateChanged?.Invoke(after);
         if (before.Reachable != after.Reachable) ReachableChanged?.Invoke(after.Reachable);
     }
@@ -142,11 +143,16 @@ public sealed partial class UaClient
         {
             if (_disposed || handler == null || _handlerRunning) return;
             _handlerRunning = true;
-            // A loss during the restore of the last one is the same outage: since and attempts go on.
-            if (_state.Kind != UaConnectionKind.Reconnecting)
-                _state = new UaConnectionState(UaConnectionKind.Reconnecting, DateTime.UtcNow) { Reason = reason };
         }
         Log($"{EndpointUrl}: keep-alive failed ({reason}); restoring the connection.");
+        // The loss is told now, as the first attempt; the handler's scheduling of that attempt then says
+        // nothing more. A loss during the restore of the last one is the same outage: since and attempts go on.
+        SetState(s =>
+        {
+            if (s.Kind == UaConnectionKind.Reconnecting) return s;
+            _firstAttemptTold = true;
+            return new UaConnectionState(UaConnectionKind.Reconnecting, DateTime.UtcNow) { Attempt = 1, Reason = reason };
+        });
         try
         {
             handler.BeginReconnect(session, _options.ReconnectPeriodMs, OnReconnected);
@@ -159,8 +165,21 @@ public sealed partial class UaClient
     }
 
     /// <summary>The handler scheduled an attempt: the first after the loss, or the next after one failed.</summary>
-    private void OnAttemptScheduled() =>
+    private void OnAttemptScheduled()
+    {
+        lock (_stateLock)
+        {
+            if (_firstAttemptTold)
+            {
+                _firstAttemptTold = false;
+                return;
+            }
+        }
         SetState(s => s.Kind == UaConnectionKind.Reconnecting ? s with { Attempt = s.Attempt + 1 } : s);
+    }
+
+    /// <summary>The loss was told with attempt 1: the handler scheduling that attempt is not counted again.</summary>
+    private bool _firstAttemptTold;
 
     private void OnReconnected(object? sender, EventArgs e)
     {
@@ -174,15 +193,21 @@ public sealed partial class UaClient
             return;
         }
         var newSession = !ReferenceEquals(fresh, _session);
-        if (newSession)
-        {
-            var old = _session;
-            // The new session has the old one's handlers, ours among them, and copies of its subscriptions.
-            _session = fresh;
-            old.KeepAlive -= OnKeepAlive;
-            DisposeQuietly(old);
-        }
+        if (newSession) TakeRecreatedSession(fresh);
         _restoring = RestoreAsync(newSession);
+    }
+
+    /// <summary>
+    /// The one place a session the stack made anew (not the old one reactivated) becomes this
+    /// client's: whatever a new session must pass before it is used belongs here.
+    /// </summary>
+    private void TakeRecreatedSession(ISession fresh)
+    {
+        var old = _session;
+        // The new session has the old one's handlers, ours among them, and copies of its subscriptions.
+        _session = fresh;
+        old.KeepAlive -= OnKeepAlive;
+        DisposeQuietly(old);
     }
 
     private static void DisposeQuietly(ISession session)
