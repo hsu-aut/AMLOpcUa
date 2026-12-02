@@ -116,6 +116,7 @@ public class ModelValuesWindowTests
             var b = a with { What = "Speed" };
             var window = new ModelValuesWindow([a, b], "opc.tcp://localhost:4840", "all bound values", _ =>
                 Task.FromResult(new ModelValuesWritten([a, b], [(a, new UaWriteResult(true, "Good")), (b, new UaWriteResult(true, "Good"))])));
+            window.ConfirmWrite = _ => true;
             await window.WriteAsync();
             notes = window.Items.Select(i => i.Note).ToArray();
         });
@@ -178,6 +179,7 @@ public class ModelValuesWindowTests
                     [speed with { State = ModelValueState.Same, PlantText = "7.5" }, limit, count],
                     [(speed, new UaWriteResult(true, "Good")), (limit, new UaWriteResult(false, "BadOutOfRange"))]));
             });
+            window.ConfirmWrite = _ => true;
             await window.WriteAsync();
             notes = window.Items.Select(i => i.Note).ToArray();
             close = (string)window.CloseButton.Content;
@@ -203,6 +205,7 @@ public class ModelValuesWindowTests
             var answer = new TaskCompletionSource<ModelValuesWritten>();
             var window = new ModelValuesWindow([speed], "opc.tcp://localhost:4840", "all bound values", _ => answer.Task) { Left = -4000, ShowInTaskbar = false };
             window.Show();
+            window.ConfirmWrite = _ => true;
             var writing = window.WriteAsync();
             window.Close();
             open.During = window.IsVisible;
@@ -228,6 +231,7 @@ public class ModelValuesWindowTests
             var window = new ModelValuesWindow([speed, limit], "opc.tcp://localhost:4840", "all bound values", _ =>
                 Task.FromResult(new ModelValuesWritten([speed with { State = ModelValueState.Same }, limit],
                     [(speed, new UaWriteResult(true, "Good")), (limit, new UaWriteResult(false, "BadOutOfRange"))])));
+            window.ConfirmWrite = _ => true;
             await window.WriteAsync();
             window.Items[1].Write = true;
             footer = window.Summary.Text;

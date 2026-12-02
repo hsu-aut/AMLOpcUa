@@ -92,6 +92,7 @@ public class ModelToPlantTests
             plugin.ShowModelValues = async w =>
             {
                 before = w.Items.Select(i => i.Row.State).ToArray();
+                w.ConfirmWrite = _ => true;
                 await w.WriteAsync();
                 notes = w.Items.Select(i => i.Note).ToArray();
             };

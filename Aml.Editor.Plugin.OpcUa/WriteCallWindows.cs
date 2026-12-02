@@ -53,17 +53,54 @@ public static class ValueTexts
     }
 }
 
+/// <summary>The ranges a value may lie in, in the user's language.</summary>
+public static class WriteRangeTexts
+{
+    private static string Number(double? d) => d?.ToString("R", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+
+    private static string Unit(string? unit) => unit is { Length: > 0 } ? " " + unit : "";
+
+    /// <summary>A range of the server: "0 to 3000 1/min".</summary>
+    public static string Range(UaRange range, string? unit) => L.T("{0} to {1}", Number(range.Low), Number(range.High)) + Unit(unit);
+
+    /// <summary>A limit of the model: "Allowed speed: at most 2000 1/min".</summary>
+    public static string Limit(Limit limit, string? unit) =>
+        $"{limit.Name}: {OpcUaPlugin.RuleText(limit)}" + (limit.Kind == LimitKind.Allowed ? "" : Unit(unit));
+
+    /// <summary>A range a value lies outside: "the EURange 0 to 3000 1/min".</summary>
+    public static string Describe(RangeViolation outside) => outside.Source switch
+    {
+        RangeSource.EURange => L.T("the EURange {0}", Range(new UaRange(outside.Low ?? 0, outside.High ?? 0), outside.Unit)),
+        RangeSource.InstrumentRange => L.T("the InstrumentRange {0}", Range(new UaRange(outside.Low ?? 0, outside.High ?? 0), outside.Unit)),
+        _ => outside.Limit != null ? L.T("the model's limit {0}", Limit(outside.Limit, outside.Unit)) : L.T("the model's limit {0}", outside.Name),
+    };
+}
+
 /// <summary>The dialog of Write value….</summary>
 public sealed class WriteValueWindow : Window
 {
     private readonly UaVariableInfo _info;
+    private readonly UaValueRange _range;
+    private readonly IReadOnlyList<Limit> _limits;
 
     public TextBox Input { get; } = new() { MinWidth = 320 };
     public TextBlock Error { get; } = DialogKit.Message();
 
+    /// <summary>For tests: answers the second question for a value outside its range; true writes.</summary>
+    internal Func<string, bool>? ConfirmOutside { get; set; }
+
     public WriteValueWindow(string node, string address, UaVariableInfo info, string current)
+        : this(node, address, info, current, UaValueRange.None, [])
+    {
+    }
+
+    /// <param name="range">The EURange, InstrumentRange and unit the server states for the variable.</param>
+    /// <param name="limits">The limits the model sets for it (ranges and lists of values).</param>
+    public WriteValueWindow(string node, string address, UaVariableInfo info, string current, UaValueRange range, IReadOnlyList<Limit> limits)
     {
         _info = info;
+        _range = range;
+        _limits = limits.Where(l => l.Kind is LimitKind.Range or LimitKind.Allowed).ToList();
         Width = 560;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -71,11 +108,21 @@ public sealed class WriteValueWindow : Window
         AutomationProperties.SetName(Input, L.T("New value"));
 
         var body = new StackPanel();
-        body.Children.Add(DialogKit.Facts(
+        // What the value means and may be, before it is typed (industry round P4).
+        var unit = UnitOf(range);
+        var facts = new List<(string, string, bool)>
+        {
             (L.T("Node"), node, false),
             (L.T("NodeId"), address, true),
             (L.T("DataType"), info.DataType == info.BuiltInType ? info.DataType : $"{info.DataType} ({info.BuiltInType})", false),
-            (L.T("Value now"), current, true)));
+            (L.T("Value now"), current + (unit != null && current.Length > 0 ? " " + unit : ""), true),
+        };
+        if (range.Unit is { } shown && unit != null)
+            facts.Add((L.T("Unit"), shown.Description.Length > 0 && shown.Description != unit ? $"{unit} ({shown.Description})" : unit, false));
+        if (range.EURange is { Meaningful: true } eu) facts.Add(("EURange", WriteRangeTexts.Range(eu, unit), false));
+        if (range.InstrumentRange is { Meaningful: true } instrument) facts.Add(("InstrumentRange", WriteRangeTexts.Range(instrument, unit), false));
+        if (_limits.Count > 0) facts.Add((L.T("Limits in the model"), string.Join("; ", _limits.Select(l => WriteRangeTexts.Limit(l, unit))), false));
+        body.Children.Add(DialogKit.Facts(facts.ToArray()));
         body.Children.Add(DialogKit.Label(L.T("New value")));
         body.Children.Add(Input);
         body.Children.Add(new TextBlock { Text = ValueTexts.Hint(info.BuiltInType, info.ValueRank), Foreground = DialogKit.Muted, Margin = new Thickness(0, 3, 0, 0) });
@@ -83,12 +130,34 @@ public sealed class WriteValueWindow : Window
         body.Children.Add(Error);
 
         var write = DialogKit.Action(L.T("Write"), primary: true);
-        write.Click += (_, _) => { if (Accept()) DialogResult = true; };
+        write.Click += (_, _) => { if (TryWrite()) DialogResult = true; };
         DialogKit.Frame(this, "", DialogKit.Danger, L.T("Write a value into the server"),
             L.T("The server takes the value at once; a PLC may act on it. Write only into a plant you may change."),
             body, null, write, DialogKit.Action(L.T("Cancel"), cancel: true));
         Loaded += (_, _) => { Input.Focus(); Input.SelectAll(); };
     }
+
+    /// <summary>The unit's symbol, else its name; null without a unit.</summary>
+    private static string? UnitOf(UaValueRange range) =>
+        range.Unit is { } u ? (u.DisplayName.Length > 0 ? u.DisplayName : u.Description.Length > 0 ? u.Description : null) : null;
+
+    /// <summary>
+    /// True when the text is a value of the variable's type and inside its ranges, or the user, asked a
+    /// second time, wants it written outside them.
+    /// </summary>
+    public bool TryWrite()
+    {
+        if (!Accept()) return false;
+        var outside = WriteRanges.Check(ValueEntry.Parse(_info.BuiltInType, _info.ValueRank, Input.Text), _range, _limits);
+        if (outside.Count == 0) return true;
+        var unit = UnitOf(_range);
+        var question = L.T("{0} is outside {1}. Write it anyway?", Input.Text.Trim() + (unit != null ? " " + unit : ""),
+            string.Join("; ", outside.Select(WriteRangeTexts.Describe)));
+        return (ConfirmOutside ?? AskOutside)(question);
+    }
+
+    private bool AskOutside(string question) =>
+        DialogKit.Confirm(this, "", DialogKit.Danger, L.T("Outside the range"), question, L.T("Write anyway"), risky: true);
 
     /// <summary>True when the text is a value of the variable's type; otherwise says why.</summary>
     public bool Accept()
