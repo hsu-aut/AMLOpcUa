@@ -49,6 +49,9 @@ public sealed class NodeSetServerOptions
     /// </summary>
     public bool Network { get; init; }
 
+    /// <summary>What the administrator allows: serving to the network may be locked.</summary>
+    public AdminPolicy Policy { get; init; } = AdminPolicy.Machine;
+
     /// <summary>Let the served values move (see <see cref="AmlServerOptions.Simulate"/>).</summary>
     public bool Simulate { get; init; }
 
@@ -120,6 +123,7 @@ public sealed class NodeSetServerHost : IAsyncDisposable
     public static async Task<NodeSetServerHost> StartAsync(IEnumerable<string> nodeSets, NodeSetServerOptions? options = null, CancellationToken ct = default)
     {
         options ??= new NodeSetServerOptions();
+        if (options.Network) options.Policy.Demand(PolicyAction.NetworkServe);
         var files = Resolve(nodeSets, options.Folders);
         if (files.Count == 0) throw new ArgumentException("No NodeSet to serve.", nameof(nodeSets));
 

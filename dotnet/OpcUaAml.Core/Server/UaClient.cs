@@ -174,6 +174,7 @@ public sealed partial class UaClient : IAsyncDisposable
             throw new UaConnectionException($"'{options.EndpointUrl}' offers no secured endpoint. Switch security off to connect unsecured.");
         if (!options.UseSecurity && endpoint.SecurityMode == MessageSecurityMode.None && options.UserName != null)
             throw new UaConnectionException("A user name over an unsecured connection would send its password in clear text. Switch security on, or connect anonymously.");
+        await CheckUnsecuredAsync(options, endpoint).ConfigureAwait(false);
 
         var configured = new ConfiguredEndpoint(null, endpoint, EndpointConfiguration.Create(config));
         IUserIdentity identity = options.UserName == null

@@ -27,14 +27,6 @@ public sealed record UaMethodInfo(IReadOnlyList<UaArgument> Inputs, IReadOnlyLis
 /// <summary>The server's answer to a call, with the output arguments as text.</summary>
 public sealed record UaCallResult(bool Good, string Status, IReadOnlyList<(string Name, string? Value)> Outputs);
 
-public sealed partial class UaConnectOptions
-{
-    /// <summary>Where the client logs what it writes, calls and acknowledges; <see cref="WriteAudit.DefaultFolder"/> when null.</summary>
-    public string? AuditFolder { get; init; }
-
-    /// <summary>What the administrator allows; the policy of this computer by default.</summary>
-    public AdminPolicy Policy { get; init; } = AdminPolicy.Machine;
-}
 
 public sealed partial class UaClient
 {
