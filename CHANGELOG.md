@@ -95,6 +95,8 @@ minor versions.
 
 ### Changed
 
+- Files saved from a German user interface are German: the CSV of **Check bindings**, **Watch limits**, **Before and after** and **History**, with their yes/no and state words, and the report of **Check security**. The command line writes them in English as before.
+
 - The log lies in `%LOCALAPPDATA%\AMLOpcUa\logs` now, beside the plugin's other files, not in `%TEMP%\opcua-plugin`; archives older than 30 days are deleted, at most ten kept. A task of the plugin that failed without anyone waiting for it is logged.
 
 - **The edition line** names "AutomationML Edition 2.1" for every document of

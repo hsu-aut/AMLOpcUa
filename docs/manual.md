@@ -2266,7 +2266,11 @@ OPC UA stack or from the conversion, the texts of the plugin's core (such as
 the warnings of an import), most lines of the log, the command line tool and
 the [manual](manual.md). The status line, the dialogs, the import summary,
 the findings on the **Check** tab and the help behind each **?** follow the
-plugin's language. In German, **Manual** in the status bar opens the
+plugin's language. So do the files saved for people: the CSV of **Check
+bindings**, **Watch limits**, **Before and after** and **History** (columns
+and words such as yes and no) and the report of **Check security**. The CSV of
+**Save values…** and **Save events…** keep English column names for now. In
+German, **Manual** in the status bar opens the
 [Kurzanleitung](kurzanleitung.md), which leads into this manual.
 
 ## Where the plugin keeps its files

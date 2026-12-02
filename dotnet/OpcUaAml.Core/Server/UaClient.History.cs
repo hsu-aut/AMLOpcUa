@@ -44,7 +44,7 @@ public sealed record UaHistory(IReadOnlyList<UaHistoryValue> Values, bool Trunca
         culture ??= CultureInfo.CurrentCulture;
         var separator = Csv.Separator(culture);
         var text = new StringBuilder();
-        Csv.Line(text, separator, ("Time", false), ("Value", false), ("Status", false));
+        Csv.Line(text, separator, FileTexts.Cell(t, FileTexts.Time), FileTexts.Cell(t, FileTexts.Value), FileTexts.Cell(t, FileTexts.Status));
         foreach (var v in Values)
         {
             var number = Csv.Number(v.Value, culture);

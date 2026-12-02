@@ -388,7 +388,7 @@ public partial class OpcUaPlugin
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
-            File.WriteAllText(dialog.FileName, LimitWatch.ToCsv(_limitItems.Select(i => i.Row), _connections.Count > 1 ? _connections.Select(c => c.Url).ToList() : [client.EndpointUrl], DateTime.Now), new System.Text.UTF8Encoding(true));
+            File.WriteAllText(dialog.FileName, LimitWatch.ToCsv(_limitItems.Select(i => i.Row), _connections.Count > 1 ? _connections.Select(c => c.Url).ToList() : [client.EndpointUrl], DateTime.Now, null, (format, args) => L.T(format, args)), new System.Text.UTF8Encoding(true));
             var text = L.T("Saved {0} limit(s) that were out to {1}.", _limitItems.Count, dialog.FileName);
             PluginLog.Info(text);
             SetStatus(text);

@@ -180,3 +180,28 @@ public class DiagnosticsPluginTests
         finally { Directory.Delete(folder, recursive: true); }
     }
 }
+
+/// <summary>Files saved from a German user interface are German (P6, 2026-12-02).</summary>
+public class GermanFilesTests
+{
+    [Fact]
+    public void The_csv_of_the_binding_check_and_the_security_report_are_German()
+    {
+        var german = Aml.Editor.Plugin.OpcUa.Localization.L.German;
+        Aml.Editor.Plugin.OpcUa.Localization.L.German = true;
+        string csv, report;
+        try
+        {
+            Func<string, object?[], string> t = (format, args) => Aml.Editor.Plugin.OpcUa.Localization.L.T(format, args);
+            var row = new OpcUaAml.Server.BindingCheckRow(null, "Station/Swivel", new OpcUaAml.Addressing.UaNodeAddress("urn:x", OpcUaAml.Addressing.UaIdType.Numeric, "1"), "ST10/Speed");
+            csv = OpcUaAml.Server.BindingCheck.ToCsv([row], ["opc.tcp://plant:4840"], DateTime.Now, System.Globalization.CultureInfo.GetCultureInfo("de-DE"), t);
+            report = OpcUaAml.Checks.SecurityChecker.Report(new OpcUaAml.Checks.SecurityCheckResult("opc.tcp://plant:4840", null, [], [], [], DateTime.UtcNow), t);
+        }
+        finally { Aml.Editor.Plugin.OpcUa.Localization.L.German = german; }
+
+        Assert.Contains("Geprüft;Element;Variable;NodeId;Wert;Letzte Änderung;Wechsel;Status;Server", csv);
+        Assert.StartsWith("nein;", csv.Split(Environment.NewLine)[4]);
+        Assert.StartsWith("# Sicherheitsprüfung von opc.tcp://plant:4840", report);
+        Assert.Contains("## Befunde", report);
+    }
+}

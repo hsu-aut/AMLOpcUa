@@ -13,6 +13,7 @@
 
 using System.Diagnostics;
 using System.IO;
+using Aml.Editor.Plugin.OpcUa.Localization;
 using OpcUaAml.Import;
 
 namespace Aml.Editor.Plugin.OpcUa;
@@ -90,6 +91,6 @@ internal static class ConverterProcess
             .ToList();
         return reported.Count > 0
             ? string.Join(" ", reported)
-            : $"The converter ended unexpectedly (exit code {exitCode}). {errors.Trim()}".Trim();
+            : (L.T("The converter ended unexpectedly (exit code {0}).", exitCode) + " " + errors.Trim()).Trim();
     }
 }

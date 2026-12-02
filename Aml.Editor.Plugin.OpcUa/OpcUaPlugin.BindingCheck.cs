@@ -366,7 +366,7 @@ public partial class OpcUaPlugin
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
-            File.WriteAllText(dialog.FileName, BindingCheck.ToCsv(_checkRows, _connections.Count > 1 ? _connections.Select(c => c.Url).ToList() : [client.EndpointUrl], DateTime.Now), new System.Text.UTF8Encoding(true));
+            File.WriteAllText(dialog.FileName, BindingCheck.ToCsv(_checkRows, _connections.Count > 1 ? _connections.Select(c => c.Url).ToList() : [client.EndpointUrl], DateTime.Now, null, (format, args) => L.T(format, args)), new System.Text.UTF8Encoding(true));
             var text = L.T("Saved the check of {0} binding(s) to {1}.", _checkRows.Count, dialog.FileName);
             PluginLog.Info(text);
             SetStatus(text);

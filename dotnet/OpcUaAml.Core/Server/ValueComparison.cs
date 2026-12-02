@@ -146,15 +146,17 @@ public static class ValueComparison
     /// The comparison as CSV for the spreadsheet of <paramref name="culture"/>: its list separator and
     /// decimal sign; a line per binding. <paramref name="before"/> and <paramref name="after"/> name the two states.
     /// </summary>
-    public static string Csv(IReadOnlyList<ValueChange> changes, string before, string after, CultureInfo? culture = null)
+    public static string Csv(IReadOnlyList<ValueChange> changes, string before, string after, CultureInfo? culture = null,
+        Func<string, object?[], string>? t = null)
     {
+        (string, bool) C(string text, params object?[] args) => FileTexts.Cell(t, text, args);
         culture ??= CultureInfo.CurrentCulture;
         var separator = Server.Csv.Separator(culture);
         var text = new StringBuilder();
-        Server.Csv.Line(text, separator, ("Change", false), ("Element", false), ("Attribute", false), ($"Before ({before})", false), ($"After ({after})", false),
-            ("Unit", false), ("Node", false), ("Status before", false), ("Status after", false));
+        Server.Csv.Line(text, separator, C(FileTexts.Change), C(FileTexts.Element), C(FileTexts.Attribute), C(FileTexts.Before, before), C(FileTexts.After, after),
+            C(FileTexts.Unit), C(FileTexts.Node), C(FileTexts.StatusBefore), C(FileTexts.StatusAfter));
         foreach (var c in changes)
-            Server.Csv.Line(text, separator, (Word(c.Kind), false), (c.Path ?? "", false), (c.Attribute ?? "", false), Cell(c.Before, culture), Cell(c.After, culture),
+            Server.Csv.Line(text, separator, C(Word(c.Kind)), (c.Path ?? "", false), (c.Attribute ?? "", false), Cell(c.Before, culture), Cell(c.After, culture),
                 (c.Unit ?? "", false), (c.Node ?? "", false), (c.StatusBefore ?? "", false), (c.StatusAfter ?? "", false));
         return text.ToString();
     }
@@ -170,11 +172,11 @@ public static class ValueComparison
 
     private static string Word(ValueChangeKind kind) => kind switch
     {
-        ValueChangeKind.Changed => "changed",
-        ValueChangeKind.Added => "added",
-        ValueChangeKind.Missing => "missing",
-        ValueChangeKind.NotRead => "not read",
-        _ => "same",
+        ValueChangeKind.Changed => FileTexts.Changed,
+        ValueChangeKind.Added => FileTexts.Added,
+        ValueChangeKind.Missing => FileTexts.Missing,
+        ValueChangeKind.NotRead => FileTexts.NotRead,
+        _ => FileTexts.Same,
     };
 }
 

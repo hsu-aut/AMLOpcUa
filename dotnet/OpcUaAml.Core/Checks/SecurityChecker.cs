@@ -149,40 +149,49 @@ public static class SecurityChecker
                 string.Join(", ", c.DnsNames.Concat(c.IpAddresses).DefaultIfEmpty("-"))));
     }
 
-    /// <summary>The check as a Markdown report: what was asked, the endpoints, the certificates, the findings, and what it is not.</summary>
-    public static string Report(SecurityCheckResult r)
+    /// <summary>
+    /// The check as a Markdown report: what was asked, the endpoints, the certificates, the findings, and what it is not;
+    /// the texts through <paramref name="t"/> (FileTexts, FindingTexts, the rules' descriptions), English without.
+    /// </summary>
+    public static string Report(SecurityCheckResult r, Func<string, object?[], string>? t = null)
     {
+        string T(string format, params object?[] args) => FileTexts.T(t, format, args);
         var s = new StringBuilder();
         var errors = r.Findings.Count(f => f.Severity == Severity.Error);
-        s.AppendLine($"# Security check of {r.Url}").AppendLine();
-        s.AppendLine($"- Checked: {r.CheckedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC, from the endpoints the server lists (GetEndpoints); nothing was logged in.");
-        if (r.ApplicationUri != null) s.AppendLine($"- Application: `{r.ApplicationUri}`");
-        if (r.IsDiscoveryServer) s.AppendLine("- This is a discovery server: the endpoints are its own, not those of the servers it knows.");
-        s.AppendLine($"- Result: {errors} error(s), {r.Findings.Count - errors} warning(s).").AppendLine();
-        s.AppendLine("## Endpoints").AppendLine();
-        s.AppendLine("| Mode | Policy | Users admitted | URL |").AppendLine("|---|---|---|---|");
+        s.AppendLine("# " + T(FileTexts.SecurityTitle, r.Url)).AppendLine();
+        s.AppendLine("- " + T(FileTexts.SecurityChecked, r.CheckedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
+        if (r.ApplicationUri != null) s.AppendLine("- " + T(FileTexts.SecurityApplication, $"`{r.ApplicationUri}`"));
+        if (r.IsDiscoveryServer) s.AppendLine("- " + T(FileTexts.SecurityDiscovery));
+        s.AppendLine("- " + T(FileTexts.SecurityResult, errors, r.Findings.Count - errors)).AppendLine();
+        s.AppendLine("## " + T(FileTexts.SecurityEndpoints)).AppendLine();
+        s.AppendLine($"| {T(FileTexts.SecurityMode)} | {T(FileTexts.SecurityPolicyColumn)} | {T(FileTexts.SecurityUsers)} | {T(FileTexts.SecurityUrl)} |").AppendLine("|---|---|---|---|");
         foreach (var e in r.Endpoints) s.AppendLine($"| {e.SecurityMode} | {e.SecurityPolicy} | {string.Join(", ", e.UserTokens)} | {e.Url} |");
         s.AppendLine();
         foreach (var c in r.Certificates)
         {
-            s.AppendLine("## Certificate").AppendLine();
-            s.AppendLine($"- Subject: {c.Subject}").AppendLine($"- Issuer: {c.Issuer}{(c.SelfSigned ? " (self-signed: every client has to trust it on its own)" : "")}");
-            s.AppendLine($"- Valid: {Date(c.NotBefore)} to {Date(c.NotAfter)}").AppendLine($"- Signature: {c.SignatureAlgorithm}, key {c.KeyType} {c.KeyBits} bit");
-            s.AppendLine($"- Names: {string.Join(", ", c.Uris.Concat(c.DnsNames).Concat(c.IpAddresses).DefaultIfEmpty("-"))}").AppendLine($"- Thumbprint: {c.Thumbprint}").AppendLine();
+            s.AppendLine("## " + T(FileTexts.SecurityCertificate)).AppendLine();
+            s.AppendLine("- " + T(FileTexts.SecuritySubject, c.Subject))
+                .AppendLine("- " + T(FileTexts.SecurityIssuer, c.Issuer) + (c.SelfSigned ? " " + T(FileTexts.SecuritySelfSigned) : ""));
+            s.AppendLine("- " + T(FileTexts.SecurityValid, Date(c.NotBefore), Date(c.NotAfter)))
+                .AppendLine("- " + T(FileTexts.SecuritySignature, c.SignatureAlgorithm, c.KeyType, c.KeyBits));
+            s.AppendLine("- " + T(FileTexts.SecurityNames, string.Join(", ", c.Uris.Concat(c.DnsNames).Concat(c.IpAddresses).DefaultIfEmpty("-"))))
+                .AppendLine("- " + T(FileTexts.SecurityThumbprint, c.Thumbprint)).AppendLine();
         }
-        s.AppendLine("## Findings").AppendLine();
-        if (r.Findings.Count == 0) s.AppendLine("None.").AppendLine();
+        s.AppendLine("## " + T(FileTexts.SecurityFindings)).AppendLine();
+        if (r.Findings.Count == 0) s.AppendLine(T(FileTexts.SecurityNone)).AppendLine();
         else
         {
-            s.AppendLine("| Rule | Severity | Where | Finding |").AppendLine("|---|---|---|---|");
-            foreach (var f in r.Findings) s.AppendLine($"| {f.Rule} | {f.Severity} | {f.ElementPath} | {f.Message} |");
+            s.AppendLine($"| {T(FileTexts.SecurityRule)} | {T(FileTexts.SecuritySeverity)} | {T(FileTexts.SecurityWhere)} | {T(FileTexts.SecurityFinding)} |").AppendLine("|---|---|---|---|");
+            foreach (var f in r.Findings)
+            {
+                var message = t != null && f.Format is { } format ? t(format, f.Args.Cast<object?>().ToArray()) : f.Message;
+                s.AppendLine($"| {f.Rule} | {T(f.Severity == Severity.Error ? FileTexts.Error : FileTexts.Warning)} | {f.ElementPath} | {message} |");
+            }
             s.AppendLine();
-            s.AppendLine("Rules: " + string.Join("; ", r.Findings.Select(f => f.Rule).Distinct().OrderBy(x => x).Select(x => $"{x} {Rules.Descriptions[x]}"))).AppendLine();
+            s.AppendLine(T(FileTexts.SecurityRules, string.Join("; ", r.Findings.Select(f => f.Rule).Distinct().OrderBy(x => x).Select(x => $"{x} {T(Rules.Descriptions[x])}")))).AppendLine();
         }
-        s.AppendLine("## What this is").AppendLine();
-        s.AppendLine("The check reads what the server says about itself, following the OPC UA security model (OPC 10000-2) and the security policies of OPC 10000-7, which mark Basic128Rsa15 and Basic256 as deprecated. "
-            + "It does not test the server's trust lists, its user management, the network around it or the software it runs. "
-            + "The findings can feed into a risk assessment as the Cyber Resilience Act (Regulation (EU) 2024/2847) and the NIS2 Directive ask for one; the report is not a conformity assessment.");
+        s.AppendLine("## " + T(FileTexts.SecurityWhat)).AppendLine();
+        s.AppendLine(T(FileTexts.SecurityWhatText));
         return s.ToString();
     }
 

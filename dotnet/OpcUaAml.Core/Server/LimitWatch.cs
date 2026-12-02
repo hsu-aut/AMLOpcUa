@@ -310,21 +310,23 @@ public static class LimitWatch
     /// line per row with the value as the server gave it and, last, its server: the row's own, else the one server
     /// watched; with several, a row of none is left empty (review 2026-12-02).
     /// </summary>
-    public static string ToCsv(IEnumerable<LimitRow> rows, IReadOnlyList<string> servers, DateTime at, CultureInfo? culture = null)
+    public static string ToCsv(IEnumerable<LimitRow> rows, IReadOnlyList<string> servers, DateTime at, CultureInfo? culture = null,
+        Func<string, object?[], string>? t = null)
     {
+        (string, bool) C(string text) => FileTexts.Cell(t, text);
         culture ??= CultureInfo.CurrentCulture;
         var separator = Csv.Separator(culture);
         var only = servers.Count == 1 ? servers[0] : "";
         var text = new StringBuilder();
-        Csv.Line(text, separator, ("Server", false), (string.Join(", ", servers), false));
-        Csv.Line(text, separator, ("Saved at", false), (Time(at), false));
+        Csv.Line(text, separator, C(FileTexts.Server), (string.Join(", ", servers), false));
+        Csv.Line(text, separator, C(FileTexts.SavedAt), (Time(at), false));
         text.Append(Environment.NewLine);
-        Csv.Line(text, separator, ("Since", false), ("Element", false), ("Value", false), ("Limit", false), ("State", false),
-            ("Back at", false), ("Times", false), ("Server", false));
+        Csv.Line(text, separator, C(FileTexts.Since), C(FileTexts.Element), C(FileTexts.Value), C(FileTexts.Limit), C(FileTexts.State),
+            C(FileTexts.BackAt), C(FileTexts.Times), C(FileTexts.Server));
         foreach (var r in rows)
             Csv.Line(text, separator, (r.Since is { } since ? Time(since) : "", false), (r.Limit.Element, false),
                 Csv.Value(r.Value, culture),
-                (r.Limit.Rule, false), (r.Out ? "out" : "back", false), (r.Back is { } back ? Time(back) : "", false),
+                (t != null ? t(r.Limit.RuleParts.Format, r.Limit.RuleParts.Args.Cast<object?>().ToArray()) : r.Limit.Rule, false), C(r.Out ? FileTexts.Out : FileTexts.Back), (r.Back is { } back ? Time(back) : "", false),
                 (r.Times.ToString(CultureInfo.InvariantCulture), true), (r.Server is { Length: > 0 } own ? own : only, false));
         return text.ToString();
     }
