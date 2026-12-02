@@ -82,6 +82,23 @@ public class AcknowledgeDialogTests
         Assert.Equal(expected, text);
     }
 
+    // P4 follow-up: an acknowledgement without answer may have reached the controller; the condition is read again.
+    [Theory]
+    [InlineData(true, "No answer from the server for 'Spindle overloaded' (BadConnectionClosed): the alarm may have been acknowledged. It reads acknowledged now.")]
+    [InlineData(false, "No answer from the server for 'Spindle overloaded' (BadConnectionClosed): the alarm may have been acknowledged. It reads not acknowledged now.")]
+    [InlineData(null, "No answer from the server for 'Spindle overloaded' (BadConnectionClosed): the alarm may have been acknowledged. Check the plant.")]
+    public void An_acknowledgement_without_answer_says_it_may_have_reached_the_plant(bool? acked, string expected)
+    {
+        string text = "";
+        OnUiThread(() =>
+        {
+            text = OpcUaPlugin.AcknowledgeText(new UaWriteResult(false, "BadConnectionClosed") { Unknown = true }, Row().Event!, acked);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(expected, text);
+    }
+
     /// <summary>
     /// Review 2026-11-19: the plugin acknowledged with the EventId of the newest
     /// state when the dialog closed, which may be a state the dialog never showed.

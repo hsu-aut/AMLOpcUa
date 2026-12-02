@@ -260,8 +260,8 @@ public class CliTests(TestServer server) : IClassFixture<TestServer>
 
         // Unsecured the password would travel in clear text, so the client refuses:
         // which shows that the user name reached it.
-        var run = await WithPassword("secret", () => uaaml.RunAsync("read", server.EndpointUrl, "/Plant/Pump1/Speed", "--insecure", "--accept", "--user", "operator"));
-        var onTheLine = await WithPassword("secret", () => uaaml.RunAsync("read", server.EndpointUrl, "/Plant/Pump1/Speed", "--accept", "--user", "operator", "--password", "secret"));
+        var run = await WithPassword("secret", () => uaaml.RunAsync("read", server.EndpointUrl, "/Plant/Pump1/Speed", "--insecure", "--user", "operator"));
+        var onTheLine = await WithPassword("secret", () => uaaml.RunAsync("read", server.EndpointUrl, "/Plant/Pump1/Speed", "--user", "operator", "--password", "secret"));
 
         Assert.Equal(1, run.Exit);
         Assert.Contains("clear text", run.Error);
@@ -275,7 +275,7 @@ public class CliTests(TestServer server) : IClassFixture<TestServer>
     {
         using var uaaml = new Uaaml { Input = "secret\n" };
 
-        var run = await WithPassword(null, () => uaaml.RunAsync("browse", server.EndpointUrl, "--insecure", "--accept", "--user", "operator"));
+        var run = await WithPassword(null, () => uaaml.RunAsync("browse", server.EndpointUrl, "--insecure", "--user", "operator"));
 
         Assert.Contains("Password for operator: ", run.Error);
         Assert.Contains("clear text", run.Error);

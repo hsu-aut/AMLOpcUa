@@ -43,9 +43,10 @@ public sealed class AasHttpServer : ReadOnlyHttpServer
     /// Starts serving at <paramref name="port"/> (0: any free one). <paramref name="environment"/> gives the shells with
     /// the values read now, or throws AasUnavailableException; requests within a second share one call, which has six seconds.
     /// </summary>
-    public static Task<AasHttpServer> StartAsync(int port, bool network, Func<CancellationToken, Task<JsonObject>> environment)
+    public static Task<AasHttpServer> StartAsync(int port, bool network, Func<CancellationToken, Task<JsonObject>> environment,
+        AdminPolicy? policy = null)
     {
-        var listener = Listen(port, network);
+        var listener = Listen(port, network, policy);
         AasHttpServer server;
         try { server = new AasHttpServer(listener, network, environment); }
         catch

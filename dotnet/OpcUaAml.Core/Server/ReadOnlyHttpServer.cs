@@ -67,9 +67,13 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
         Port = ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    /// <summary>A started listener at <paramref name="port"/> (0: any free one), on this computer only unless <paramref name="network"/>.</summary>
-    protected static TcpListener Listen(int port, bool network)
+    /// <summary>
+    /// A started listener at <paramref name="port"/> (0: any free one), on this computer only unless
+    /// <paramref name="network"/>, which the administrator may lock (the machine's policy when null).
+    /// </summary>
+    protected static TcpListener Listen(int port, bool network, AdminPolicy? policy = null)
     {
+        if (network) AdminPolicy.Effective(policy).Demand(PolicyAction.NetworkServe);
         TcpListener listener;
         if (network)
         {

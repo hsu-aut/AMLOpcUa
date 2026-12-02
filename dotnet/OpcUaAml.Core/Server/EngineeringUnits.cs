@@ -46,6 +46,18 @@ public sealed record EngineeringUnit(string? NamespaceUri, int UnitId, string Di
         return new EngineeringUnit(namespaceUri, unitId, displayName ?? "", description ?? "", code);
     }
 
+    /// <summary>
+    /// Whether the unit CAEX gives (<paramref name="caexUnit"/>) is the one the server states: the same
+    /// UNECE code where both have one, else the same text.
+    /// </summary>
+    public static bool Same(string caexUnit, EngineeringUnit plant)
+    {
+        var model = From(caexUnit);
+        if (model.Code != null && plant.Code != null) return model.Code == plant.Code;
+        return string.Equals(model.DisplayName.Trim(), plant.DisplayName.Trim(), StringComparison.Ordinal)
+               || string.Equals(caexUnit.Trim(), plant.DisplayName.Trim(), StringComparison.Ordinal);
+    }
+
     /// <summary>Plain-text spellings of units whose symbol holds characters a keyboard lacks.</summary>
     private static readonly Dictionary<string, string> Spellings = new(StringComparer.Ordinal)
     {

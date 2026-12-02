@@ -31,6 +31,9 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
 {
     public double? Min { get; init; }
     public double? Max { get; init; }
+
+    /// <summary>The unit of the attribute the limit belongs to (its CAEX Unit); null without one.</summary>
+    public string? Unit { get; init; }
     public IReadOnlyList<string> Allowed { get; init; } = [];
 
     /// <summary>The limit of a limit alarm.</summary>
@@ -243,7 +246,11 @@ public static class LimitWatch
         return limits;
     }
 
-    private static Limit? FromConstraint(ValueSnapshot.Target t, string path, AttributeValueRequirementType c) => FromConstraint(t.Owner, path, t.Address, c);
+    private static Limit? FromConstraint(ValueSnapshot.Target t, string path, AttributeValueRequirementType c) =>
+        FromConstraint(t.Owner, path, t.Address, c) is { } limit ? limit with { Unit = UnitOf(t.Attribute()) } : null;
+
+    /// <summary>An attribute's CAEX Unit; null when it has none.</summary>
+    private static string? UnitOf(AttributeType? attribute) => attribute?.Unit is { Length: > 0 } unit ? unit.Trim() : null;
 
     /// <summary>
     /// The limits the document sets for one binding, without a server: the constraints of its
@@ -256,7 +263,7 @@ public static class LimitWatch
         var limits = new List<Limit>();
         if (attribute != null)
             foreach (var c in attribute.Constraint)
-                if (FromConstraint(owner, path, address, c) is { } limit) limits.Add(limit);
+                if (FromConstraint(owner, path, address, c) is { } limit) limits.Add(limit with { Unit = UnitOf(attribute) });
         if (elementValue)
             foreach (var a in alarms.Where(a => a.Input?.Node == owner.Node && AlarmElements.Problem(a) == null))
             {

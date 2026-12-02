@@ -20,8 +20,27 @@ What changes for you after the update, beyond the new commands:
   it, as before. From the second server on, such a binding belongs to none: give it one with **Assign
   bindings…** (status bar). The CSV of **Check bindings** and **Watch limits** has a column Server at
   its end.
-- **Assistants.** **Let assistants read bound values** is on: a program of the same Windows user (the
-  AML MCP server) may read the bound values of the open document. Switch it off in **Settings ▾**.
+- **Assistants.** **Let assistants read bound values** is off for a new installation. An installation
+  updated from 0.5.3 keeps what its settings file holds, and every earlier version saved it on: a
+  program of the same Windows user (the AML MCP server) may then read the bound values of the open
+  document until you switch it off in **Settings ▾**.
+- **Secure is kept for each server.** The one switch **Secure** that was saved for all servers is no
+  longer read: it is ticked for every address except a server you connected without security before.
+  It follows an address chosen (picked from the list, taken from **Find servers**, connected by
+  **Connect all**), not one being typed. Before a connection without security the plugin asks once
+  ("Connect without security?"); the discovery data of **Find servers** no longer unticks it.
+- **Write log.** Every value written, method called and alarm acknowledged goes into
+  `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv` (**Settings ▾ › Open write log**). When the
+  log cannot be written, nothing is written to the plant.
+- **Write model values** asks once before writing, stops at the first value the server refuses
+  (untick **Stop at the first refusal** to try each) and can be stopped between two values. Values
+  outside their EURange, InstrumentRange or the model's limit, or whose unit differs from the plant's,
+  are no longer ticked by themselves.
+- **Administrators** can lock writing, method calls, acknowledging, connections without security and
+  serving to the network with `%ProgramData%\AMLOpcUa\policy.json` (manual, For administrators). A
+  file with a key the plugin does not know locks everything.
+- **`uaaml`** refuses `--accept` together with `--user`; give the server's fingerprint instead:
+  `--accept=<sha256>`.
 - **Files.** The log moved to `%LOCALAPPDATA%\AMLOpcUa\logs`; the old `%TEMP%\opcua-plugin` can be
   deleted. CSV files and the security report are German when the plugin is.
 - **Manual.** **Manual** opens the manual of the version installed, and the copy beside the plugin where
@@ -116,7 +135,48 @@ What changes for you after the update, beyond the new commands:
 - The manual comes with the plugin: **Manual** opens the manual of the version installed (its tag on GitHub; a prerelease the main branch), and where GitHub does not answer within 1.5 seconds (no network, or a plant network without the internet) the copy beside the plugin; **Settings ▾ › Manual on this computer** shows that copy at any time.
 - **Save diagnostics…** (Settings ▾): one zip for support with the log files, the settings without user names, the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security. The Settings menu names the plugin's version, and the log names the versions at the start.
 
+- **Write log** (industry round, P4): a row before and a row after each value written, method called
+  and alarm acknowledged, from the plugin and from the library, in `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv`:
+  time (UTC), Windows user, OPC UA user, endpoint, ServerUri, security mode and policy, NodeId, display
+  name, the value read just before writing, the value written, the server's status. Comma separated,
+  UTF-8, only appended to, never rolled away or deleted. **Settings ▾ › Open write log** opens the folder.
+- **Ranges before writing**: **Write value…** shows the unit, the EURange and the InstrumentRange the
+  server states (OPC 10000-8) and the limits the document sets for the variable; a value outside is
+  asked about a second time, naming the range and the unit; NaN and infinite numbers are outside every
+  range. A unit the document gives the bound attribute that differs from the server's is said, and a
+  limit of the model is shown in its own attribute's unit. **Write model values** has a column Unit,
+  marks the rows outside or in another unit and leaves them unticked. Ranges that could not be read are
+  said in both windows.
+- **Write model values** asks once ("Write 4 value(s) to ST30 (opc.tcp://…)?", with how many values each
+  element gets), writes one value after another with **Stop** between them, has **Stop at the first
+  refusal** (on), and says how many were written, refused, not attempted and without an answer.
+- **A write without answer** (a timeout, a closed channel or connection) is logged as `Unknown (<code>):
+  may have reached the plant`, not as refused; **Write value…** says so and reads the value back,
+  **Write model values** notes it in the row and shows the plant's value read again. A write that never
+  went out is logged as `Not sent`. **Call method…** says in its dialog and the status line that the
+  method may have run; **Acknowledge…** says the alarm may have been acknowledged and reads the
+  condition's AckedState again to say what it is now.
+- **Administrator lock**: `%ProgramData%\AMLOpcUa\policy.json` with `allowWrite`, `allowCall`,
+  `allowAcknowledge`, `allowInsecure` and `allowNetworkServe`, read when the editor starts and at each
+  `uaaml` run. Locked commands are greyed with "Locked by your administrator (policy.json)", and the
+  library refuses them itself. A file that cannot be read (also where its folder may not be listed) or
+  that has an unknown key locks all five; what is wrong is shown on the greyed commands and in the
+  status line. Code using the library can add locks, never loosen the machine's.
+- `uaaml … --accept=<sha256>` trusts exactly the server certificate with that SHA-256 fingerprint for
+  one run (colons optional); an unknown certificate is named with its fingerprint in the error.
+
 ### Changed
+
+- **Secure** is remembered for each server, never as a default for the others: it follows an address
+  chosen (picked, taken from **Find servers**, connected by **Connect all**), ticked unless that server
+  was connected without security before; typing leaves it as it is. **Find servers** ticks it for a
+  secured endpoint and unticks it only for a server remembered as unsecured; the status line says when
+  the endpoint taken is not secured.
+- Declining a connection without security, and a connection the administrator locked, are told plainly
+  in the status line, not as errors.
+- **Let assistants read bound values** is off for a new installation; an existing settings file keeps
+  its value.
+- The password box is emptied once a connection succeeded.
 
 - CI runs on every branch and pull request, checks the packages for known high and critical vulnerabilities, builds the core and `uaaml` on Linux and runs a round trip and the practice plant there. Dependabot proposes package updates weekly (`.github/dependabot.yml`). `SECURITY.md` says how to report a vulnerability.
 
@@ -148,6 +208,9 @@ What changes for you after the update, beyond the new commands:
   and the dialog and the command line say which element does not seem to be
   which object. Against the whole plant and below its own station the model
   of each station is rated as before.
+- The practice plant's alarms named their children (AckedState and the others) in the DI namespace,
+  where the server had no such nodes; they are in the alarm's own namespace now, so a client can read
+  whether an alarm is acknowledged.
 - **The editor crashed when a file was opened** while the plugin was shown:
   the editor unloads the document before it tells the plugin, and a selection
   reported in between made **Create alarm…** read the unloaded document. The
@@ -220,6 +283,17 @@ What changes for you after the update, beyond the new commands:
   "The answer failed" and write the reason into the plugin's log, not to the
   client; another computer may hold at most 16 of their 64 connections at once, this computer 48,
   and one more is answered 503 with Retry-After.
+- A connection that is neither signed nor encrypted is asked for once per connection, in the plugin's
+  connection band, **Add server…** and **Connect all**.
+- `uaaml` refuses `--accept` (trust any certificate) together with `--user`, so a password never goes
+  to a server whose certificate nobody checked.
+- A write, call or acknowledgement whose row in the write log cannot be written is not sent.
+- The two rows of one write stay together in one file of the write log, and the programs of a Windows
+  session append through a named mutex; a failure after a write was sent never surfaces as an error of
+  the write.
+- The policy's locks are kept by the client library and the servers themselves, not only by greyed
+  commands: a locked write, call or acknowledgement throws, a server asked to listen on the network
+  while that is locked does not start.
 
 ## [0.5.3] - 2026-11-21
 

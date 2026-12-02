@@ -79,6 +79,8 @@ public class AcknowledgeTests(SlowAlarmPlantFixture plant) : IClassFixture<SlowA
 
         Assert.False(result.Good);
         Assert.StartsWith("Bad", result.Status);
+        // P4 follow-up: no answer is no refusal; the alarm may have been acknowledged.
+        Assert.True(result.Unknown, result.Status);
         await subscription.DisposeAsync();
         try { Directory.Delete(pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
@@ -106,8 +108,11 @@ public class AcknowledgeEventTests(StillAlarmPlantFixture plant) : IClassFixture
         }
         Assert.NotNull(active);
 
+        var before = await client.ReadAckedAsync(active!.ConditionId!);
         var result = await client.AcknowledgeAsync(active!.ConditionId!, active.EventId, "checked");
         Assert.True(result.Good, result.Status);
+        // P4 follow-up: the acknowledged state read from the condition, for an answer that got lost.
+        Assert.Equal((false, true), (before, await client.ReadAckedAsync(active.ConditionId!)));
 
         var acknowledged = false;
         for (var i = 0; i < 30 && !acknowledged; i++)

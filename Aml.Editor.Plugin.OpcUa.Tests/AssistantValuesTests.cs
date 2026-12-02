@@ -30,6 +30,8 @@ public class AssistantValuesTests
             {
                 var window = new Window { Width = 900, Height = 800, ShowInTaskbar = false, Left = -4000 };
                 var plugin = new OpcUaPlugin { ClientPkiRoot = Path.Combine(pki, "client") };
+                // Off for a new installation (industry round P4): these tests switch it on, as a user does.
+                plugin.AssistantToggle.IsChecked = true;
                 window.Content = plugin;
                 try
                 {

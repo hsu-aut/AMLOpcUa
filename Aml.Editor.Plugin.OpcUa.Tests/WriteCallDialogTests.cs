@@ -131,4 +131,21 @@ public class WriteCallDialogTests
 
         Assert.Contains("Result = 3", name);
     }
+
+    // P4 follow-up: a call without answer may have run; the dialog and the status line say so.
+    [Fact]
+    public void A_call_without_answer_says_the_method_may_have_run()
+    {
+        var (shown, status) = OnUiThread(() =>
+        {
+            var info = new UaMethodInfo([], [], true);
+            var window = new CallMethodWindow("Scale", "Machine", info, _ =>
+                throw new WriteOutcomeUnknownException("BadRequestTimeout", new TimeoutException()));
+            window.CallAsync().GetAwaiter().GetResult();
+            return (Shown(window.Result), OpcUaPlugin.CallUnknownText("Scale", "BadRequestTimeout"));
+        });
+
+        Assert.EndsWith("No answer from the server for 'Scale' (BadRequestTimeout): the method may have run. Check the plant.", shown);
+        Assert.Equal("No answer from the server for 'Scale' (BadRequestTimeout): the method may have run. Check the plant.", status);
+    }
 }

@@ -12,7 +12,7 @@ using OpcUaAml.Addressing;
 
 namespace OpcUaAml.Server;
 
-public sealed class UaConnectOptions
+public sealed partial class UaConnectOptions
 {
     public required string EndpointUrl { get; init; }
 
@@ -177,6 +177,7 @@ public sealed partial class UaClient : IAsyncDisposable
             throw new UaConnectionException($"'{options.EndpointUrl}' offers no secured endpoint. Switch security off to connect unsecured.");
         if (!options.UseSecurity && endpoint.SecurityMode == MessageSecurityMode.None && options.UserName != null)
             throw new UaConnectionException("A user name over an unsecured connection would send its password in clear text. Switch security on, or connect anonymously.");
+        await CheckUnsecuredAsync(options, endpoint).ConfigureAwait(false);
 
         var configured = new ConfiguredEndpoint(null, endpoint, EndpointConfiguration.Create(config));
         IUserIdentity identity = options.UserName == null
@@ -192,6 +193,8 @@ public sealed partial class UaClient : IAsyncDisposable
                 Secured = endpoint.SecurityMode != MessageSecurityMode.None,
                 ChannelMode = endpoint.SecurityMode.ToString(),
                 SecurityPolicy = SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri) ?? "",
+                Policy = AdminPolicy.Effective(options.Policy),
+                Audit = new WriteAudit(options.AuditFolder ?? WriteAudit.DefaultFolder),
             };
         }
         catch (ServiceResultException ex) when (ex.StatusCode == StatusCodes.BadCertificateUntrusted
@@ -244,6 +247,7 @@ public sealed partial class UaClient : IAsyncDisposable
             .SetAutoAcceptUntrustedCertificates(options.AcceptUntrustedServerCertificates)
             .CreateAsync(ct).ConfigureAwait(false);
         config.ClientConfiguration.DefaultSessionTimeout = 60000;
+        Pin(config, options);
         config.TransportQuotas.OperationTimeout = options.OperationTimeoutMs;
         // One that does not fit is the client's own: a new one is made, with no computer's name.
         await OwnCertificate.EnsureAsync(app, subject, options.PkiRoot, ct, OwnApplicationUris.Client).ConfigureAwait(false);

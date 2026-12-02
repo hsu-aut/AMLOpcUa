@@ -255,7 +255,9 @@ internal sealed class ServedAlarms(ISystemContext context, ushort namespaceIndex
         foreach (var child in children)
         {
             var path = prefix + "/" + child.BrowseName.Name;
-            child.NodeId = new NodeId(path, namespaceIndex);
+            // In the alarm's own namespace: with the manager's first one (DI in the practice plant) the children
+            // named nodes the server did not have, so AckedState could not be read (P4 follow-up).
+            child.NodeId = new NodeId(path, node.NodeId.NamespaceIndex);
             AssignIds(child, path);
         }
     }

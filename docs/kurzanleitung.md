@@ -95,7 +95,9 @@ DeviceType ab.
    folgt jeder Änderung. Strg+S speichert. **Verlauf…** im Rechtsklickmenü
    einer Variable zeigt, welche Werte der Server von ihr aufbewahrt hat. In die andere Richtung schreibt
    **Modellwerte auf die Anlage schreiben…** die Werte des Modells auf die
-   Anlage, nach einer Tabelle, die beide nebeneinander zeigt.
+   Anlage, nach einer Tabelle, die beide nebeneinander zeigt, und einer
+   Rückfrage; **Stoppen** hält zwischen zwei Werten an. Jeder geschriebene
+   Wert steht im Schreibprotokoll (**Einstellungen ▾ › Schreibprotokoll öffnen**).
 5. Viele Bindungen auf einmal: **Bindungen aus Signalliste…** (Mehr ▾) liest
    eine Excel-Tabelle oder CSV beliebigen Aufbaus. Du wählst die Spalte für
    das Element und die für die Variable (NodeId, Pfad oder Name); jede Zeile

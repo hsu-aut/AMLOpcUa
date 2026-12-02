@@ -44,6 +44,9 @@ public sealed class AmlServerOptions
     /// </summary>
     public bool Network { get; init; }
 
+    /// <summary>Locks added to the machine's policy, which always holds: serving to the network may be locked.</summary>
+    public AdminPolicy Policy { get; init; } = AdminPolicy.Open;
+
     /// <summary>
     /// Let the served values move, as a running plant's would: numbers swing
     /// around the document's value, counters count up from it, booleans toggle
@@ -157,6 +160,7 @@ public sealed class AmlServerHost : IAsyncDisposable
     public static async Task<AmlServerHost> StartAsync(CAEXDocument document, AmlServerOptions? options = null, CancellationToken ct = default)
     {
         options ??= new AmlServerOptions();
+        if (options.Network) AdminPolicy.Effective(options.Policy).Demand(PolicyAction.NetworkServe);
         var model = AmlAddressSpace.From(document, options.DocumentNamespace);
         var (app, url, replaced) = await ServerStartup.PrepareAsync(
             "AMLOpcUa document server", "DocumentServer", "CN=AMLOpcUa document server, O=AMLOpcUa",

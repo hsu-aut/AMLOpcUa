@@ -280,4 +280,68 @@ public class ModelValuesTests : IAsyncLifetime
         Assert.False(result.Good);
         Assert.Equal("BadNotWritable", result.Status);
     }
+
+    private static ModelValueRow Differs(string what, UaNodeAddress address, string model) =>
+        new(null, what, address, "Machine/" + what, model, "?", ModelValueState.Differs, null, null);
+
+    // Industry round P4: a refusal stops the rest by default, and what was not attempted is said.
+    [Fact]
+    public async Task Writing_stops_at_the_first_refusal_and_names_what_was_not_attempted()
+    {
+        var rows = new[] { Differs("Speed", Speed, "4"), Differs("SerialNumber", SerialNumber, "SN-2"), Differs("Count", Count, "3") };
+
+        var report = await ModelValues.WriteEachAsync(_client, rows, stopAtFirstRefusal: true);
+
+        Assert.Equal(["Speed", "SerialNumber"], report.Results.Select(r => r.Row.What));
+        Assert.Equal((1, 1), (report.Written, report.Refused));
+        Assert.Equal(["Count"], report.NotAttempted.Select(r => r.What));
+        Assert.Equal(ModelValueStop.Refused, report.Stopped);
+        Assert.Equal(0, (await _client.ReadAsync(Count)).Value);
+    }
+
+    [Fact]
+    public async Task Without_stopping_every_row_is_attempted()
+    {
+        var rows = new[] { Differs("SerialNumber", SerialNumber, "SN-2"), Differs("Count", Count, "3") };
+
+        var report = await ModelValues.WriteEachAsync(_client, rows, stopAtFirstRefusal: false);
+
+        Assert.Equal((1, 1, 0), (report.Written, report.Refused, report.NotAttempted.Count));
+        Assert.Equal(ModelValueStop.None, report.Stopped);
+        Assert.Equal(3, (await _client.ReadAsync(Count)).Value);
+    }
+
+    [Fact]
+    public async Task Cancelling_stops_between_two_values_and_keeps_what_was_written()
+    {
+        using var stop = new CancellationTokenSource();
+        var rows = new[] { Differs("Speed", Speed, "4"), Differs("Count", Count, "3") };
+
+        var report = await ModelValues.WriteEachAsync(_client, rows, stopAtFirstRefusal: true, (_, _) => stop.Cancel(), stop.Token);
+
+        Assert.Equal(["Speed"], report.Results.Select(r => r.Row.What));
+        Assert.True(report.Results[0].Result.Good);
+        Assert.Equal(["Count"], report.NotAttempted.Select(r => r.What));
+        Assert.Equal(ModelValueStop.Cancelled, report.Stopped);
+        Assert.Equal(4.0, (await _client.ReadAsync(Speed)).Value);
+        Assert.Equal(0, (await _client.ReadAsync(Count)).Value);
+    }
+
+    [Fact]
+    public async Task Without_a_write_log_nothing_more_is_attempted()
+    {
+        var blocked = Path.Combine(Directory.CreateTempSubdirectory("amlopcua-blocked-").FullName, "audit");
+        File.WriteAllText(blocked, "a file where the folder should be");
+        await using var client = await UaClient.ConnectAsync(new UaConnectOptions
+        {
+            EndpointUrl = _host.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true,
+            PkiRoot = Path.Combine(Path.GetTempPath(), "amlopcua-test-pki-" + Guid.NewGuid().ToString("N")[..8]), AuditFolder = blocked,
+        });
+
+        var report = await ModelValues.WriteEachAsync(client, [Differs("Speed", Speed, "4"), Differs("Count", Count, "3")], stopAtFirstRefusal: false);
+
+        Assert.Empty(report.Results);
+        Assert.Equal(2, report.NotAttempted.Count);
+        Assert.Equal(ModelValueStop.LogUnavailable, report.Stopped);
+    }
 }
