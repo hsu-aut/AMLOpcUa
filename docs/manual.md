@@ -789,9 +789,31 @@ selected so far. Background: [servers](server.md).
 
 The field at the left of the connection band shows the state, for instance
 "Connected · signed and encrypted, Basic256Sha256". The plugin asks the
-server every five seconds; when it no longer answers, the field shows
-"Connection lost". Then click **Disconnect**, and connect again once the
-server is back.
+server every five seconds. When it no longer answers (the PLC restarts, a
+download runs, a switch reboots, the Wi-Fi is gone), the plugin restores the
+connection by itself; nothing has to be clicked and nothing set up again:
+
+- The dot turns orange and the field says "Reconnecting since 10:42:13
+  (attempt 4)". The status line says "Connection to … lost; it is being
+  restored. Nothing has to be set up again."
+- The plugin tries again after one second, then after two, four, and so on up
+  to every 30 seconds, as long as the server stays away.
+- Once the server answers, the dot turns green again and the status line says
+  "Connection to … restored after 37 s; values go on." Values kept live, the
+  watched values, the binding check, the limits watched and the events go on
+  by themselves: the plugin asks the server whether it still has what was
+  subscribed, and subscribes anew what the server lost meanwhile (also after
+  the PLC restarted and forgot the session). Alarms still open are asked for
+  again where events may have been missed.
+- While the connection is being restored, a command that needs the server
+  (browsing, reading, writing) says so at once instead of waiting.
+- Connecting to the same server again meanwhile (for instance at another
+  address) replaces the connection being restored. **Disconnect** stops the
+  attempts.
+
+The log (**Log** in the status bar) names each loss with the status the server
+or the network gave (BadSecureChannelClosed, BadTimeout …), each failed
+attempt, every subscription made anew, and how long the server was away.
 
 The plugin creates its own client certificate. A server that admits only
 known clients may need its administrator to trust that certificate before
@@ -807,7 +829,8 @@ of one more server and connects it as well; the servers connected stay. A
 server connected already is not connected twice.
 
 From the second server on, the connection band shows a dot for each server,
-with its name and address: green while it answers, red when it does not. A
+with its name and address: green while it answers, orange while its connection
+is being restored (with the time it was lost and the attempt). A
 click on a dot selects the server in the address space, its cross disconnects
 that server alone. **Disconnect** ends every connection. The address space
 holds a node for each server, with that server's Objects folder and Views
@@ -2380,8 +2403,10 @@ The status line below the modeler says why:
   administrator has to trust it; it is in '…'.": the server admits only
   clients whose certificate its administrator trusted. Hand over the file in
   the folder named (see [Connect an existing plant model to a PLC](#connect-an-existing-plant-model-to-a-plc)).
-- "Connection lost": the server stopped answering. Disconnect, and connect
-  again once it is back.
+- "Reconnecting since … (attempt …)": the server stopped answering; the plugin
+  restores the connection by itself once the server is back. If the attempts
+  go on, check the server and the network; the log names the status of each
+  attempt.
 
 ### The document server does not start, or a client cannot reach it
 

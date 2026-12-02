@@ -24,7 +24,7 @@ minor versions.
 - **Several servers at once**: **+** beside **Disconnect** connects one more
   server (address, Secure, user and password in a small window); the servers
   connected stay. From the second on, the connection band shows a dot for
-  each (green, red when it does not answer; a click selects it, its cross
+  each (green, orange while its connection is being restored; a click selects it, its cross
   disconnects it alone), and the address space a node for each, with its
   Objects folder below. A node shows and acts on its own server. Values kept
   live, read into the document, watched, checked, watched for limits, and
@@ -91,8 +91,11 @@ minor versions.
 - **The practice plant's speeds can be written**: the variables `Speed` of
   its drives; a written speed stays, where the measured values move on.
 - `uaaml serve --nodeset … --like s7`: the practice plant behaves as a small S7-1500 does, with its limits (10 sessions, 10 subscriptions per session, 1000 monitored items, 5 browse continuation points, 1000 references per node, OperationLimits advertised and kept, 1 MiB messages; `--limit` changes one), data blocks with structures (a station UDT and the DTL, decodable by a client with a complex type system) and, with `--sensor-faults`, a broken sensor now and then; `--application-uri` takes a PLC's own; `--control <file>` makes values Bad or Uncertain, adds a namespace while it runs, or quits (docs/server.md, "Behave like a PLC"). The plugin's practice plant stays as it was.
+- **A lost connection restores itself**: after a PLC restart, a download, a switch rebooted or a Wi-Fi gone, the client tries again (after 1 s, then doubling up to every 30 s) until the server is back or you disconnect; the session is taken up again where the server kept it, else a new one is made. Each subscription is checked once the server answers and subscribed anew where the server lost it, so values kept live, watched values, the binding check, the limits and the events go on with no one connecting again; alarms still open are asked for again where events were missed. The server's dot turns orange, "Reconnecting since 10:42:13 (attempt 4)"; the status line and the log say when it was lost and after how long it is back; the log names the status of each loss and attempt (BadSecureChannelClosed, BadTimeout …). For the library: `UaClient.ConnectionState`, `ConnectionStateChanged` and `Diagnostic`, and in `UaConnectOptions` the keep-alive interval, session timeout, reconnect periods and subscription lifetime.
 
 ### Changed
+
+- **Connecting to a server whose connection is being restored** replaces that connection instead of saying "Already connected"; its watched values move to the new one. While a connection is being restored, a command that needs its server fails at once with "it is being restored" instead of waiting for the timeout.
 
 - **The edition line** names "AutomationML Edition 2.1" for every document of
   that edition, without the SuperiorStandardVersion in parentheses; the other
