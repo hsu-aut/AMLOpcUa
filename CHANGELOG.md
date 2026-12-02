@@ -7,6 +7,27 @@ minor versions.
 
 ## [Unreleased]
 
+### Upgrading from 0.5.3
+
+What changes for you after the update, beyond the new commands:
+
+- **Writing to the plant is visible.** **Write value…**, **Call method…** and **Write model values
+  to the plant…** appear in the Server tab and the node menu, each in a window of its own that
+  shows what will be written. Hide them under
+  **Features** (writing to the plant) where nobody should write; a command of a later version is shown
+  until you hide it. The plant's user rights decide what may be written.
+- **Several servers.** As long as one server is connected, a binding without a server name belongs to
+  it, as before. From the second server on, such a binding belongs to none: give it one with **Assign
+  bindings…** (status bar). The CSV of **Check bindings** and **Watch limits** has a column Server at
+  its end.
+- **Assistants.** **Let assistants read bound values** is on: a program of the same Windows user (the
+  AML MCP server) may read the bound values of the open document. Switch it off in **Settings ▾**.
+- **Files.** The log moved to `%LOCALAPPDATA%\AMLOpcUa\logs`; the old `%TEMP%\opcua-plugin` can be
+  deleted. CSV files and the security report are German when the plugin is.
+- **Manual.** **Manual** opens the manual of the version installed, and a copy without a network.
+- **Connect all** asks once for a server it never connected, with **Secure** ticked; untick it for a
+  server without secured endpoints, such as the practice plant.
+
 ### Added
 
 - `uaaml aas`: the bindings below an element as Asset Administration Shells without the editor, AASX or JSON, AIMC 1.0 or 2.0, with the values read from a server or the document's (docs/aas.md).
