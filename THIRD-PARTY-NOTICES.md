@@ -31,14 +31,41 @@ MIT, Copyright 2021 AutomationML e.V. They are not part of the plugin package.
 
 ## Redistributed in the plugin package
 
-| Component | Version | License | Copyright |
-|---|---|---|---|
-| [OPC UA .NET Standard](https://github.com/OPCFoundation/UA-.NETStandard) (Opc.Ua.Core, .Types, .Client, .Server, .Configuration, .Security.Certificates, .Gds.Client.Common, .Gds.Server.Common) | 1.5.378.196 | OPC Foundation MIT License 1.00 | 2005-2025 OPC Foundation, Inc. |
-| [BitFaster.Caching](https://github.com/bitfaster/BitFaster.Caching) | 2.6.0 | MIT | 2020 Alex Peck |
-| [Newtonsoft.Json](https://github.com/JamesNK/Newtonsoft.Json) | 13.0.4 | MIT | 2007 James Newton-King |
-| Microsoft.Extensions.Configuration, .Binder, .Json, .FileExtensions, .Abstractions, FileProviders, FileSystemGlobbing, Primitives, Logging, Options, DependencyInjection | 9.0.1 and 10.0.8 | MIT | .NET Foundation and Contributors |
-| System.Security.Cryptography.Xml, System.Security.Cryptography.Pkcs (signing and checking UAFX Descriptors) | 8.0.5 and 8.0.2 | MIT | .NET Foundation and Contributors |
-| System.Text.Json, System.Text.Encodings.Web, System.IO.Pipelines, System.IO.Packaging, System.Collections.Immutable, System.Diagnostics.DiagnosticSource, System.Formats.Asn1 | 10.0.x | MIT | .NET Foundation and Contributors |
+Each row names the files it covers; the plugin's tests check that every
+assembly in the package is named here (`PackageTests`).
+
+| Component | Files | Version | License | Copyright |
+|---|---|---|---|---|
+| This project (plugin, core, converter `uaaml`) | `Aml.Editor.Plugin.OpcUa.dll`, `OpcUaAml.Core.dll`, `uaaml.dll`, `uaaml.exe` | see the package | MIT, see [LICENSE](LICENSE) | 2026 Hamied Nabizada and contributors |
+| [Opc2Aml](https://github.com/OPCF-Members/Opc2Aml), built from `third_party/Opc2Aml/` | `Opc2Aml.dll` | commit 9d8fa96 with patches | MIT | 2021 OPC Foundation |
+| [OPC UA .NET Standard](https://github.com/OPCFoundation/UA-.NETStandard) (Opc.Ua.Core, .Types, .Client, .Server, .Configuration, .Security.Certificates, .Gds.Client.Common, .Gds.Server.Common) | `Opc.Ua.*.dll` | 1.5.378.196 | OPC Foundation MIT License 1.00 | 2005-2025 OPC Foundation, Inc. |
+| [Aml.Engine](https://github.com/AutomationML/AMLEngine2.1), Aml.Engine.Resources, Aml.Engine.Services; only in `converter/`, the converter's own copy (the plugin itself uses the editor's) | `Aml.Engine.dll`, `Aml.Engine.Resources.dll`, `Aml.Engine.Services.dll` | 4.5.2, 4.2.1, 4.3.1 | MIT | AutomationML e.V. |
+| [Octokit](https://github.com/octokit/octokit.net), a dependency of Aml.Engine.Services; only in `converter/`, not called by this project | `Octokit.dll` | 14.0.0 | MIT | 2017 GitHub, Inc. |
+| [Microsoft Edge WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) (hosts the modeler; the WebView2 Runtime itself comes with Windows and is not shipped) | `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.Wpf.dll`, `Microsoft.Web.WebView2.WinForms.dll`, `WebView2Loader.dll` | 1.0.4191.47 | BSD-3-Clause style license of the package (`LICENSE.txt` in the NuGet package) | Microsoft Corporation |
+| [BitFaster.Caching](https://github.com/bitfaster/BitFaster.Caching) | `BitFaster.Caching.dll` | 2.6.0 | MIT | 2020 Alex Peck |
+| [Newtonsoft.Json](https://github.com/JamesNK/Newtonsoft.Json) | `Newtonsoft.Json.dll` | 13.0.4 | MIT | 2007 James Newton-King |
+| Microsoft.Extensions.Configuration, .Binder, .Json, .FileExtensions, .Abstractions, FileProviders, FileSystemGlobbing, Primitives, Logging, Options, DependencyInjection | `Microsoft.Extensions.*.dll` | 9.0.1 and 10.0.8 | MIT | .NET Foundation and Contributors |
+| System.Security.Cryptography.Xml, System.Security.Cryptography.Pkcs (signing and checking UAFX Descriptors) | `System.Security.Cryptography.Xml.dll`, `System.Security.Cryptography.Pkcs.dll` | 8.0.5 and 8.0.2 | MIT | .NET Foundation and Contributors |
+| System.Text.Json, System.Text.Encodings.Web, System.IO.Pipelines, System.IO.Packaging, System.Collections.Immutable, System.Diagnostics.DiagnosticSource, System.Formats.Asn1 | `System.Text.Json.dll`, `System.Text.Encodings.Web.dll`, `System.IO.Pipelines.dll`, `System.IO.Packaging.dll`, `System.Collections.Immutable.dll`, `System.Diagnostics.DiagnosticSource.dll`, `System.Formats.Asn1.dll` | 10.0.x | MIT | .NET Foundation and Contributors |
+
+### The graphical modeler, in `modeler-assets/`
+
+The web build of [NodeSet.js](https://github.com/HamiedNabizada/NodeSet.js)
+(release pinned in `.github/workflows/ci.yml`), MIT, Copyright 2026 Hamied
+Nabizada and contributors. Its script bundles these libraries; the license
+comments the bundler keeps are in `modeler-assets/main.*.js.LICENSE.txt`.
+
+| Library | License | Copyright |
+|---|---|---|
+| React, React DOM, scheduler | MIT | Facebook, Inc. and its affiliates |
+| diagram-js, @bpmn-io/diagram-js-ui, didi, min-dash, min-dom, tiny-svg, object-refs, path-intersection, inherits-browser (ISC) | MIT, ISC | Camunda Services GmbH and the bpmn.io contributors |
+| Preact | MIT | Jason Miller |
+| htm | Apache-2.0 | Google LLC |
+| clsx, domify, loose-envify, js-tokens | MIT | their authors |
+| [@xmldom/xmldom](https://github.com/xmldom/xmldom) | MIT | 2019-present Christopher J. Brody and other contributors |
+
+The bundles `nodeset-ua.*.js` and `nodeset-di.*.js` carry the OPC UA base and
+DI NodeSets listed above, under the OPC Foundation MIT License 1.00.
 
 Version 1.5.378 is the first release of the OPC UA .NET Standard stack under
 the MIT license. Opc2Aml itself references 1.5.375, which was published under
@@ -49,6 +76,6 @@ the OPC Foundation's dual license (RCL for members, GPL 2.0 otherwise); patch
 
 | Component | License |
 |---|---|
-| [Aml.Engine](https://github.com/AutomationML/AMLEngine2.1), Aml.Engine.Resources, Aml.Engine.Services | MIT |
-| Aml.Editor.Plugin.Contract, Aml.Editor.API, Aml.Skins | MIT |
+| Aml.Editor.Plugin.Contract, Aml.Editor.API, Aml.Skins, MahApps.Metro, ControlzEx (the editor brings them) | MIT |
 | xunit, Microsoft.NET.Test.Sdk (tests only) | Apache-2.0, MIT |
+| NodeSet.js build tools (webpack, TypeScript and others) | MIT and others |
