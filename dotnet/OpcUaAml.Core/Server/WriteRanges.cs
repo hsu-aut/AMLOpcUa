@@ -68,16 +68,25 @@ public static class WriteRanges
         void Range(RangeSource source, UaRange? range)
         {
             if (range is not { Meaningful: true }) return;
-            if (elements.Any(e => Limit.Number(e) is { } n && (n < range.Low || n > range.High)))
+            if (elements.Any(e => NotFinite(e) || Limit.Number(e) is { } n && (n < range.Low || n > range.High)))
                 found.Add(new RangeViolation(source, source.ToString(), range.Low, range.High, [], unit));
         }
         Range(RangeSource.EURange, server?.EURange);
         Range(RangeSource.InstrumentRange, server?.InstrumentRange);
         foreach (var limit in limits.Where(l => l.Kind is LimitKind.Range or LimitKind.Allowed))
-            if (elements.Any(e => limit.Outside(e) == true))
+            // NaN and ±Infinity lie outside every range, also one with a single end (review 2026-12-02).
+            if (elements.Any(e => limit.Outside(e) == true || limit.Kind == LimitKind.Range && NotFinite(e)))
                 found.Add(new RangeViolation(RangeSource.Model, limit.Name, limit.Min, limit.Max, limit.Allowed, unit) { Limit = limit });
         return found;
     }
+
+    /// <summary>A number that is NaN or infinite: no value a range can hold.</summary>
+    private static bool NotFinite(object? value) => value switch
+    {
+        double d => !double.IsFinite(d),
+        float f => !float.IsFinite(f),
+        _ => false,
+    };
 }
 
 public sealed partial class UaClient

@@ -61,6 +61,24 @@ public class WriteRangeTests
         Assert.Single(WriteRanges.Check(new[] { 10.0, 4000.0 }, new UaValueRange(new UaRange(0, 3000), null, null), []));
     }
 
+    // Review 2026-12-02 (I2): NaN passed every range unasked, and Infinity every limit that has only one end.
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void A_value_that_is_no_finite_number_is_outside_every_range(double value)
+    {
+        var outside = WriteRanges.Check(value, Setpoint, [ModelLimit(100, null), ModelLimit(null, 2000, "Upper")]);
+
+        Assert.Equal([RangeSource.EURange, RangeSource.InstrumentRange, RangeSource.Model, RangeSource.Model], outside.Select(o => o.Source));
+    }
+
+    [Fact]
+    public void A_float_that_is_NaN_is_outside_as_well()
+    {
+        Assert.Single(WriteRanges.Check(float.NaN, new UaValueRange(new UaRange(0, 10), null, null), []));
+    }
+
     [Fact]
     public void Values_that_are_no_numbers_and_ranges_that_say_nothing_are_not_judged()
     {
