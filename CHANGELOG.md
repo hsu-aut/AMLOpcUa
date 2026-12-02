@@ -192,7 +192,7 @@ What changes for you after the update, beyond the new commands:
 
 - Signal lists from Excel, external libraries and XML text compared in NodeSets
   are read without a DTD, as NodeSets and documents already were.
-- An .xlsx signal list, an .amlx container and a UAFX Descriptor that would
+- An .xlsx signal list, the root document of an .amlx container and a UAFX Descriptor that would
   unpack to far more than they hold (more than 200 times their packed size for a
   part above 1 MB, or beyond a size limit) are refused with a sentence.
 - An external library a document references is opened as given, as the AutomationML Editor

@@ -101,7 +101,7 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
 ## What the plugin guards against by itself
 
 - XML is read without DTDs (NodeSets, documents, signal lists, external libraries, Descriptors).
-- Archives (`.xlsx` signal lists, `.amlx` containers, UAFX Descriptors) that would unpack to far
+- Archives (`.xlsx` signal lists, the root document of `.amlx` containers, UAFX Descriptors) that would unpack to far
   more than they hold are refused.
 - External libraries a document references are opened as given, as the AutomationML Editor opens
   them, on a share (`\\server\AML\Libs`) too, and read without a DTD. An address that is no file
