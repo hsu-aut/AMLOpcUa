@@ -130,6 +130,14 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Bind model…** below a selected object, and `uaaml bind --below`, rated a
+  station's values far lower than against the whole server, though the
+  variables proposed were the same: of the 37 values of the AAS example 1
+  was sure, 35 were left to check and Ready got none, so `--apply` bound one.
+  The variables' paths began below the object, so the station's name was in
+  none of them and the model's ProcessingStation was taken for StationState.
+  Their paths begin at the top now wherever the search starts; below
+  ST30_Processing the 37 are sure or likely, as against the whole server.
 - **The editor crashed when a file was opened** while the plugin was shown:
   the editor unloads the document before it tells the plugin, and a selection
   reported in between made **Create alarm…** read the unloaded document. The

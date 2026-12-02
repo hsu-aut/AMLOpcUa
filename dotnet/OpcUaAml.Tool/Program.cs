@@ -894,7 +894,7 @@ public static class Program
             Console.WriteLine("Nothing bound: --apply binds the sure and likely ones.");
             return 0;
         }
-        // Proposals from part of the server are not sure enough to write: the rarity of a word was counted on that part.
+        // Variables below a node that could not be browsed are missing: the proposals are not sure enough to write.
         if (found.Unbrowsed > 0) return Fail("Nothing bound: some nodes could not be browsed, so the proposals rest on part of the server.");
         var bound = OpcUaAml.Binding.ModelBinder.Apply(plan.Proposals.Where(p => p.Keep), client.ServerUri);
         var output = o.One("-o") ?? docPath;

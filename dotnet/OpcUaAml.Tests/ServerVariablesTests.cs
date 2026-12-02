@@ -139,4 +139,62 @@ public class ServerVariablesTests
         Assert.True(bound >= 1);
         Assert.False(string.IsNullOrEmpty(speed.Attribute["Value"]?.Value), read.ToString());
     }
+
+    private static async Task<UaBrowseItem> StationAsync(UaClient client, string name)
+    {
+        var plant = (await client.BrowseAsync(null)).Single(i => i.BrowseName == "MPS500");
+        return (await client.BrowseAsync(plant.Address)).Single(i => i.BrowseName == name);
+    }
+
+    [Fact]
+    public async Task Variables_found_below_an_object_carry_their_path_from_the_top()
+    {
+        var (host, client) = await PracticePlantAsync();
+        await using var _ = host;
+        await using var __ = client;
+
+        var found = await ServerVariables.CollectAsync(client, (await StationAsync(client, "ST30_Processing")).Address);
+
+        Assert.Contains(found.Variables, v => v.PathText == "MPS500/ST30_Processing/MD_Drilling_unit/DV_Drill_spindle/Speed");
+        Assert.All(found.Variables, v => Assert.StartsWith("MPS500/ST30_Processing/", v.PathText));
+    }
+
+    // The station of the AAS example (examples/aas-runtimes/model.aml), 37 values in engineering words.
+    private static readonly string[] Station =
+    [
+        "Manufacturer:string", "Model:string", "SerialNumber:string", "StationNumber:string", "State:string", "CycleCount:unsignedInt",
+        "PartsProduced:unsignedInt", "CycleTime:double", "Ready:boolean", "IndexingTable/Ready:boolean", "IndexingTable/IndexDrive/Moving:boolean",
+        "IndexingTable/IndexDrive/Position:double", "IndexingTable/IndexDrive/Speed:double", "IndexingTable/IndexSensor/Signal:boolean",
+        "ClampingUnit/Ready:boolean", "ClampingUnit/ClampCylinder/Moving:boolean", "ClampingUnit/ClampCylinder/Position:double", "Drill/Ready:boolean",
+        "Drill/Spindle/Moving:boolean", "Drill/Spindle/Position:double", "Drill/Spindle/SpindleSpeed:double", "Drill/ZAxis/Moving:boolean",
+        "Drill/ZAxis/Position:double", "Drill/ZAxis/Speed:double", "Drill/ZEndSensor/Signal:boolean", "TestingUnit/Ready:boolean",
+        "TestingUnit/ProbeCylinder/Moving:boolean", "TestingUnit/ProbeCylinder/Position:double", "TestingUnit/DepthProbe/Signal:boolean",
+        "HandlingUnit/Ready:boolean", "HandlingUnit/TransferCylinder/Moving:boolean", "HandlingUnit/TransferCylinder/Position:double",
+        "Control/Ready:boolean", "Control/PLC/Online:boolean", "Control/PLC/CpuLoad:double", "Control/ValveTerminal/Online:boolean",
+        "Control/ValveTerminal/CpuLoad:double",
+    ];
+
+    // AAS example 2026-12-02: against the whole plant all 37 values of the station were sure or likely; searched
+    // below ST30_Processing only 1 was, 35 were left to check and Ready got nothing, though the variables were the same.
+    [Fact]
+    public async Task A_station_searched_below_its_object_is_rated_as_against_the_whole_server()
+    {
+        var (host, client) = await PracticePlantAsync();
+        await using var _ = host;
+        await using var __ = client;
+        var signals = Station.Select(s => s.Split(':'))
+            .Select(s => new ModelSignal(("ProcessingStation/" + s[0]).Split('/'), "xs:" + s[1], null)).ToList();
+
+        var whole = ModelBinder.Propose(signals, (await ServerVariables.CollectAsync(client)).Variables);
+        var below = ModelBinder.Propose(signals,
+            (await ServerVariables.CollectAsync(client, (await StationAsync(client, "ST30_Processing")).Address)).Variables);
+
+        Assert.All(whole.Proposals, p => Assert.True(p.Keep, p.ToString()));
+        for (var i = 0; i < signals.Count; i++)
+        {
+            var (w, b) = (whole.Proposals[i], below.Proposals[i]);
+            Assert.Equal(w.Variable!.Address, b.Variable?.Address);
+            Assert.True(b.Confidence >= w.Confidence, $"whole: {w}\nbelow: {b}");
+        }
+    }
 }

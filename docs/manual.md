@@ -1073,6 +1073,8 @@ the editor does the same.
 
 1. Connect to the server. To search only a part of it, select an object in
    the address space (a station, say); otherwise the whole server is read.
+   The variables' paths begin at the top either way, so the station's name
+   counts as when the whole server is read.
 2. Select your model's element in the editor, or pick an InstanceHierarchy in
    the dialog. Its values are its elements without elements below them, and
    its elements with a `Value` attribute. Elements taken from a server and
@@ -1183,8 +1185,10 @@ report with `--report`, and binds the sure and likely ones only with
 `--apply`; without it the document stays as it is. `--model` names an
 InstanceHierarchy, or an element below one (`Plant/ProcessingStation`);
 `--below` the part of the server to search, as a NodeId or a path of browse
-names. A value already bound, by a NodeId, a browse path, an alias, a BPR
-DataVariable or an aml-opcua-variable, stays as it is. A `--below` the server
+names; the paths it lists begin at the top all the same, so the names above
+that part count as when the whole server is searched. A value already bound,
+by a NodeId, a browse path, an alias, a BPR DataVariable or an
+aml-opcua-variable, stays as it is. A `--below` the server
 does not have is an error; nodes that could not be browsed are named, and
 `--apply` then binds nothing, as the proposals rest on part of the server.
 
