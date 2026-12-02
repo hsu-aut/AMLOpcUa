@@ -126,7 +126,10 @@ minor versions.
 - **Connect all** connected a server the document names only by its address
   with the switch **Secure** of the connection band, off for the practice
   plant, so without security and without asking. A server is connected secured
-  now unless it was connected without security before.
+  now unless it was connected without security before. A server named only by
+  its address is found by that address among the servers connected before, and
+  a server never connected is asked for, with **Secure** ticked; one without
+  secured endpoints was else refused every time.
 - The CSV of **Check bindings** and of **Watch limits** passed each value
   through a floating point number: `0012` became `12`, an integer above 2^53
   lost its last digits. The value is written as the server gave it, with the

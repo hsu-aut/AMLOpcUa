@@ -114,8 +114,9 @@ public partial class OpcUaPlugin
 
     /// <summary>
     /// Connect all: connects each server the document names and no connection serves. One remembered
-    /// with its address and without a user connects without asking; for the others a window asks once
-    /// for address, security, user and password. An address left empty skips that server.
+    /// with its address and without a user connects without asking, secured as it was before; for the
+    /// others a window asks once for address, security (ticked), user and password. An address left
+    /// empty skips that server.
     /// </summary>
     internal async Task ConnectAllAsync()
     {
@@ -126,12 +127,17 @@ public partial class OpcUaPlugin
         var ask = new List<ConnectAllRow>();
         foreach (var server in MissingServers)
         {
-            var known = server.ServerUri == null ? null : _settings.KnownServers.FirstOrDefault(k => OwnApplicationUris.Same(k.ServerUri, server.ServerUri));
+            // A binding of the old kind names its server only by address: looked up there (review 2026-12-02).
+            var known = server.ServerUri != null
+                ? _settings.KnownServers.FirstOrDefault(k => OwnApplicationUris.Same(k.ServerUri, server.ServerUri))
+                : server.Url != null ? _settings.KnownServers.FirstOrDefault(k => SameAddress(k.Url, server.Url)) : null;
             var url = known?.Url ?? server.Url;
             // Secured, as a fresh connection is, unless this server was connected without before: the switch of the
             // connection band is for the server typed there, not for every server of the document (review 2026-11-28).
             var secure = known?.Secure ?? true;
-            if (url != null && string.IsNullOrEmpty(known?.User)) plan.Add((server, url, secure, null, ""));
+            // A server never connected is asked for, with Secure ticked: one that offers no secured endpoint (the
+            // practice plant, some PLCs) was else refused every time without a word to change it (review 2026-12-02).
+            if (known != null && url != null && string.IsNullOrEmpty(known.User)) plan.Add((server, url, secure, null, ""));
             else ask.Add(new ConnectAllRow(server, url, secure, known?.User));
         }
         var skipped = 0;

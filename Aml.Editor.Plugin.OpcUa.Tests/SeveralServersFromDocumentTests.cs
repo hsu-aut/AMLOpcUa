@@ -143,29 +143,85 @@ public class SeveralServersFromDocumentTests
         Assert.Equal((2, false, false), after);
     }
 
-    // Review 2026-11-28: a server known only by its address took the switch Secure of the connection band, off
-    // for the practice plant, and was connected without security and without asking.
-    [Fact]
-    public void Connect_all_connects_a_server_it_knows_only_by_address_secured()
+    /// <summary>A binding of the old kind, which names its server only by address (ServerAddress), on ST20/Speed.</summary>
+    private static void BindByAddress(Plant p)
     {
-        bool? secured = null;
+        var value = p.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Line"]!.InternalElement.Append("ST20").Attribute.Append("Speed");
+        var legacy = value.Attribute.Append(LegacyOpcUaVariable.SubAttribute);
+        legacy.Attribute.Append("ServerAddress").Value = p.Second.EndpointUrl;
+        legacy.Attribute.Append("VariableNodeId").Value = "ns=2;i=1002";
+    }
+
+    // Review 2026-11-28: a server known only by its address took the switch Secure of the connection band, off
+    // for the practice plant, and was connected without security and without asking. A server never connected
+    // is asked for now (review 2026-12-02), with Secure ticked.
+    [Fact]
+    public void Connect_all_asks_for_a_server_it_never_connected_with_Secure_ticked()
+    {
+        (bool? Ticked, bool? Secured) seen = default;
         Run(async p =>
         {
-            var value = p.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Line"]!.InternalElement.Append("ST20").Attribute.Append("Speed");
-            var legacy = value.Attribute.Append(LegacyOpcUaVariable.SubAttribute);
-            legacy.Attribute.Append("ServerAddress").Value = p.Second.EndpointUrl;
-            legacy.Attribute.Append("VariableNodeId").Value = "ns=2;i=1002";
+            BindByAddress(p);
             p.Plugin.Settings.UseSecurity = false;
-            p.Plugin.ShowConnectAll = _ => throw new InvalidOperationException("asked");
+            p.Plugin.ShowConnectAll = w =>
+            {
+                seen.Ticked = w.Rows.Single().Secure.IsChecked;
+                return true;
+            };
             p.Plugin.ConnectDocumentServer = (options, ct) =>
             {
-                secured = options.UseSecurity;
+                seen.Secured = options.UseSecurity;
                 return UaClient.ConnectAsync(new UaConnectOptions { EndpointUrl = options.EndpointUrl, UseSecurity = false, PkiRoot = options.PkiRoot }, ct);
             };
             await p.Plugin.ConnectAllAsync();
         });
 
-        Assert.True(secured);
+        Assert.Equal((true, true), (seen.Ticked, seen.Secured));
+    }
+
+    // Review 2026-12-02: a server named only by address was looked up by ServerUri, found never, and connected
+    // secured: a server with endpoints without security only was refused every time.
+    [Fact]
+    public void Connect_all_connects_a_server_named_by_address_as_remembered_without_security()
+    {
+        (bool Asked, bool? Secured, int Connections) after = default;
+        Run(async p =>
+        {
+            BindByAddress(p);
+            p.Plugin.Settings.KnownServers.Add(new KnownServer { ServerUri = Second, Url = p.Second.EndpointUrl, Secure = false });
+            var asked = false;
+            bool? secured = null;
+            p.Plugin.ShowConnectAll = _ => asked = true;
+            p.Plugin.ConnectDocumentServer = (options, ct) => { secured = options.UseSecurity; return UaClient.ConnectAsync(options, ct); };
+            await p.Plugin.ConnectAllAsync();
+            after = (asked, secured, p.Plugin.Connections.Count);
+        });
+
+        Assert.Equal((false, (bool?)false, 2), after);
+    }
+
+    // Review 2026-12-02: a server with endpoints without security only, never connected, was refused
+    // ("offers no secured endpoint") without asking; it is asked for, and unticked it connects.
+    [Fact]
+    public void Connect_all_does_not_refuse_a_server_without_secured_endpoints_without_asking()
+    {
+        (bool Asked, int Connections) after = default;
+        Run(async p =>
+        {
+            BindByAddress(p);
+            var asked = false;
+            p.Plugin.ShowConnectAll = w =>
+            {
+                asked = true;
+                w.Rows.Single().Secure.IsChecked = false;
+                return true;
+            };
+            p.Plugin.ConnectDocumentServer = (options, ct) => UaClient.ConnectAsync(options, ct);
+            await p.Plugin.ConnectAllAsync();
+            after = (asked, p.Plugin.Connections.Count);
+        });
+
+        Assert.Equal((true, 2), after);
     }
 
     [Fact]

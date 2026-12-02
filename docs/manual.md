@@ -831,11 +831,14 @@ The plugin remembers for each server it connected where it was reached,
 whether secured, and as which user; the password is never stored. When the
 document's bindings name servers that are not connected, the status bar
 offers **Connect all (n more servers in the document)**. It connects a server
-it knows the address of, and that needs no user, without asking; for the
-others one window asks for address, **Secure**, user and password. An address
-left empty skips that server. A server is connected secured unless it was
-connected without security before; the switch **Secure** of the connection
-band does not carry over to the servers of the document.
+it connected before, and that needs no user, without asking, secured or not as
+it was then; it finds it by the server's name or, for a binding that names only
+an address, by that address. For the others one window asks for address,
+**Secure** (ticked), user and password; untick **Secure** for a server that
+offers no secured endpoint, such as the practice plant. An address left empty
+skips that server. A server is connected secured unless it was connected
+without security before; the switch **Secure** of the connection band does
+not carry over to the servers of the document.
 
 With several servers connected, the status bar offers **Assign bindings…**
 for the bindings that name no server; after **+** or **Connect all** has
