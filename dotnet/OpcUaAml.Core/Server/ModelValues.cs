@@ -36,6 +36,18 @@ public sealed record ModelValueRow(InternalElementType? Element, string What, Ua
 
     /// <summary>The ranges the model's value lies outside: the server's EURange and InstrumentRange, the model's own limits.</summary>
     public IReadOnlyList<RangeViolation> Outside { get; init; } = [];
+
+    /// <summary>The unit the model gives the value (the attribute's CAEX Unit); null without one.</summary>
+    public string? ModelUnit { get; init; }
+
+    /// <summary>The unit the server states for the variable (EngineeringUnits); null without one.</summary>
+    public EngineeringUnit? PlantUnit { get; init; }
+
+    /// <summary>The ranges could not be read from the server: the value was not checked against them.</summary>
+    public bool RangesUnknown { get; init; }
+
+    /// <summary>Model and plant name different units: the number would mean another quantity (review 2026-12-02).</summary>
+    public bool UnitDiffers => ModelUnit != null && PlantUnit is { } plant && !EngineeringUnit.Same(ModelUnit, plant);
 }
 
 /// <summary>Why writing model values stopped before the last row.</summary>
@@ -63,6 +75,9 @@ public sealed record ModelValueWriteReport(IReadOnlyList<(ModelValueRow Row, UaW
 
 public static class ModelValues
 {
+    /// <summary>Told when the ranges of the variables could not be read: for the plugin's log.</summary>
+    public static event Action<string>? RangesUnreadable;
+
     /// <summary>
     /// Every value bound to this client's server (as Read values into document
     /// finds them), below <paramref name="under"/> and including it when given,
@@ -79,12 +94,18 @@ public static class ModelValues
         // The ranges the server states, in one go; a server that cannot say has none, which is no reason to stop.
         var distinct = targets.Select(t => t.Address).Distinct().ToList();
         var ranges = new Dictionary<UaNodeAddress, UaValueRange>();
+        var rangesUnknown = false;
         try
         {
             var read = await client.ReadRangesAsync(distinct, ct);
             for (var k = 0; k < distinct.Count; k++) ranges[distinct[k]] = read[k];
         }
-        catch (Exception) when (!ct.IsCancellationRequested) { }
+        // Said in the window and the log (review 2026-12-02), not a reason to stop the comparison.
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            rangesUnknown = true;
+            RangesUnreadable?.Invoke($"The ranges of {distinct.Count} variable(s) could not be read from {client.EndpointUrl}: {ex.Message}");
+        }
         var variables = new Dictionary<UaNodeAddress, (UaVariableInfo? Info, string? Path, string? Status)>();
         foreach (var address in targets.Select(t => t.Address).Distinct())
         {
@@ -153,7 +174,13 @@ public static class ModelValues
         // One variable, two values of the model: which one the plant is to get is not for the plugin to decide.
         var contradicted = typed.GroupBy(t => t.Key.Address).Where(g => g.Select(t => t.Value).Distinct().Count() > 1)
             .SelectMany(g => g.Select(t => t.Key)).ToHashSet();
-        return rows.Select(r => contradicted.Contains(r) ? r with { State = ModelValueState.Conflict } : r).ToList();
+        // One row for each target, in its order: each gets the units of its attribute and its variable.
+        return rows.Select((r, i) => (contradicted.Contains(r) ? r with { State = ModelValueState.Conflict } : r) with
+        {
+            ModelUnit = targets[i].Attribute()?.Unit is { Length: > 0 } unit ? unit.Trim() : null,
+            PlantUnit = ranges.GetValueOrDefault(targets[i].Address)?.Unit,
+            RangesUnknown = rangesUnknown,
+        }).ToList();
     }
 
     /// <summary>

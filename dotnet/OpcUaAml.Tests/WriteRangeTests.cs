@@ -52,7 +52,8 @@ public class WriteRangeTests
         var outside = Assert.Single(WriteRanges.Check(2500.0, Setpoint, [ModelLimit(100, 2000)]));
 
         Assert.Equal((RangeSource.Model, "Allowed speed", 100.0, 2000.0), (outside.Source, outside.Name, outside.Low, outside.High));
-        Assert.Equal("Allowed speed: allowed 100 to 2000 1/min", outside.Text);
+        // In the unit of its attribute, which has none here; never the server's (review 2026-12-02).
+        Assert.Equal("Allowed speed: allowed 100 to 2000", outside.Text);
     }
 
     [Fact]
@@ -77,6 +78,36 @@ public class WriteRangeTests
     public void A_float_that_is_NaN_is_outside_as_well()
     {
         Assert.Single(WriteRanges.Check(float.NaN, new UaValueRange(new UaRange(0, 10), null, null), []));
+    }
+
+    // Review 2026-12-02 (I5): a limit of the model is in the unit of its own attribute, not in the server's.
+    [Fact]
+    public void A_limit_of_the_model_names_the_unit_of_its_attribute()
+    {
+        var limit = ModelLimit(null, 2000, "Allowed speed") with { Unit = "U/min" };
+
+        var outside = Assert.Single(WriteRanges.Check(2500.0, new UaValueRange(null, null, Rpm), [limit]));
+
+        Assert.Equal("U/min", outside.Unit);
+        Assert.Equal("Allowed speed: at most 2000 U/min", outside.Text);
+    }
+
+    [Theory]
+    [InlineData("1/min", true)]
+    [InlineData("min-1", false)]
+    [InlineData("mm", false)]
+    public void A_unit_of_the_model_is_compared_with_the_servers_by_its_UNECE_code(string caex, bool same)
+    {
+        Assert.Equal(same, EngineeringUnit.Same(caex, Rpm));
+    }
+
+    [Fact]
+    public void A_unit_without_a_code_is_compared_by_its_text()
+    {
+        var plain = EngineeringUnit.Of(null, -1, "Stk", "");
+
+        Assert.True(EngineeringUnit.Same("Stk", plain));
+        Assert.False(EngineeringUnit.Same("pcs", plain));
     }
 
     [Fact]
@@ -160,6 +191,24 @@ public class ServerRangeTests : IAsyncLifetime
         Assert.Equal(ModelValueState.Differs, setpoint.State);
         Assert.Equal([RangeSource.EURange, RangeSource.InstrumentRange], setpoint.Outside.Select(o => o.Source));
         Assert.Empty(rows.Single(r => r.What == "Speed").Outside);
+    }
+
+    // Review 2026-12-02 (I5): the model in mm, the plant in 1/min; the value written as if both meant the same.
+    [Theory]
+    [InlineData("mm", true)]
+    [InlineData("1/min", false)]
+    [InlineData(null, false)]
+    public async Task A_model_value_in_another_unit_than_the_plants_is_marked(string? unit, bool differs)
+    {
+        var doc = Document(out var machine);
+        var value = Bound(machine, "Setpoint", Setpoint, "1000");
+        if (unit != null) value.Unit = unit;
+
+        var row = Assert.Single(await ModelValues.CompareAsync(doc, _client, null));
+
+        Assert.Equal(differs, row.UnitDiffers);
+        Assert.Equal(unit, row.ModelUnit);
+        Assert.Equal("1/min", row.PlantUnit?.DisplayName);
     }
 
     [Fact]

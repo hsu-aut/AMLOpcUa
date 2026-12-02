@@ -76,7 +76,8 @@ public static class WriteRanges
         foreach (var limit in limits.Where(l => l.Kind is LimitKind.Range or LimitKind.Allowed))
             // NaN and ±Infinity lie outside every range, also one with a single end (review 2026-12-02).
             if (elements.Any(e => limit.Outside(e) == true || limit.Kind == LimitKind.Range && NotFinite(e)))
-                found.Add(new RangeViolation(RangeSource.Model, limit.Name, limit.Min, limit.Max, limit.Allowed, unit) { Limit = limit });
+                // In the unit of the model's attribute, which need not be the server's (review 2026-12-02).
+                found.Add(new RangeViolation(RangeSource.Model, limit.Name, limit.Min, limit.Max, limit.Allowed, limit.Unit) { Limit = limit });
         return found;
     }
 
