@@ -63,16 +63,16 @@ public static class WriteRangeTexts
     /// <summary>A range of the server: "0 to 3000 1/min".</summary>
     public static string Range(UaRange range, string? unit) => L.T("{0} to {1}", Number(range.Low), Number(range.High)) + Unit(unit);
 
-    /// <summary>A limit of the model: "Allowed speed: at most 2000 1/min".</summary>
-    public static string Limit(Limit limit, string? unit) =>
-        $"{limit.Name}: {OpcUaPlugin.RuleText(limit)}" + (limit.Kind == LimitKind.Allowed ? "" : Unit(unit));
+    /// <summary>A limit of the model in the unit of its own attribute, never the server's (review 2026-12-02): "Allowed speed: at most 2000 1/min".</summary>
+    public static string Limit(Limit limit) =>
+        $"{limit.Name}: {OpcUaPlugin.RuleText(limit)}" + (limit.Kind == LimitKind.Allowed ? "" : Unit(limit.Unit));
 
     /// <summary>A range a value lies outside: "the EURange 0 to 3000 1/min".</summary>
     public static string Describe(RangeViolation outside) => outside.Source switch
     {
         RangeSource.EURange => L.T("the EURange {0}", Range(new UaRange(outside.Low ?? 0, outside.High ?? 0), outside.Unit)),
         RangeSource.InstrumentRange => L.T("the InstrumentRange {0}", Range(new UaRange(outside.Low ?? 0, outside.High ?? 0), outside.Unit)),
-        _ => outside.Limit != null ? L.T("the model's limit {0}", Limit(outside.Limit, outside.Unit)) : L.T("the model's limit {0}", outside.Name),
+        _ => outside.Limit != null ? L.T("the model's limit {0}", Limit(outside.Limit)) : L.T("the model's limit {0}", outside.Name),
     };
 }
 
@@ -85,6 +85,8 @@ public sealed class WriteValueWindow : Window
 
     public TextBox Input { get; } = new() { MinWidth = 320 };
     public TextBlock Error { get; } = DialogKit.Message();
+    /// <summary>Says when the server's ranges could not be read.</summary>
+    internal TextBlock RangesNote { get; } = new() { TextWrapping = TextWrapping.Wrap };
 
     /// <summary>For tests: answers the second question for a value outside its range; true writes.</summary>
     internal Func<string, bool>? ConfirmOutside { get; set; }
@@ -96,7 +98,8 @@ public sealed class WriteValueWindow : Window
 
     /// <param name="range">The EURange, InstrumentRange and unit the server states for the variable.</param>
     /// <param name="limits">The limits the model sets for it (ranges and lists of values).</param>
-    public WriteValueWindow(string node, string address, UaVariableInfo info, string current, UaValueRange range, IReadOnlyList<Limit> limits)
+    public WriteValueWindow(string node, string address, UaVariableInfo info, string current, UaValueRange range, IReadOnlyList<Limit> limits,
+        string? modelUnit = null, bool rangesUnknown = false)
     {
         _info = info;
         _range = range;
@@ -121,8 +124,18 @@ public sealed class WriteValueWindow : Window
             facts.Add((L.T("Unit"), shown.Description.Length > 0 && shown.Description != unit ? $"{unit} ({shown.Description})" : unit, false));
         if (range.EURange is { Meaningful: true } eu) facts.Add(("EURange", WriteRangeTexts.Range(eu, unit), false));
         if (range.InstrumentRange is { Meaningful: true } instrument) facts.Add(("InstrumentRange", WriteRangeTexts.Range(instrument, unit), false));
-        if (_limits.Count > 0) facts.Add((L.T("Limits in the model"), string.Join("; ", _limits.Select(l => WriteRangeTexts.Limit(l, unit))), false));
+        if (_limits.Count > 0) facts.Add((L.T("Limits in the model"), string.Join("; ", _limits.Select(WriteRangeTexts.Limit)), false));
+        // The model's number in another unit than the plant's means another quantity (review 2026-12-02).
+        if (modelUnit != null && range.Unit is { } plantUnit && !EngineeringUnit.Same(modelUnit, plantUnit))
+            facts.Add((L.T("Unit in the model"), L.T("{0}, not the plant's {1}", modelUnit, unit ?? plantUnit.DisplayName), false));
         body.Children.Add(DialogKit.Facts(facts.ToArray()));
+        if (rangesUnknown)
+        {
+            RangesNote.Text = L.T("The ranges could not be read from the server: the value is not checked against them.");
+            RangesNote.Foreground = DialogKit.Danger;
+            RangesNote.Margin = new Thickness(0, 6, 0, 0);
+            body.Children.Add(RangesNote);
+        }
         body.Children.Add(DialogKit.Label(L.T("New value")));
         body.Children.Add(Input);
         body.Children.Add(new TextBlock { Text = ValueTexts.Hint(info.BuiltInType, info.ValueRank), Foreground = DialogKit.Muted, Margin = new Thickness(0, 3, 0, 0) });
