@@ -63,6 +63,8 @@ between versions.
    [Take the same part again](#take-the-same-part-again) ·
    [Bind a node to an element](#bind-a-node-to-an-element) ·
    [Read, keep and watch values](#read-keep-and-watch-values) ·
+   [The write log](#the-write-log) ·
+   [For administrators: lock and write log](#for-administrators-lock-and-write-log) ·
    [Events and alarms](#events-and-alarms) ·
    [A plant to practise on](#a-plant-to-practise-on)
 7. [Serving the document as an OPC UA server](#serving-the-document-as-an-opc-ua-server)
@@ -573,7 +575,8 @@ NodeSet again does.
 | **Forget earlier conversions** | Empty the cache of conversions; the next import converts again. |
 | **Forget fetched NodeSets…** | Delete the NodeSets fetched from servers, the OPC Foundation and the Cloud Library. They are fetched again when needed. Models applied from the modeler stay, and the document does not change. The plugin asks first and says how many files and megabytes it deletes. |
 | **Manual on this computer** | The manual, the Kurzanleitung and the pages on security and servers of the version installed, as the plugin brings them, shown in Explorer. For reading without a network. |
-| **Save diagnostics…** | One zip for support: the log files, the settings with every user name replaced by `(set)` (a password is never stored), the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security (no user, no password). Nothing is sent; you decide whom to give it. |
+| **Open write log** | The folder of the [write log](#the-write-log): a CSV file per month with each value written, method called and alarm acknowledged from this computer. |
+| **Save diagnostics…** | One zip for support: the log files, the settings with every user name replaced by `(set)` (a password is never stored), the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security (no user, no password). Nothing is sent; you decide whom to give it. The [write log](#the-write-log) is not in it: it may hold values of the plant. |
 | **AMLOpcUa version …** | The version of the plugin installed (greyed; not a command). The log names it at the start too, with the editor, Windows, .NET and the OPC UA stack. |
 
 ## Instances of UA types
@@ -779,16 +782,26 @@ selected so far. Background: [servers](server.md).
    Server at port 4840 of a computer, or any OPC UA server about itself. Type
    a host (`plc`), a host and port (`plc:4841`) or a URL; empty asks this
    computer. Pick a server to see its endpoints with their security and the
-   users they admit, and **Use** takes the endpoint chosen (and ticks or
-   unticks **Secure** to match), or the server's discovery URL.
+   users they admit, and **Use** takes the endpoint chosen, or the server's
+   discovery URL. A secured endpoint ticks **Secure**; an unsecured one
+   leaves it as it is, and the status line says so: with **Secure** ticked,
+   **Connect** takes a secured endpoint of that server if it offers one.
+   Untick **Secure** yourself to use the unsecured one.
 2. For a user login, fill in **User** and **Password**; leave both empty to
    connect anonymously. In a narrow pane they stand on a second line, below
-   the endpoint URL.
+   the endpoint URL. Once connected, the password box is emptied.
 3. Leave **Secure** ticked (the default) to connect only to a signed, or
    signed and encrypted, endpoint. A server that offers none is refused
    rather than used unsecured. Untick **Secure** to allow an unsecured
    endpoint. A user name and password are never sent over an unsecured
-   connection.
+   connection. **Secure** belongs to the server: unticked for a server and
+   connected, it is unticked again when you type or pick that server's
+   address, and ticked for any other address. Before a connection that is
+   neither signed nor encrypted the plugin asks once ("Connect without
+   security?"), also for **Add server…** and **Connect all**; **Cancel**
+   does not connect. Where the administrator locked connections without
+   security, **Secure** stays ticked and greyed (see
+   [For administrators](#for-administrators-lock-and-write-log)).
 4. Click **Connect**, or press Enter in the box.
 5. The first time, a server's certificate is unknown. The dialog "Trust this
    server?" shows its subject, issuer, validity and SHA-256 fingerprint.
@@ -1373,9 +1386,11 @@ Both act on the running server at once: a PLC may move the plant. Use them
 only on a plant you may change.
 
 **Write value…** writes into the variable selected in the address space. The
-dialog shows its data type and its value now; type the new value and click
-**Write**. The plugin checks the text against the data type before anything
-goes to the server:
+dialog shows its data type and its value now, and where the server states
+them its unit (EngineeringUnits), its EURange and InstrumentRange (OPC 10000-8),
+and the limits the document sets for a bound element (the constraints
+**Watch limits** knows). Type the new value and click **Write**. The plugin
+checks the text against the data type before anything goes to the server:
 
 | Data type | Type |
 |---|---|
@@ -1392,7 +1407,15 @@ The dialog shows the value now in the same form, so it can be written back
 unchanged; a Byte array shows its numbers, not Base64. Structures and
 matrices cannot be typed in. A variable the server lets you
 only read (its AccessLevel or UserAccessLevel without CurrentWrite) is not
-offered for writing; the status line says so. When the server refuses the
+offered for writing; the status line says so.
+
+A value outside the EURange, the InstrumentRange or a limit of the model is
+not refused (a plant may need it), but asked about a second time: "5000 1/min
+is outside the EURange 0 to 3000 1/min. Write it anyway?" names each range and
+the unit; **Cancel** keeps the dialog open. Each element of an array is
+checked. A range a PLC leaves unset (0 to 0) is not judged. Every write, call
+and acknowledgement goes into the [write log](#the-write-log); when the log
+cannot be written, nothing is sent and the status line says why. When the server refuses the
 value, the status line shows its status code, such as `BadTypeMismatch` or
 `BadUserAccessDenied`. A server that admits only known users needs the user
 name of one allowed to write (see [Connect](#connect)).
@@ -1437,16 +1460,105 @@ and in the plant, and a note:
 | another element bound to it holds another value | cannot be | several elements bound to one variable hold different values, also where one of them is no value of the variable's type, which the row then says too: which one the plant is to get is yours to settle in the model |
 | the variable cannot be read | cannot be | the server has no such variable, or the binding names a namespace it lacks, with the status code |
 | the plant's value cannot be read | no, can be ticked | the server knows the variable but answered the read with its status code |
+| outside the EURange 0 to 3000 1/min (or the InstrumentRange, or the model's limit) | no, can be ticked | the model's value lies outside a range the server states or a limit the document sets; tick it to write it all the same |
 
 While the window is open the status line says how many of the values
 differ from the plant's. The line below counts what will be written.
-**Write** writes the ticked rows; a PLC may act on them at once. The window
-then stays open, compares again and notes for each row written `written` or
-why the server refused it (`refused: the server does not let it be
-written`, or its status code). The status line says how many were written
-and refused, or, closed without writing, that nothing was written; while the
-window is open it says how many values differ and how many are in conflict or
-hold no value. Nothing in the document changes.
+**Write** asks once, "Write 4 value(s) to ST30 (opc.tcp://plc-st30:4840)?",
+naming how many of them lie outside their range, then writes the ticked rows
+one after another; a PLC may act on each at once. While it writes, the line
+below counts them and **Cancel** becomes **Stop**: it stops between two values,
+the value being written still gets its answer. **Stop at the first refusal**
+(on by default) leaves the values after one the server refuses alone. The
+window then stays open, compares again and notes for each row written
+`written` or why the server refused it (`refused: the server does not let it
+be written`, or its status code), and `not attempted` for those left. The line
+below and the status line say how many were written, refused and not
+attempted, and why it stopped; closed without writing, that nothing was
+written. While the window is open the status line says how many values differ
+and how many are in conflict or hold no value. Nothing in the document
+changes.
+
+### The write log
+
+Every value written, method called and alarm acknowledged from this computer
+leaves two rows in `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv`: one
+before it goes to the server and one with the server's answer. A crash or a
+lost connection in between still leaves the first, so a write that may have
+reached the plant is never missing. **Write model values** leaves two rows for
+each value. **Settings ▾ › Open write log** opens the folder. `uaaml` writes no
+values into a plant.
+
+| Column | Holds |
+|---|---|
+| `TimeUtc` | when, in UTC, ISO 8601 (`2026-12-02T10:42:13.125Z`) |
+| `Id` | the same for the two rows of one write |
+| `Phase` | `before` (sent next) or `after` (the answer came) |
+| `Action` | `Write`, `Call` or `Acknowledge` |
+| `WindowsUser` | the Windows user (`DOMAIN\user`) |
+| `OpcUaUser` | the user of the OPC UA session, or `anonymous` |
+| `Endpoint`, `ServerUri` | where it went: the endpoint URL and the server's ApplicationUri |
+| `SecurityMode`, `SecurityPolicy` | the session's security: `SignAndEncrypt` and `Basic256Sha256`, or `None` |
+| `NodeId` | the variable, method or alarm, in the `nsu=` form |
+| `Object` | for a call, the object the method was called on |
+| `DisplayName` | the node's name; for an alarm, its condition |
+| `OldValue` | the value read just before writing, as AML writes it; empty for calls and acknowledgements, and when the server gave no good value |
+| `NewValue` | the value written; for a call the arguments (`Factor=2`); for an acknowledgement the comment |
+| `Status` | empty before; after, the server's status code (`Good`, `BadUserAccessDenied`), or `Unknown: …` when no answer came |
+
+The file is comma separated (RFC 4180) and UTF-8 for every language, so a
+spreadsheet in German opens it with **Data › From Text/CSV**. A text that
+starts like a formula gets an apostrophe in front, as in the plugin's other
+CSV files. Rows are only added: the plugin and `uaaml` never roll the file away
+or delete it, and remove nothing from it. When the file of the month is open in
+a program that holds it against writing (a spreadsheet), the rows go to
+`writes-YYYY-MM.2.csv` and so on. When no row can be written at all (the folder
+is not writable, the disk is full), nothing is sent to the plant: the status
+line says "Nothing was written: the write log cannot be written". The log is
+not part of **Save diagnostics…**: it may hold values of the plant, and you
+decide whom to give it.
+
+### For administrators: lock and write log
+
+An administrator switches commands off for every user of a computer with
+`%PROGRAMDATA%\AMLOpcUa\policy.json` (usually `C:\ProgramData\AMLOpcUa\policy.json`;
+give users read access only):
+
+```json
+{
+  // Engineering station of line 2: reading and binding only.
+  "allowWrite": false,
+  "allowCall": false,
+  "allowAcknowledge": false,
+  "allowInsecure": false,
+  "allowNetworkServe": false
+}
+```
+
+| Key | Locks when `false` |
+|---|---|
+| `allowWrite` | **Write value…** and **Write model values to the plant…** |
+| `allowCall` | **Call method…** |
+| `allowAcknowledge` | **Acknowledge…** of an alarm |
+| `allowInsecure` | connections without security (MessageSecurityMode None) to other computers; **Secure** stays ticked and greyed. The practice plant and servers on this computer (`localhost`, `127.0.0.1`, `::1`) are still reached, their traffic never leaves it |
+| `allowNetworkServe` | **to the network** for the document server, the live values page and the Asset Administration Shell, and `uaaml serve --network` |
+
+A key left out is allowed; without the file everything is. The plugin reads the
+file when the editor starts, `uaaml` at each run; the log names what it locks.
+Locked commands are greyed with the tooltip "Locked by your administrator
+(policy.json)". The library itself refuses a locked write, call or
+acknowledgement, so no other way around the greyed commands writes anyway.
+Comments and a comma after the last entry are allowed. A file that cannot be
+read (no JSON, no access) locks all five, and the log says why: whoever put it
+there wanted restrictions, and a typing error must not open them silently. A
+key whose value is neither `true` nor `false` locks its action. A key the
+plugin does not know is named in the log and locks nothing.
+
+The policy decides what this computer may do; what a user may write on the
+plant is decided by the plant's user rights. Use both. The
+[write log](#the-write-log) lies in each user's profile and the user can delete
+it; where the record must be kept beyond the user's reach, collect the files
+centrally (a logon or backup script). More in [security.md](security.md).
 
 ### Check the server against its types
 
@@ -2187,8 +2299,14 @@ dotnet run --project dotnet/OpcUaAml.Tool -- help
 ```
 
 `uaaml help` lists every command with its options. Connections to servers are
-secured by default; `--insecure` allows an unsecured endpoint and `--accept`
-trusts an unknown server certificate for one run. `--user <name>` logs in;
+secured by default; `--insecure` allows an unsecured endpoint.
+`--accept=<sha256>` trusts the server certificate with that SHA-256
+fingerprint for one run, as the error of a first try or the plugin's dialog
+"Trust this server?" shows it (colons optional); any other unknown certificate
+is still refused. `--accept` alone trusts whatever certificate the server shows
+and is refused together with `--user`, whose password would go to it.
+`uaaml` obeys the administrator's [policy](#for-administrators-lock-and-write-log)
+as the plugin does. `--user <name>` logs in;
 the password comes from the environment variable `AMLOPCUA_PASSWORD` or is
 asked for, never given on the command line. `cloud` logs in to the UA Cloud
 Library instead: its password comes from `UACLOUD_PASSWORD`, an API key from
@@ -2253,7 +2371,9 @@ bindings from the file with the value last saved, and says so.
   servers gave comes all the same.
 - Each question is in the log; the status line says "An assistant read 6 bound value(s)."
 - **Settings ▾** › **Let assistants read bound values (AML MCP server)** switches it
-  off; it is on from the start. Off, the assistant hears that no editor answers.
+  on. It is off for a new installation; an installation that had it on (every
+  earlier version saved it on) keeps it on until you switch it off. Off, the
+  assistant hears that no editor answers.
 - An assistant only reads. Writing to the plant stays with **Write model values**.
 
 The way the two talk is described in [assistant-pipe.md](assistant-pipe.md).
@@ -2298,6 +2418,8 @@ German, **Manual** in the status bar opens the
 | `%LOCALAPPDATA%\AMLOpcUa\pki-nodeset-server` | The same for the NodeSet server of `uaaml serve --nodeset` |
 | `%LOCALAPPDATA%\AMLOpcUa\WebView2` | The modeler's browser profile |
 | `%LOCALAPPDATA%\AMLOpcUa\descriptors` | The keys you sign UAFX Descriptors with (`signers`) and the certificates you trusted for them (`trusted`) |
+| `%LOCALAPPDATA%\AMLOpcUa\audit` | The [write log](#the-write-log): `writes-YYYY-MM.csv`, one file per month. Never rolled away or deleted by the plugin or `uaaml` |
+| `%PROGRAMDATA%\AMLOpcUa\policy.json` | The administrator's lock, for every user of the computer; see [For administrators](#for-administrators-lock-and-write-log) |
 | `%LOCALAPPDATA%\AMLOpcUa\logs` | The log files: `opcua-plugin-debug.log`, archived at 5 MB; archives older than 30 days are deleted at the start, and at most ten are kept. Until version 0.5.3 the log lay in `%TEMP%\opcua-plugin`, which the plugin leaves as it is; delete it when you like. |
 
 The settings file keeps the ModelCompiler of **Settings ▾ › ModelCompiler…**
@@ -2359,6 +2481,11 @@ message; later versions fix that (see the [changelog](../CHANGELOG.md)).
   only)** and **Write value…** need a variable selected; **Call method…** a
   method; **Bind to element…** a node selected; **Bind model…** an open
   document.
+- **Write value…**, **Call method…**, **Write model values to the plant…**,
+  **Acknowledge…**, **Secure** (kept ticked) and **to the network** are greyed
+  with the tooltip "Locked by your administrator (policy.json)" when the
+  administrator's policy locks them; see
+  [For administrators](#for-administrators-lock-and-write-log).
 - **Save after import** is greyed when this editor version has no save
   command the plugin knows; its tooltip says so. Save with Ctrl+S.
 - **Remove…** in the details of a namespace is greyed while something still

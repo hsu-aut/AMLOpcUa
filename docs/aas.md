@@ -116,7 +116,7 @@ letter, unique by `_2`, `_3`.
 `uaaml aas` writes the same shells without the editor:
 
 ```
-uaaml aas [<endpoint>] <doc.aml> --element <path> [--per-station] [--aimc 1.0|2.0] [--insecure] [--accept] [--user <name>] -o <out.aasx|out.json>
+uaaml aas [<endpoint>] <doc.aml> --element <path> [--per-station] [--aimc 1.0|2.0] [--insecure] [--accept[=<sha256>]] [--user <name>] -o <out.aasx|out.json>
 ```
 
 With an endpoint, the values are read from that server now and the interface names it (its address as

@@ -17,7 +17,7 @@ close the plugin or end the editor.
 | NodeSet server | `uaaml serve --nodeset …` | 4840, or `--port` | as the document server | as the document server, with its own trust list (`uaaml clients --nodeset`) |
 | Live values as a web page | **Live values as a web page…** | 48480 | 127.0.0.1; with **To the network** every interface (IPv4 and IPv6) | Who knows the address with its key (`?t=…`, random per start). HTTP without TLS; GET only, nothing is written |
 | Asset Administration Shell, served live | **Asset Administration Shell…** › serve | 48481 | as the live page | Who knows the address with its key (first path segment). HTTP without TLS; reading only (AAS API, Part 2) |
-| Pipe for assistants (AML MCP server) | on by default while a document with a file is open (**Settings ▾ › Let assistants read bound values**) | named pipe, no TCP port | this computer, this Windows user only (`CurrentUserOnly`) | Programs of the same user; they can read the bound values of the open document, nothing else; each question is logged |
+| Pipe for assistants (AML MCP server) | **Settings ▾ › Let assistants read bound values**, off for a new installation (an earlier installation keeps what its settings hold), while a document with a file is open | named pipe, no TCP port | this computer, this Windows user only (`CurrentUserOnly`) | Programs of the same user; they can read the bound values of the open document, nothing else; each question is logged |
 
 The two HTTP servers answer at most 64 connections at once and at most 16 from one address, give
 each two seconds for its request, and answer a failure with a plain "The answer failed" (the reason
@@ -30,7 +30,7 @@ The graphical modeler runs in WebView2 from a virtual host name inside the edito
 
 | Where to | When | What travels |
 |---|---|---|
-| The OPC UA servers you connect (`opc.tcp://…`) | **Connect**, **Connect all**, `uaaml` commands with an endpoint | OPC UA, secured when **Secure** is ticked (default) or the server offers only that; user and password only over a secured channel |
+| The OPC UA servers you connect (`opc.tcp://…`) | **Connect**, **Connect all**, `uaaml` commands with an endpoint | OPC UA, secured when **Secure** is ticked (default) or the server offers only that; a connection without security is asked for once; user and password only over a secured channel |
 | A discovery server, port 4840 of a host | **Find servers** | FindServers and GetEndpoints, without security (as OPC 10000-12 defines them) |
 | `https://uacloudlibrary.opcfoundation.org/` | **Cloud Library…**, `uaaml cloud …`, uploading a model | Searches and downloads; your Cloud Library user name and password, over HTTPS; the password is never stored |
 | `https://api.github.com/`, `https://raw.githubusercontent.com/` (OPCFoundation/UA-Nodeset) | **Companion specs…**, `uaaml opcf …` | The list and the files of the published NodeSets; no account |
@@ -57,6 +57,8 @@ OPC UA connections (`opc.tcp`) never go through an HTTP proxy.
 | `%LOCALAPPDATA%\AMLOpcUa\pki-server`, `pki-nodeset-server` | Certificate and key of the document server and of the NodeSet server, and the clients they trust | as above |
 | `%LOCALAPPDATA%\AMLOpcUa\descriptors` | The keys you sign UAFX Descriptors with, and the certificates you trust for them | as above |
 | `%APPDATA%\AMLOpcUa\settings.json` | The settings: folders, recent endpoints, the servers connected before with their address, security and user name, the Cloud Library user name. Never a password | The user; it roams with a roaming profile |
+| `%LOCALAPPDATA%\AMLOpcUa\audit` | The write log: `writes-YYYY-MM.csv`, a row before and a row after each value written, method called and alarm acknowledged (time UTC, Windows user, OPC UA user, endpoint, server, security, node, value before and after, the server's answer). Never rolled away or deleted by the plugin or `uaaml` | The user, and whoever reviews changes to the plant. Not part of **Save diagnostics…**: it may hold plant data |
+| `%PROGRAMDATA%\AMLOpcUa\policy.json` | The administrator lock (below) | Written by an administrator; users read it only |
 | `%LOCALAPPDATA%\AMLOpcUa\logs` | The log: what was imported, connected, written and why something failed; endpoint URLs and node names, no passwords. Archives older than 30 days are deleted, at most ten kept | The user, and support when you give it to them (**Save diagnostics…** removes the user names from the settings it adds) |
 | `%LOCALAPPDATA%\AMLOpcUa\…` (conversions, models, cloudlibrary, opcfoundation, server-nodesets, attachments, WebView2) | Caches, downloaded and applied models, the modeler's browser profile | The user |
 
@@ -66,12 +68,14 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
 
 | Setting | Default | Why |
 |---|---|---|
-| **Secure** when connecting | on | A server is reached over a signed and encrypted channel when it offers one |
+| **Secure** when connecting | on, for each server; off only for a server you connected without security before | A server is reached over a signed and encrypted channel when it offers one; unticking it for one server never unticks it for others, and **Find servers** never unticks it |
+| A connection without security | asked for once per connection ("Connect without security?") | Nobody connects in clear text without seeing it |
 | A server certificate this computer does not know | asked for, with its SHA-256 fingerprint; trusted, exactly that one is kept | Trust on first use; compare the fingerprint with the one the server's administrator gives |
 | Practice plant, document server, live page, AAS server | on this computer only | Nothing reaches the network unless you tick it |
 | **Receive events after connecting** | on | Alarms of the plant are shown |
-| **Let assistants read bound values** | on | The pipe only answers programs of the same Windows user; switch it off where no assistant is used |
-| Writing to the plant (**Write value**, **Call method**, **Write model values**) | available after connecting, each write confirmed | Writing changes a running plant: see below |
+| **Let assistants read bound values** | off for a new installation | The pipe only answers programs of the same Windows user; switch it on where an assistant is used |
+| Writing to the plant (**Write value**, **Call method**, **Write model values**, **Acknowledge**) | available after connecting, each confirmed; a value outside its EURange, InstrumentRange or the model's limit asked about a second time; **Write model values** asks once for all, stops at the first refusal and can be stopped between values; everything goes into the write log first | Writing changes a running plant: see below |
+| The password box | emptied after a connection succeeded | The password does not stay on the screen |
 
 ## What an administrator should set
 
@@ -85,17 +89,42 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
   **Certificates…**.
 - **Users on the plant.** Connect with an OPC UA user that may only read where reading is enough;
   the plant decides what a user may write, not the plugin.
-- **Assistants.** Switch **Let assistants read bound values** off where no AML MCP server is used.
+- **Assistants.** **Let assistants read bound values** is off for a new installation; an installation
+  updated from 0.5.3 keeps it on. Switch it off where no AML MCP server is used.
 - **Serving to the network.** The live page and the AAS server send values in clear text; use them in
   a network where that is allowed, or keep them on this computer.
-- **Administrator lock (planned, package P4 of the industry round; not in this version).** A machine-wide
-  policy (`%ProgramData%\AMLOpcUa\policy.json`) is planned that switches writing, method calls and
-  connections without security off for every user, the commands greyed with "locked by your
-  administrator". Until it exists, rely on the plant's user rights.
-- **Write log (planned, package P4; not in this version).** A permanent, append-only record of every
-  write, method call and acknowledgement (time, Windows user, OPC UA user, endpoint, node, old and new
-  value, result) under `%LOCALAPPDATA%\AMLOpcUa\audit` is planned. Until it exists, writes are in the
-  plugin's log only, which is rolled over and cleaned up after 30 days.
+- **Administrator lock.** `%ProgramData%\AMLOpcUa\policy.json` switches commands off for every
+  user of the computer, for the plugin and `uaaml` alike:
+
+  ```json
+  { "allowWrite": false, "allowCall": false, "allowAcknowledge": false,
+    "allowInsecure": false, "allowNetworkServe": false }
+  ```
+
+  `allowWrite` locks **Write value…** and **Write model values**, `allowCall` **Call method…**,
+  `allowAcknowledge` **Acknowledge…**, `allowInsecure` connections without security to other
+  computers (servers on this computer, such as the practice plant, are still reached; their traffic
+  stays on it), `allowNetworkServe` serving to the network (document server, NodeSet server, live
+  page, AAS server). A key left out is allowed; no file, everything is. The plugin reads the file
+  when the editor starts, `uaaml` at each run, and the log names what it locks. Locked commands are
+  greyed with "Locked by your administrator (policy.json)"; the client library refuses a locked
+  write, call or acknowledgement itself, and the servers refuse to listen on the network, so no path
+  around the greyed commands gets through. Comments and a trailing comma are allowed. **A file that
+  cannot be read** (no JSON, no access) **locks all five**, and the log says why: whoever put the file
+  there wanted restrictions, and a typing error must not open them silently. A key that is neither
+  `true` nor `false` locks its action; an unknown key is named in the log and locks nothing. Give
+  users read access to the file only. The policy says what this computer may do; what a user may
+  change on the plant stays with the plant's user rights.
+- **Write log.** Each value written, method called and alarm acknowledged leaves a row before it is
+  sent and a row with the server's answer in `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv`
+  (time UTC, Windows user, OPC UA user, endpoint, ServerUri, security mode and policy, NodeId, display
+  name, value before, value written, status). The row before is what a crash or a lost connection
+  leaves; a write whose row before cannot be written is not sent. The plugin and `uaaml` only append;
+  they never roll the file away or delete it. A file held open by a spreadsheet is continued in
+  `writes-YYYY-MM.2.csv`. The file lies in the user's profile and the user can delete it: where the
+  record must be kept beyond the user's reach, collect it centrally (a logon, logoff or backup
+  script). It is not part of **Save diagnostics…**, since it may hold plant data; hand it over
+  yourself where support needs it.
 
 ## What the plugin guards against by itself
 
@@ -105,7 +134,8 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
 - An external library a document references on another computer (`\\server\share`, `file://host/`)
   is not opened.
 - User and password are sent only over a secured channel; the CLI refuses `--user` with an
-  unsecured endpoint.
+  unsecured endpoint, and `--user` together with `--accept`, which would trust any certificate the
+  server shows. `--accept=<sha256>` trusts exactly the certificate with that fingerprint, for one run.
 - Passwords are never stored, neither in the settings nor in the log.
 
 ## Third-party components
