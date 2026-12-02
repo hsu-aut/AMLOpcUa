@@ -794,8 +794,9 @@ download runs, a switch reboots, the Wi-Fi is gone), the plugin restores the
 connection by itself; nothing has to be clicked and nothing set up again:
 
 - The dot turns orange and the field says "Reconnecting since 10:42:13
-  (attempt 4)". The status line says "Connection to … lost; it is being
-  restored. Nothing has to be set up again."
+  (attempt 4, BadTimeout)", with the status the last attempt failed with. The
+  status line says "Connection to … lost; it is being restored. Nothing has to
+  be set up again."
 - The plugin tries again after one second, then after two, four, and so on up
   to every 30 seconds, as long as the server stays away.
 - Once the server answers, the dot turns green again and the status line says
@@ -803,13 +804,28 @@ connection by itself; nothing has to be clicked and nothing set up again:
   watched values, the binding check, the limits watched and the events go on
   by themselves: the plugin asks the server whether it still has what was
   subscribed, and subscribes anew what the server lost meanwhile (also after
-  the PLC restarted and forgot the session). Alarms still open are asked for
-  again where events may have been missed.
+  the PLC restarted and forgot the session). The dot turns green only when the
+  server has every subscription again; one the server does not take yet (a
+  PLC still starting) keeps the dot orange and is tried again. Until then no
+  value is passed on, so a value of another node cannot slip in when the
+  restarted PLC numbers its namespaces differently. The values are sent anew,
+  and alarms still open are asked for again.
+- A node the server refuses (a download removed it, or its namespace comes
+  only with an online change) is asked for again every 30 seconds and watched
+  from when the server has it.
 - While the connection is being restored, a command that needs the server
   (browsing, reading, writing) says so at once instead of waiting.
 - Connecting to the same server again meanwhile (for instance at another
   address) replaces the connection being restored. **Disconnect** stops the
-  attempts.
+  attempts; the PLC keeps the lost session until its timeout (60 seconds)
+  and counts it among its sessions until then.
+- A new session is made only with the same server: when another server
+  answers at the address (another ApplicationUri, a second machine with the
+  same IP address), or the server shows another certificate than before (or
+  one this computer does not trust), the dot turns red and the status line
+  says "Another server answers at the address of …" or "The certificate of …
+  changed"; the plugin does not try again. Connect again to use that server
+  or to check its certificate.
 
 The log (**Log** in the status bar) names each loss with the status the server
 or the network gave (BadSecureChannelClosed, BadTimeout …), each failed
@@ -830,7 +846,8 @@ server connected already is not connected twice.
 
 From the second server on, the connection band shows a dot for each server,
 with its name and address: green while it answers, orange while its connection
-is being restored (with the time it was lost and the attempt). A
+is being restored (with the time it was lost and the attempt), red when it
+was not restored (another server, another certificate). A
 click on a dot selects the server in the address space, its cross disconnects
 that server alone. **Disconnect** ends every connection. The address space
 holds a node for each server, with that server's Objects folder and Views

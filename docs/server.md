@@ -87,7 +87,10 @@ server it was bound to ([export](export.md), D16).
   A node the server refuses to watch (it does not have it, BadNodeIdUnknown)
   is reported once as a bad result with the server's status, instead of
   staying silent. On the command line `uaaml watch <endpoint> <node>...`
-  prints each change with its time until Ctrl+C (or `--for <seconds>`).
+  prints each change with its time until Ctrl+C (or `--for <seconds>`); a
+  connection lost, each attempt, the restore (or a refusal: another server,
+  another certificate) are said on the error stream, so the values stay on
+  their own.
 
 ## The server's types
 
