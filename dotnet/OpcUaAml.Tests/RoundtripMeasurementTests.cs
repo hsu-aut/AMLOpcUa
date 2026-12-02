@@ -1,0 +1,242 @@
+using System.Xml.Linq;
+using OpcUaAml.Export;
+using OpcUaAml.Import;
+using OpcUaAml.NodeSets;
+using OpcUaAml.Roundtrip;
+
+namespace OpcUaAml.Tests;
+
+/// <summary>
+/// The checks of the measurement itself (docs/roundtrip.md, "Measurement
+/// checks"): the null round trip, the fixed point, the extended criteria, the
+/// load check and the switch for the bundled encodings. None of them may
+/// change the thirteen criteria of chain C.
+/// </summary>
+[Trait("Speed", "Slow")]
+public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<BundledDiConversion>
+{
+    private static readonly XNamespace Ua = NodeSetExporter.UaNodeSetNamespace;
+    private static string DiFile => Path.Combine(NodeSetCatalog.BundledFolder, "Opc.Ua.Di.NodeSet2.xml");
+
+    private static RoundtripOptions All => new() { Extended = true, Twice = true, LoadCheck = true };
+
+    [Fact]
+    public void The_null_round_trip_loses_nothing()
+    {
+        // The writer of the inverse and the comparison without AML: what they lose is not Annex A's.
+        var report = RoundtripRunner.Null(DiFile, di.Catalog, new RoundtripOptions { Extended = true });
+
+        Assert.True(report.Completed, report.Error);
+        Assert.Equal(RoundtripRunner.ChainNull, report.Chain);
+        Assert.Equal(InverseAnalysis.CriterionNames, report.Criteria.Select(c => c.Name));
+        Assert.All(report.Criteria, c => Assert.True(c.Kept == c.Total, $"{c.Name}: {c.Kept}/{c.Total} {string.Join(", ", c.LostExamples.Take(3))}"));
+        Assert.All(report.Checks!.Single().Criteria, c => Assert.True(c.Kept == c.Total, $"{c.Name}: {c.Kept}/{c.Total}"));
+    }
+
+    [Fact]
+    public void The_checks_leave_the_thirteen_criteria_as_they_are()
+    {
+        var plain = RoundtripRunner.UaAmlUaInverse(DiFile, di.Catalog);
+        var measured = RoundtripRunner.UaAmlUaInverse(DiFile, di.Catalog, All);
+
+        Assert.True(measured.Completed, measured.Error);
+        Assert.Empty(plain.Checks ?? Array.Empty<RoundtripCheck>());
+        Assert.Equal(
+            plain.Criteria.Select(c => (c.Name, c.Total, c.Kept, c.Note, string.Join("|", c.LostExamples))),
+            measured.Criteria.Select(c => (c.Name, c.Total, c.Kept, c.Note, string.Join("|", c.LostExamples))));
+        // The report of the criteria is the same text; only the duration differs.
+        static string Text(RoundtripReport r) => string.Join("\n", r.ToMarkdown().Split('\n').Where(l => !l.StartsWith("Duration", StringComparison.Ordinal)));
+        Assert.Equal(Text(plain), Text(measured));
+        Assert.Equal(new[] { RoundtripRunner.CheckExtended, RoundtripRunner.CheckFixedPoint, RoundtripRunner.CheckLoad }, measured.Checks!.Select(c => c.Name));
+    }
+
+    [Fact]
+    public void Chain_C_on_its_own_result_comes_back_unchanged_for_DI()
+    {
+        var report = RoundtripRunner.UaAmlUaInverse(DiFile, di.Catalog, new RoundtripOptions { Twice = true });
+
+        var fixedPoint = report.Checks!.Single(c => c.Name == RoundtripRunner.CheckFixedPoint);
+        Assert.Equal(InverseAnalysis.CriterionNames, fixedPoint.Criteria.Select(c => c.Name));
+        Assert.All(fixedPoint.Criteria, c => Assert.True(c.Kept == c.Total, $"{c.Name}: {c.Kept}/{c.Total} {string.Join(", ", c.LostExamples.Take(3))}"));
+    }
+
+    [Fact]
+    public void The_written_DI_validates_and_loads_with_the_stack()
+    {
+        var report = RoundtripRunner.UaAmlUaInverse(DiFile, di.Catalog, new RoundtripOptions { LoadCheck = true });
+
+        var load = report.Checks!.Single(c => c.Name == RoundtripRunner.CheckLoad);
+        Assert.Contains("Result: loadable", load.Notes);
+    }
+
+    private const string Uri = "urn:test:attributes";
+
+    private static XDocument Attributes(string accessLevel) => XDocument.Parse($"""
+        <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+          <NamespaceUris><Uri>{Uri}</Uri></NamespaceUris>
+          <Models><Model ModelUri="{Uri}" Version="1.0.0" PublicationDate="2026-12-03T00:00:00Z" /></Models>
+          <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:ValveType" WriteMask="4" AccessRestrictions="1">
+            <DisplayName>ValveType</DisplayName>
+            <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+            <RolePermissions><RolePermission Permissions="3">i=15656</RolePermission></RolePermissions>
+          </UAObjectType>
+          <UAObject NodeId="ns=1;i=5000" BrowseName="1:Valve" EventNotifier="1">
+            <DisplayName>Valve</DisplayName>
+            <References><Reference ReferenceType="i=40">ns=1;i=1000</Reference></References>
+          </UAObject>
+          <UAVariable NodeId="ns=1;i=6000" BrowseName="1:Position" DataType="i=11" AccessLevel="{accessLevel}" MinimumSamplingInterval="100" UserAccessLevel="1" Historizing="true">
+            <DisplayName>Position</DisplayName>
+            <References><Reference ReferenceType="i=40">i=63</Reference></References>
+          </UAVariable>
+          <UADataType NodeId="ns=1;i=3000" BrowseName="1:Setting">
+            <DisplayName>Setting</DisplayName>
+            <References>
+              <Reference ReferenceType="i=45" IsForward="false">i=22</Reference>
+              <Reference ReferenceType="i=38">ns=1;i=5001</Reference>
+            </References>
+          </UADataType>
+          <UAObject NodeId="ns=1;i=5001" BrowseName="Default Binary">
+            <DisplayName>Default Binary</DisplayName>
+            <References>
+              <Reference ReferenceType="i=38" IsForward="false">ns=1;i=3000</Reference>
+              <Reference ReferenceType="i=40">i=76</Reference>
+            </References>
+          </UAObject>
+        </UANodeSet>
+        """);
+
+    private static Criterion Of(IReadOnlyList<Criterion> criteria, string name) => criteria.Single(c => c.Name.StartsWith(name, StringComparison.Ordinal));
+
+    [Fact]
+    public void The_attributes_Annex_A_maps_count_where_the_original_writes_them()
+    {
+        // AccessLevel 259: AccessLevel 3 in the lower bits, AccessLevelEx 1 above.
+        var original = Attributes("259");
+        var changed = Attributes("3");
+
+        var same = ExtendedAnalysis.Analyze(original, null, original, Uri);
+        var lost = ExtendedAnalysis.Analyze(original, null, changed, Uri);
+
+        foreach (var name in new[] { "WriteMask", "RolePermissions", "AccessRestrictions", "EventNotifier", "AccessLevel kept", "AccessLevelEx", "MinimumSamplingInterval" })
+            Assert.Equal((1, 1), (Of(same, name).Total, Of(same, name).Kept));
+        // The never-present attributes (UserAccessLevel, Historizing) are not counted at all.
+        Assert.DoesNotContain(same, c => c.Name.Contains("UserAccessLevel") || c.Name.Contains("Historizing"));
+        Assert.Equal((1, 1), (Of(lost, "AccessLevel kept").Total, Of(lost, "AccessLevel kept").Kept));
+        Assert.Equal((1, 0), (Of(lost, "AccessLevelEx").Total, Of(lost, "AccessLevelEx").Kept));
+    }
+
+    [Fact]
+    public void An_attribute_left_out_counts_as_its_default()
+    {
+        var original = Attributes("1");
+        var without = new XDocument(original);
+        without.Root!.Elements(Ua + "UAVariable").Single().Attribute("AccessLevel")!.Remove();
+
+        var criteria = ExtendedAnalysis.Analyze(original, null, without, Uri);
+
+        Assert.Equal((1, 1), (Of(criteria, "AccessLevel kept").Total, Of(criteria, "AccessLevel kept").Kept));
+        Assert.Equal(0, Of(criteria, "AccessLevelEx").Total);
+    }
+
+    [Fact]
+    public void Encodings_and_their_references_are_serialization_artefacts()
+    {
+        var original = Attributes("1");
+
+        Assert.Equal(new[] { $"nsu={Uri};i=5001" }, ExtendedAnalysis.ArtefactNodes(original, Uri));
+        var criteria = ExtendedAnalysis.Analyze(original, null, original, Uri);
+        // The encoding node, its BrowseName, DisplayName, its two references and the DataType's HasEncoding.
+        Assert.Equal(6, Of(criteria, ExtendedAnalysis.Artefacts).Total);
+        var all = InverseAnalysis.Analyze(original, null, original, Uri).Sum(c => c.Total);
+        Assert.Equal(all, Of(criteria, ExtendedAnalysis.Artefacts).Total + Of(criteria, ExtendedAnalysis.Content).Total);
+    }
+
+    [Fact]
+    public void Node_present_and_node_class_are_counted_apart()
+    {
+        var original = Attributes("1");
+        var changed = new XDocument(original);
+        var valve = changed.Root!.Elements(Ua + "UAObject").First();
+        valve.Name = Ua + "UAVariable";
+        changed.Root!.Elements(Ua + "UADataType").Single().Remove();
+
+        var criteria = ExtendedAnalysis.Analyze(original, null, changed, Uri);
+
+        Assert.Equal((5, 4), (Of(criteria, ExtendedAnalysis.NodePresent).Total, Of(criteria, ExtendedAnalysis.NodePresent).Kept));
+        Assert.Equal((4, 3), (Of(criteria, "NodeClass equal").Total, Of(criteria, "NodeClass equal").Kept));
+    }
+
+    [Fact]
+    public void The_load_check_names_what_keeps_a_NodeSet_from_loading()
+    {
+        var catalog = NodeSetCatalog.Create(Array.Empty<string>());
+        var good = Attributes("1");
+        Assert.Equal("loadable", LoadCheck.Check(good, Array.Empty<string>(), catalog).Kind);
+
+        var dangling = new XDocument(good);
+        dangling.Root!.Elements(Ua + "UAObject").First().Element(Ua + "References")!
+            .Add(new XElement(Ua + "Reference", new XAttribute("ReferenceType", "i=47"), "ns=1;i=9999"));
+        var unresolved = LoadCheck.Check(dangling, Array.Empty<string>(), catalog);
+        Assert.Equal("unresolved", unresolved.Kind);
+        Assert.Contains(unresolved.UnresolvedExamples, e => e.Contains("i=9999"));
+
+        var invalid = new XDocument(good);
+        invalid.Root!.Elements(Ua + "UAVariable").Single().SetAttributeValue("AccessLevel", "many");
+        Assert.Equal("schema", LoadCheck.Check(invalid, Array.Empty<string>(), catalog).Kind);
+    }
+
+    [Fact]
+    public void Without_bundled_encodings_no_encoding_is_taken_from_the_bundled_files()
+    {
+        // An EUInformation of the base model: its XML encoding (i=888) is a node of
+        // the bundled base NodeSet. Arguments and EnumValueTypes keep the fixed
+        // encodings of OPC 10000-6, which come from no file.
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-encodings-").FullName;
+        try
+        {
+            var file = Path.Combine(folder, "Units.NodeSet2.xml");
+            File.WriteAllText(file, """
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>urn:test:units</Uri></NamespaceUris>
+                  <Models><Model ModelUri="urn:test:units" Version="1.0.0" PublicationDate="2026-12-03T00:00:00Z">
+                    <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.02" PublicationDate="2022-11-01T00:00:00Z" /></Model></Models>
+                  <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+                    <DisplayName>PumpType</DisplayName>
+                    <References>
+                      <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                      <Reference ReferenceType="i=46">ns=1;i=6000</Reference>
+                    </References>
+                  </UAObjectType>
+                  <UAVariable NodeId="ns=1;i=6000" BrowseName="1:Unit" ParentNodeId="ns=1;i=1000" DataType="i=887">
+                    <DisplayName>Unit</DisplayName>
+                    <References>
+                      <Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference>
+                      <Reference ReferenceType="i=40">i=68</Reference>
+                      <Reference ReferenceType="i=37">i=78</Reference>
+                    </References>
+                    <Value>
+                      <ExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                        <TypeId><Identifier>i=888</Identifier></TypeId>
+                        <Body><EUInformation><NamespaceUri>http://www.opcfoundation.org/UA/units/un/cefact</NamespaceUri><UnitId>4408652</UnitId>
+                          <DisplayName><Text>°C</Text></DisplayName><Description><Text>degree Celsius</Text></Description></EUInformation></Body>
+                      </ExtensionObject>
+                    </Value>
+                  </UAVariable>
+                </UANodeSet>
+                """);
+            var document = NodeSetImporter.Convert(file, di.Catalog).Document;
+            static IEnumerable<string> TypeIds(XDocument nodeSet) =>
+                nodeSet.Descendants().Where(e => e.Name.LocalName == "TypeId").Select(t => t.Value.Trim());
+
+            var with = NodeSetExporter.Export(document, new NodeSetExportOptions { Mode = ExportMode.AnnexAInverse, NamespaceUri = "urn:test:units" });
+            var without = NodeSetExporter.Export(document, new NodeSetExportOptions { Mode = ExportMode.AnnexAInverse, NamespaceUri = "urn:test:units", UseBundledEncodings = false });
+
+            Assert.Contains("i=888", TypeIds(with));
+            Assert.DoesNotContain("i=888", TypeIds(without));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+}

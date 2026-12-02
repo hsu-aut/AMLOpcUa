@@ -10,18 +10,52 @@ using OpcUaAml.NodeSets;
 
 namespace OpcUaAml.Roundtrip;
 
+/// <summary>The measurement checks of chain C and the null round trip (docs/roundtrip.md, "Measurement checks").</summary>
+public sealed record RoundtripOptions
+{
+    /// <summary>The criteria beyond the thirteen: node and node class apart, the attributes of Annex A Tables A.5 to A.7, facts by group.</summary>
+    public bool Extended { get; init; }
+
+    /// <summary>Chain C a second time from the first result, compared with the first result (fixed point).</summary>
+    public bool Twice { get; init; }
+
+    /// <summary>Validate the written NodeSet against UANodeSet.xsd and load it with the OPC UA .NET stack after its required models.</summary>
+    public bool LoadCheck { get; init; }
+
+    /// <summary>The schema of the load check; the one that ships with the tool when absent.</summary>
+    public string? Schema { get; init; }
+
+    /// <summary>
+    /// The OPC Foundation's ModelCompiler as a second loader of the load check:
+    /// it compiles the written NodeSet with the models it requires. Not run when absent.
+    /// </summary>
+    public string? ModelCompiler { get; init; }
+
+    /// <summary>See <see cref="AnnexAInverseOptions.UseBundledEncodings"/>.</summary>
+    public bool UseBundledEncodings { get; init; } = true;
+
+    public bool Any => Extended || Twice || LoadCheck;
+}
+
 public static class RoundtripRunner
 {
     public const string ChainA = "UA -> AML (OPC 10000-83 Annex A) -> UA (AML-UA-XSLT rules)";
     public const string ChainB = "AML -> UA (AML-UA-XSLT rules) -> AML (OPC 10000-83 Annex A)";
     public const string ChainC = "UA -> AML (OPC 10000-83 Annex A) -> UA (inverse of Annex A)";
+    public const string ChainNull = "UA -> UA (the writer of the inverse, no AML)";
+
+    public const string CheckExtended = "Extended criteria";
+    public const string CheckFixedPoint = "Fixed point: chain C on the result of chain C, against that result";
+    public const string CheckLoad = "Load check";
 
     /// <summary>Chain C for a NodeSet: through Annex A and back through its inverse, compared node by node.</summary>
-    public static RoundtripReport UaAmlUaInverse(string nodeSetPath, NodeSetCatalog catalog)
+    public static RoundtripReport UaAmlUaInverse(string nodeSetPath, NodeSetCatalog catalog, RoundtripOptions? options = null)
     {
+        options ??= new RoundtripOptions();
         var watch = Stopwatch.StartNew();
         var subject = Path.GetFileName(nodeSetPath);
         var notes = new List<string>();
+        var checks = new List<RoundtripCheck>();
         string step = "read the NodeSet";
         try
         {
@@ -33,15 +67,155 @@ public static class RoundtripRunner
             notes.AddRange(conversion.Warnings.Select(w => "Import: " + w));
 
             step = "export (inverse of Annex A)";
-            var exported = NodeSetExporter.Export(conversion.Document, new NodeSetExportOptions { Mode = ExportMode.AnnexAInverse, NamespaceUri = modelUri });
+            var exported = Inverse(conversion.Document, modelUri, options);
 
             step = "analysis";
-            var criteria = InverseAnalysis.Analyze(SafeXml.Load(nodeSetPath), conversion.Document.CAEXFile.Node, exported, modelUri);
-            return new RoundtripReport(subject, ChainC, criteria, null, null, watch.Elapsed, notes);
+            var original = SafeXml.Load(nodeSetPath);
+            var aml = conversion.Document.CAEXFile.Node;
+            var criteria = InverseAnalysis.Analyze(original, aml, exported, modelUri);
+
+            if (options.Extended)
+            {
+                step = "extended criteria";
+                checks.Add(new RoundtripCheck(CheckExtended, ExtendedAnalysis.Analyze(original, aml, exported, modelUri), Array.Empty<string>()));
+            }
+            if (options.Twice)
+            {
+                step = "fixed point";
+                checks.Add(FixedPoint(exported, info, catalog, modelUri, options));
+            }
+            if (options.LoadCheck)
+            {
+                step = "load check";
+                checks.Add(Load(exported, info, catalog, options));
+            }
+            return new RoundtripReport(subject, ChainC, criteria, null, null, watch.Elapsed, notes, checks);
         }
         catch (Exception ex)
         {
-            return new RoundtripReport(subject, ChainC, Array.Empty<Criterion>(), step, Describe(ex), watch.Elapsed, notes);
+            return new RoundtripReport(subject, ChainC, Array.Empty<Criterion>(), step, Describe(ex), watch.Elapsed, notes, checks);
+        }
+    }
+
+    /// <summary>
+    /// The null round trip: the NodeSet written again by the writer of the
+    /// inverse, without AML, and compared as chain C compares. What it loses,
+    /// the writer or the comparison lose.
+    /// </summary>
+    public static RoundtripReport Null(string nodeSetPath, NodeSetCatalog catalog, RoundtripOptions? options = null)
+    {
+        options ??= new RoundtripOptions();
+        var watch = Stopwatch.StartNew();
+        var subject = Path.GetFileName(nodeSetPath);
+        var checks = new List<RoundtripCheck>();
+        string step = "read the NodeSet";
+        try
+        {
+            var info = NodeSetInfo.Read(nodeSetPath);
+            var model = info.PrimaryModel.Model;
+            var original = SafeXml.Load(nodeSetPath);
+
+            step = "write (writer of the inverse)";
+            var written = AnnexAInverse.Rewrite(original, new AnnexAInverseOptions
+            {
+                NamespaceUri = model.ModelUri, Version = model.Version, PublicationDate = model.PublicationDate,
+                UseBundledEncodings = options.UseBundledEncodings,
+            });
+            // Through text, as a written file is read again.
+            written = XDocument.Parse(written.ToString(SaveOptions.DisableFormatting));
+
+            step = "analysis";
+            var criteria = InverseAnalysis.Analyze(original, null, written, model.ModelUri);
+            if (options.Extended)
+                checks.Add(new RoundtripCheck(CheckExtended, ExtendedAnalysis.Analyze(original, null, written, model.ModelUri), Array.Empty<string>()));
+            if (options.LoadCheck)
+            {
+                step = "load check";
+                checks.Add(Load(written, info, catalog, options));
+            }
+            return new RoundtripReport(subject, ChainNull, criteria, null, null, watch.Elapsed, Array.Empty<string>(), checks);
+        }
+        catch (Exception ex)
+        {
+            return new RoundtripReport(subject, ChainNull, Array.Empty<Criterion>(), step, Describe(ex), watch.Elapsed, Array.Empty<string>(), checks);
+        }
+    }
+
+    private static XDocument Inverse(CAEXDocument document, string modelUri, RoundtripOptions options) =>
+        NodeSetExporter.Export(document, new NodeSetExportOptions
+        {
+            Mode = ExportMode.AnnexAInverse, NamespaceUri = modelUri, UseBundledEncodings = options.UseBundledEncodings,
+        });
+
+    /// <summary>
+    /// Chain C again on the result of the first pass: a NodeSet that is
+    /// already in the image of Annex A and its inverse should come back
+    /// unchanged. The second result is compared with the first.
+    /// </summary>
+    private static RoundtripCheck FixedPoint(XDocument first, NodeSetInfo info, NodeSetCatalog catalog, string modelUri, RoundtripOptions options)
+    {
+        var work = Directory.CreateTempSubdirectory("opcuaaml-fixedpoint-");
+        try
+        {
+            var file = Path.Combine(work.FullName, Path.GetFileName(info.FilePath));
+            first.Save(file);
+            var conversion = NodeSetImporter.Convert(file, catalog);
+            var second = Inverse(conversion.Document, modelUri, options);
+            var aml = conversion.Document.CAEXFile.Node;
+            var criteria = InverseAnalysis.Analyze(first, aml, second, modelUri).ToList();
+            if (options.Extended) criteria.AddRange(ExtendedAnalysis.Analyze(first, aml, second, modelUri));
+            return new RoundtripCheck(CheckFixedPoint, criteria, conversion.Warnings.Select(w => "Import of the first result: " + w).ToList());
+        }
+        finally
+        {
+            try { work.Delete(true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static RoundtripCheck Load(XDocument written, NodeSetInfo info, NodeSetCatalog catalog, RoundtripOptions options)
+    {
+        var required = catalog.Dependencies(info)
+            .Where(d => d.PrimaryModel.Model.ModelUri != NodeSetInfo.UaNamespace)
+            .Select(d => d.FilePath).ToList();
+        var result = LoadCheck.Check(written, required, catalog, options.Schema);
+        var notes = new List<string>
+        {
+            $"Result: {result.Kind}",
+            result.Schema == null ? "Schema: none found, not validated" : $"Schema {Path.GetFileName(result.Schema)}: {result.SchemaErrors} errors" + (result.FirstSchemaError is { } e ? $", first: {e}" : ""),
+            result.Imported ? $"Imported by the OPC UA .NET stack after {required.Count} required models: {result.Nodes} nodes" : $"Import failed: {result.ImportError}",
+            $"Unresolved NodeIds: {result.Unresolved}" + (result.UnresolvedExamples.Count > 0 ? ", for example " + string.Join("; ", result.UnresolvedExamples.Take(5)) : ""),
+        };
+        if (options.ModelCompiler != null) notes.Add("ModelCompiler: " + Compile(written, info, catalog, options.ModelCompiler));
+        return new RoundtripCheck(CheckLoad, Array.Empty<Criterion>(), notes);
+    }
+
+    /// <summary>
+    /// The second loader: the ModelCompiler reads the written NodeSet with the
+    /// models it requires and generates its NodeSet and code. It stops at a
+    /// type definition or supertype it cannot find; a plain reference to a
+    /// missing node it passes over.
+    /// </summary>
+    private static string Compile(XDocument written, NodeSetInfo info, NodeSetCatalog catalog, string compiler)
+    {
+        var work = Directory.CreateTempSubdirectory("opcuaaml-compile-");
+        try
+        {
+            var file = Path.Combine(work.FullName, Path.GetFileName(info.FilePath));
+            written.Save(file);
+            var result = OpcUaAml.ModelDesign.ModelCompilerTool.CompileAsync(file, Path.Combine(work.FullName, "out"),
+                new OpcUaAml.ModelDesign.CompileOptions { Executable = compiler, Catalog = catalog, SpecificationVersion = "v105" })
+                .GetAwaiter().GetResult();
+            var exception = Lines(result.Output).FirstOrDefault(l => l.Contains("exception", StringComparison.OrdinalIgnoreCase));
+            return exception == null ? "compiled" : "failed: " + exception.Trim();
+        }
+        catch (OpcUaAml.ModelDesign.ModelCompilerException ex)
+        {
+            var exception = Lines(ex.Message).FirstOrDefault(l => l.Contains("exception", StringComparison.OrdinalIgnoreCase)) ?? Lines(ex.Message)[0];
+            return "failed: " + exception.Trim();
+        }
+        finally
+        {
+            try { work.Delete(true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -128,6 +302,8 @@ public static class RoundtripRunner
                     yield return UaGraph.Load(provider.FilePath);
                 }
     }
+
+    private static string[] Lines(string text) => text.ReplaceLineEndings("\n").Split('\n');
 
     private static string Describe(Exception ex)
     {

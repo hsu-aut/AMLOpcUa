@@ -32,8 +32,35 @@ public static class InverseAnalysis
         ("Documentation kept", s => s == "/@Documentation", "Annex A carries no Documentation"),
     };
 
-    public static IReadOnlyList<Criterion> Analyze(XDocument original, XElement aml, XDocument roundtrip, string modelUri)
+    /// <summary>The names of the criteria, in the order they are reported.</summary>
+    public static IReadOnlyList<string> CriterionNames => Kinds.Select(k => k.Name).ToList();
+
+    /// <summary>
+    /// The criterion a fact of <see cref="NodeSetComparer.Flatten"/> counts for, and the
+    /// node it belongs to; null for a fact of no criterion or of another namespace.
+    /// </summary>
+    public static (int Kind, string Node, string KindKey)? Classify(string key, string modelUri)
     {
+        var prefix = $"node:nsu={modelUri};";
+        if (!key.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var slash = new[] { "/@", "/ref:", "/definition" }.Select(m => key.IndexOf(m, prefix.Length, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
+        var node = slash < 0 ? key[5..] : key[5..slash];
+        var suffix = slash < 0 ? "" : key[slash..];
+        var hash = suffix.IndexOf('#');
+        var kindKey = hash < 0 ? suffix : suffix[..hash];
+        var i = Array.FindIndex(Kinds, k => k.Matches(kindKey));
+        return i < 0 ? null : (i, node, kindKey);
+    }
+
+    /// <summary>
+    /// The criteria for a round trip. <paramref name="aml"/> is the AML in
+    /// between; without one (the null round trip) no loss is put down to the
+    /// way into AML.
+    /// </summary>
+    public static IReadOnlyList<Criterion> Analyze(XDocument original, XElement? aml, XDocument roundtrip, string modelUri)
+    {
+        aml ??= new XElement(XName.Get("CAEXFile", "http://www.dke.de/CAEX"));
+        var attribute = aml.HasElements;
         var inAml = AnnexAInverse.NodeIdsIn(aml);
         var carried = AnnexAInverse.CarriedReferences(aml);
         var comparer = new NodeSetComparer();
@@ -83,7 +110,7 @@ public static class InverseAnalysis
                              // A field that only lost its description: Annex A keeps none for option bits.
                              || (kindKey.StartsWith("/definition/field", StringComparison.Ordinal) && other != null
                                  && System.Text.RegularExpressions.Regex.Replace(value, " description=.*$", "") == other);
-            if (!inAml.Contains(node) || notCarried || emptyValue || (target != null && target.StartsWith("nsu=", StringComparison.Ordinal) && !inAml.Contains(target))) { totals[i].NotInAml++; continue; }
+            if (attribute && (!inAml.Contains(node) || notCarried || emptyValue || (target != null && target.StartsWith("nsu=", StringComparison.Ordinal) && !inAml.Contains(target)))) { totals[i].NotInAml++; continue; }
             totals[i].Lost.Add(key[5..] + (value.Length > 0 && value.Length < 80 ? $" ({value})" : ""));
         }
         // The examples list what the inverse lost; the note counts what never reached the AML.

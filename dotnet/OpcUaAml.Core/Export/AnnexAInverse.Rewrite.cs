@@ -1,0 +1,107 @@
+// The null round trip of the measurement (docs/roundtrip.md): a NodeSet
+// written again by the writer of the inverse, without AML in between. Every
+// node of the model goes through the same Node, Reference, NodeId, namespace
+// table, alias and document code as in the export; only what the export
+// reads from AML is taken from the NodeSet instead. Whatever the comparison
+// counts as lost here is lost by the writer or the comparison themselves.
+
+using System.Xml.Linq;
+using OpcUaAml.Addressing;
+
+namespace OpcUaAml.Export;
+
+public static partial class AnnexAInverse
+{
+    /// <summary>The nodes of <paramref name="options"/>' namespace in a NodeSet, written again by the inverse's writer.</summary>
+    public static XDocument Rewrite(XDocument nodeSet, AnnexAInverseOptions options)
+    {
+        var caex = new XElement(XName.Get("CAEXFile", "http://www.dke.de/CAEX"));
+        return new Writer(caex, options).Rewrite(nodeSet);
+    }
+
+    private sealed partial class Writer
+    {
+        // The elements a node keeps before its References, in the schema's order.
+        private static readonly string[] Head = { "DisplayName", "Description", "Category", "Documentation" };
+
+        public XDocument Rewrite(XDocument nodeSet)
+        {
+            var root = nodeSet.Root ?? throw new ArgumentException("The NodeSet has no root element.", nameof(nodeSet));
+            var table = new List<string> { UaUri };
+            table.AddRange(root.Element(Ua + "NamespaceUris")?.Elements(Ua + "Uri").Select(u => u.Value.Trim()) ?? Enumerable.Empty<string>());
+            var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var alias in root.Element(Ua + "Aliases")?.Elements(Ua + "Alias") ?? Enumerable.Empty<XElement>())
+                aliases.TryAdd((string?)alias.Attribute("Alias") ?? "", alias.Value.Trim());
+            UaNodeAddress Id(string raw) => UaNodeAddress.Parse(aliases.TryGetValue(raw.Trim(), out var target) ? target : raw.Trim(), table);
+            string Reindexed(string raw) => Text(Id(raw));
+            string Qualified(string raw)
+            {
+                var colon = raw.IndexOf(':');
+                if (colon <= 0 || !int.TryParse(raw[..colon], out var index) || index >= table.Count) return raw;
+                var i = IndexOf(table[index]);
+                return i == 0 ? raw[(colon + 1)..] : $"{i}:{raw[(colon + 1)..]}";
+            }
+
+            // The base model's aliases, as the export names them after their classes.
+            _aliasNames = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (alias, target) in aliases)
+                if (UaNodeAddress.TryParse(target, table, out var id) && id!.NamespaceUri == UaUri && !_aliasNames.ContainsValue(alias))
+                    _aliasNames.TryAdd(Text(id), alias);
+
+            foreach (var source in root.Elements().Where(e => e.Name.Namespace == Ua && e.Name.LocalName.StartsWith("UA", StringComparison.Ordinal)))
+            {
+                var id = Id((string)source.Attribute("NodeId")!);
+                if (id.NamespaceUri != _ns) continue;
+                var browse = (string?)source.Attribute("BrowseName") ?? "";
+                var colon = browse.IndexOf(':');
+                var bi = -1;
+                var prefixed = colon > 0 && int.TryParse(browse[..colon], out bi) && bi < table.Count;
+                var node = Node(source.Name.LocalName, id, prefixed ? browse[(colon + 1)..] : browse, prefixed ? table[bi] : UaUri);
+
+                foreach (var a in source.Attributes())
+                {
+                    var name = a.Name.LocalName;
+                    if (name is "NodeId" or "BrowseName" || a.IsNamespaceDeclaration) continue;
+                    node.SetAttributeValue(a.Name, name is "ParentNodeId" or "DataType" or "MethodDeclarationId" ? Reindexed(a.Value) : a.Value);
+                }
+
+                var references = node.Element(Ua + "References")!;
+                node.Element(Ua + "DisplayName")!.Remove();
+                foreach (var e in source.Elements().Where(e => Head.Contains(e.Name.LocalName)))
+                    references.AddBeforeSelf(new XElement(e));
+                foreach (var r in source.Element(Ua + "References")?.Elements(Ua + "Reference") ?? Enumerable.Empty<XElement>())
+                    Reference(node, Id((string)r.Attribute("ReferenceType")!), Id(r.Value),
+                        !string.Equals((string?)r.Attribute("IsForward"), "false", StringComparison.OrdinalIgnoreCase));
+                var tail = references;
+                foreach (var e in source.Elements().Where(e => !Head.Contains(e.Name.LocalName) && e.Name.LocalName != "References"))
+                {
+                    var copy = new XElement(e);
+                    switch (copy.Name.LocalName)
+                    {
+                        case "Value":
+                            // NodeIds in values and the namespaces of QualifiedNames follow the new table.
+                            foreach (var identifier in copy.Descendants().Where(d => d.Name.LocalName == "Identifier" && !d.HasElements))
+                                if (UaNodeAddress.TryParse(identifier.Value, table, out var inValue)) identifier.Value = Text(inValue!);
+                            foreach (var ns in copy.Descendants().Where(d => d.Name.LocalName == "NamespaceIndex" && d.Parent?.Name.LocalName == "QualifiedName"))
+                                if (int.TryParse(ns.Value.Trim(), out var index) && index < table.Count) ns.Value = IndexOf(table[index]).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            break;
+                        case "Definition":
+                            if ((string?)copy.Attribute("Name") is { } definitionName) copy.SetAttributeValue("Name", Qualified(definitionName));
+                            foreach (var field in copy.Elements(Ua + "Field"))
+                                if ((string?)field.Attribute("DataType") is { } fieldType) field.SetAttributeValue("DataType", Reindexed(fieldType));
+                            break;
+                        case "RolePermissions":
+                            foreach (var permission in copy.Elements()) permission.Value = Reindexed(permission.Value);
+                            break;
+                    }
+                    tail.AddAfterSelf(copy);
+                    tail = copy;
+                }
+            }
+
+            if (_order.Count == 0)
+                throw new ArgumentException($"The NodeSet holds no nodes of '{_ns}'.");
+            return Document();
+        }
+    }
+}

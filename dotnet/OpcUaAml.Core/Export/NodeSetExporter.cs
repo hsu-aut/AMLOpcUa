@@ -57,6 +57,9 @@ public sealed class NodeSetExportOptions
     /// namespace besides those of the UA base model.
     /// </summary>
     public string? NamespaceUri { get; init; }
+
+    /// <summary>For <see cref="ExportMode.AnnexAInverse"/>: see <see cref="AnnexAInverseOptions.UseBundledEncodings"/>.</summary>
+    public bool UseBundledEncodings { get; init; } = true;
 }
 
 public static class NodeSetExporter
@@ -78,6 +81,7 @@ public static class NodeSetExporter
             {
                 NamespaceUri = options.NamespaceUri ?? AnnexAInverse.SingleNamespace(root),
                 PublicationDate = options.PublicationDate,
+                UseBundledEncodings = options.UseBundledEncodings,
             }),
             _ => throw new NotSupportedException($"Export mode {options.Mode} is not implemented."),
         };

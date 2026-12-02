@@ -133,7 +133,7 @@ public static partial class AnnexAInverse
         private XElement? StructureObject(XElement item, XElement type)
         {
             if (NodeIdOf(type) is not { } typeId) return null;
-            if (!_xmlEncoding.TryGetValue(typeId.ToString(), out var encoding) && !BundledEncodings.Value.TryGetValue(typeId.ToString(), out encoding)) return null;
+            if (!_xmlEncoding.TryGetValue(typeId.ToString(), out var encoding) && !(_options.UseBundledEncodings && BundledEncodings.Value.TryGetValue(typeId.ToString(), out encoding))) return null;
             if (!item.Elements(_caex + "Attribute").Any()) return null;
             if (StructureBody(item, type, Name(type)) is not { } body) return null;
             return new XElement(Types + "ExtensionObject",

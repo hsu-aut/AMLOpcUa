@@ -135,13 +135,73 @@ Annex A nor the comparison carries are not in the denominator:
 `AccessRestrictions`, `RolePermissions`, `Executable`, `DataTypeVersion`,
 the root `Extensions`, the locale of a node's texts, and the version a
 `RequiredModel` asks for. A reader who wants a number for "everything in the
-file" has to add those.
+file" has to add those. The ones Annex A maps are counted apart with
+`--extended` (below).
 
 Two losses the import now names rather than leaves to be discovered: a child
 that hangs off its type only through `Organizes` or a reference type the model
 defines itself (DI has two, AutoID two, 122 in the corpus, each taking its
 subtree with it), and the instances of the model, which stay in the converted
 document's instance hierarchy and are not merged into the target.
+
+#### Measurement checks
+
+Five options check the measurement itself and add what the thirteen criteria
+do not count. They write `<report>.checks.md` and `<report>.checks.csv`
+(subject, check, criterion, original, kept, lost on the way into AML); the
+report of the criteria stays as it is, byte for byte apart from the duration
+(`RoundtripMeasurementTests`, and `test/roundtrip/same-criteria.sh` over a
+list of NodeSets).
+
+- `--null`, the null round trip: each NodeSet is written again by the writer
+  of the inverse, without AML in between (`AnnexAInverse.Rewrite`): the same
+  code for nodes, references, NodeIds, the namespace table, aliases and the
+  document, with the content taken from the NodeSet instead of the AML. It is
+  read back from text and compared as chain C compares, with no loss put down
+  to Annex A. What it loses, the writer or the comparison lose; for DI it
+  loses nothing.
+- `--twice`, the fixed point: chain C again on the result of chain C, the
+  second result compared with the first. A NodeSet in the image of Annex A
+  and its inverse should come back unchanged; a loss here is a loss of the
+  inverse on its own output or of Annex A on a NodeSet the inverse wrote.
+- `--extended`, criteria apart from the thirteen:
+  - "Node present" and "NodeClass equal (of the nodes present)", which the
+    first criterion counts as one;
+  - the attributes Annex A Tables A.5 to A.7 mark as mapped ("X") and the
+    thirteen do not count: WriteMask, RolePermissions, AccessRestrictions
+    (A.5), EventNotifier (A.6), AccessLevel, AccessLevelEx,
+    MinimumSamplingInterval (A.7). An attribute counts where the original
+    writes it and is kept when the result has the same value, a missing one
+    counting as the default of UANodeSet.xsd. A NodeSet carries AccessLevelEx
+    in the upper bits of AccessLevel: the lower eight bits count for
+    AccessLevel, set upper bits for AccessLevelEx. The attributes the tables
+    mark as never present (UserWriteMask, UserRolePermissions, Executable,
+    UserExecutable, UserAccessLevel, Historizing) are not counted;
+  - every fact of the thirteen criteria in two groups: serialization
+    artefacts (DataType encodings, type dictionaries and their descriptions,
+    what such a node holds, references to or from them, Documentation) and
+    model content (everything else). The two add up to the thirteen.
+- `--load-check`: the written NodeSet is validated against UANodeSet.xsd
+  (`--xsd`, else the copy of UA-Nodeset 4b79bcf, 1.05.04, that ships in
+  `schema/`), imported by the OPC UA .NET stack (`UANodeSet.Import`) into a
+  system context after the models it requires, and every NodeId it refers to
+  (reference targets, type definitions, supertypes, DataTypes, ModellingRules)
+  is looked up among its own nodes, those of the required models and the UA
+  base model. The result is `loadable`, or the first thing that failed:
+  `schema`, `import`, `unresolved`. With `--model-compiler <exe>` the OPC
+  Foundation's ModelCompiler (dotnet tool `OPCFoundation.Opc.Ua.ModelCompiler.Tool`,
+  2.8.15 tried) is a second loader: it compiles the written NodeSet with the
+  models it requires (`compile -d2 ... -version v105`) and is reported as
+  `compiled` or with the exception it stops at. It stops at a type definition
+  or supertype it cannot find; a plain reference to a missing node it passes
+  over, which the first loader counts. open62541's nodeset compiler was not
+  taken: it turns a NodeSet into C code, and whether that loads needs a C
+  build of open62541.
+- `--no-bundled-encodings`: the inverse takes no XML encodings from the
+  bundled UA and DI NodeSets (it does so to write values of their structures).
+  For measuring UA and DI themselves, where the bundled file is the original.
+  The encodings OPC 10000-6 fixes for Argument (i=297) and EnumValueType
+  (i=7616) are written either way; they come from no file.
 
 #### Corpus of NodeSets
 

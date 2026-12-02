@@ -9,6 +9,18 @@ minor versions.
 
 ### Added
 
+- `uaaml roundtrip` checks the measurement itself, beside the criteria and
+  without changing them: `--null` writes each NodeSet again with the writer of
+  the inverse and no AML, `--twice` runs chain C on its own result, `--extended`
+  counts node and node class apart, the attributes Annex A Tables A.5 to A.7
+  map (AccessLevel, AccessLevelEx, MinimumSamplingInterval, WriteMask,
+  RolePermissions, AccessRestrictions, EventNotifier) and all facts as
+  serialization artefacts or model content, `--load-check` validates the
+  written NodeSet against UANodeSet.xsd and loads it with the OPC UA .NET
+  stack after its required models (with `--model-compiler`, the OPC
+  Foundation's ModelCompiler compiles it as well), and `--no-bundled-encodings` keeps the
+  bundled UA and DI NodeSets out of the export (docs/roundtrip.md,
+  "Measurement checks"). They write `<report>.checks.md` and `.checks.csv`.
 - `uaaml aas`: the bindings below an element as Asset Administration Shells without the editor, AASX or JSON, AIMC 1.0 or 2.0, with the values read from a server or the document's (docs/aas.md).
 - **Asset Administration Shell…** (Server › More ▾): the bindings as AAS, a shell per station, with an Asset Interfaces Description (IDTA 02017-1-1), the values, and an Asset Interfaces Mapping Configuration (IDTA 02027) between them, as AIMC 1.0 (read by FA³ST, the AASX Package Explorer and nodered-dmp) or 2.0 (read by AAS-Camel-DMP); as AASX or JSON, or served live as an AAS repository for reading (AAS API, Part 2) with the values read at each request (docs/aas.md).
 - **Station profile as PDF…** (Server › More ▾): a page per station below the element selected, with its properties, its bound values with their limits and alarms, and the values read now when a server is connected.
@@ -99,6 +111,11 @@ minor versions.
 
 ### Fixed
 
+- The export by the inverse of Annex A dropped the declarations of two types
+  that hold each other (Robotics: AxisType holds a PowerTrainType,
+  PowerTrainType an AxisType): it took the copy of a declaration that Opc2Aml
+  writes inside the other type for the declaration and left the real one out
+  as a copy. In chain C Robotics now keeps 34 facts more (4 323 to 4 357 of 4 457).
 - **The editor crashed when a file was opened** while the plugin was shown:
   the editor unloads the document before it tells the plugin, and a selection
   reported in between made **Create alarm…** read the unloaded document. The

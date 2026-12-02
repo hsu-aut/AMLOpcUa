@@ -43,6 +43,14 @@ public sealed class AnnexAInverseOptions
     /// <summary>Model version and publication date; from the libraries when not given.</summary>
     public string? Version { get; init; }
     public DateTime? PublicationDate { get; init; }
+
+    /// <summary>
+    /// Take the XML encodings of the bundled models' structures (UA base model,
+    /// DI) from the bundled NodeSets, so values of those structures can be
+    /// written. Off, nothing is read from a NodeSet: for measuring UA and DI
+    /// themselves, where the bundled file is the original.
+    /// </summary>
+    public bool UseBundledEncodings { get; init; } = true;
 }
 
 public static partial class AnnexAInverse
@@ -217,6 +225,7 @@ public static partial class AnnexAInverse
         private readonly Dictionary<string, UaNodeAddress> _byInterfaceId = new(StringComparer.Ordinal);
         private readonly HashSet<string> _used = new(StringComparer.Ordinal);
         private readonly Dictionary<string, UaNodeAddress> _xmlEncoding = new(StringComparer.Ordinal);
+        private Dictionary<string, string>? _aliasNames;
         private uint _next;
 
         public Writer(XElement root, AnnexAInverseOptions options)
@@ -535,7 +544,8 @@ public static partial class AnnexAInverse
         /// </summary>
         private XElement? Aliases()
         {
-            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+            var names = _aliasNames ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            if (_aliasNames == null)
             foreach (var (path, element) in _byPath)
             {
                 if (!(path.StartsWith("ICL_" + UaUri + "/", StringComparison.Ordinal) || path.StartsWith("ATL_" + UaUri + "/", StringComparison.Ordinal))) continue;

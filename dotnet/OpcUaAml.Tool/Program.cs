@@ -274,7 +274,9 @@ public static class Program
             writes in the folder, its C# sources for the .NET stack included;
             uaaml itself uses only the NodeSet.
 
-        uaaml roundtrip <file>... [--search <dir>]... [--inverse] [-o <report.md>]
+        uaaml roundtrip <file>... [--search <dir>]... [--inverse | --null] [-o <report.md>]
+                        [--extended] [--twice] [--load-check [--xsd <UANodeSet.xsd>] [--model-compiler <exe>]]
+                        [--no-bundled-encodings]
             Run each file through both mappings and back and report what survives:
             a NodeSet (.xml) UA -> AML (Annex A) -> UA (AML-UA-XSLT rules),
             an AML document (.aml) AML -> UA (AML-UA-XSLT rules) -> AML (Annex A).
@@ -282,6 +284,21 @@ public static class Program
                        compared node by node with the original. Without it no
                        Methods, DataTypes or ReferenceTypes survive: the two
                        standards do not form a pair (docs/roundtrip.md).
+            --null     the null round trip: each NodeSet written again by the
+                       writer of the inverse without AML, compared the same way.
+            Measurement checks, beside the criteria (--inverse or --null; written
+            to <report>.checks.md and <report>.checks.csv, the report itself
+            stays as it is):
+            --extended     node and node class apart, the attributes of Annex A
+                           Tables A.5 to A.7, all facts as serialization
+                           artefacts or model content
+            --twice        chain C again on its result, against that result
+            --load-check   the written NodeSet against UANodeSet.xsd (--xsd, else
+                           the one shipped) and loaded by the OPC UA .NET stack
+                           after the models it requires; with --model-compiler
+                           also compiled by the OPC Foundation's ModelCompiler
+            --no-bundled-encodings  take no encodings from the bundled UA and DI
+                           NodeSets (for UA and DI themselves)
 
         uaaml compare <left.aml|amlx> <right.aml|amlx> [--skeleton] [--limit <n>]
             Structural difference of the class libraries of two documents.
@@ -1594,12 +1611,29 @@ public static class Program
 
     private static int RoundtripCommand(List<string> args)
     {
-        var o = Options.Parse(args, valued: new[] { "--search", "-o" }, flags: new[] { "--inverse" });
+        var o = Options.Parse(args, valued: new[] { "--search", "-o", "--xsd", "--model-compiler" },
+            flags: new[] { "--inverse", "--null", "--extended", "--twice", "--load-check", "--no-bundled-encodings" });
         if (o.Positional.Count == 0) throw new ArgumentException("roundtrip needs at least one file.");
+        if (o.Has("--inverse") && o.Has("--null")) throw new ArgumentException("--inverse and --null are two chains; give one.");
+        var measure = new OpcUaAml.Roundtrip.RoundtripOptions
+        {
+            Extended = o.Has("--extended"), Twice = o.Has("--twice"), LoadCheck = o.Has("--load-check"),
+            Schema = o.One("--xsd"), UseBundledEncodings = !o.Has("--no-bundled-encodings"),
+            ModelCompiler = o.One("--model-compiler"),
+        };
+        if (measure.ModelCompiler != null && !measure.LoadCheck) throw new ArgumentException("--model-compiler belongs to --load-check.");
+        if (measure.ModelCompiler != null && !File.Exists(measure.ModelCompiler)) throw new ArgumentException($"--model-compiler: '{measure.ModelCompiler}' does not exist.");
+        if ((measure.Any || !measure.UseBundledEncodings) && !o.Has("--inverse") && !o.Has("--null"))
+            throw new ArgumentException("--extended, --twice, --load-check and --no-bundled-encodings belong to --inverse or --null.");
+        if (measure.Twice && o.Has("--null")) throw new ArgumentException("--twice repeats chain C; it does not go with --null.");
+        if (o.One("--xsd") is { } xsd && !File.Exists(xsd)) throw new ArgumentException($"--xsd: '{xsd}' does not exist.");
         var report = new System.Text.StringBuilder();
         report.AppendLine("# Round trip report").AppendLine();
+        var checks = new System.Text.StringBuilder();
+        checks.AppendLine("# Round trip checks").AppendLine();
+        var checksCsv = new List<string> { OpcUaAml.Roundtrip.RoundtripReport.ChecksCsvHeader };
         var failed = 0;
-        if (!o.Has("--inverse") && o.Positional.Any(f => Path.GetExtension(f).Equals(".xml", StringComparison.OrdinalIgnoreCase)))
+        if (!o.Has("--inverse") && !o.Has("--null") && o.Positional.Any(f => Path.GetExtension(f).Equals(".xml", StringComparison.OrdinalIgnoreCase)))
             // What chain A keeps is a finding about the two standards, not about the model: without this, its 0/23 Methods read like a broken file.
             Console.Error.WriteLine("note: a NodeSet goes back by the AML-UA-XSLT rules, which keep no Methods, DataTypes or ReferenceTypes; "
                                     + "--inverse goes back by the inverse of Annex A and compares node by node.");
@@ -1607,20 +1641,33 @@ public static class Program
         {
             var catalog = NodeSetCatalog.Create(o.All("--search"));
             var isNodeSet = Path.GetExtension(file).Equals(".xml", StringComparison.OrdinalIgnoreCase);
-            if (o.Has("--inverse") && !isNodeSet) throw new ArgumentException("--inverse takes NodeSets (.xml).");
+            if ((o.Has("--inverse") || o.Has("--null")) && !isNodeSet) throw new ArgumentException("--inverse and --null take NodeSets (.xml).");
             var result = !isNodeSet ? OpcUaAml.Roundtrip.RoundtripRunner.AmlUaAml(file, catalog)
-                : o.Has("--inverse") ? OpcUaAml.Roundtrip.RoundtripRunner.UaAmlUaInverse(file, catalog)
+                : o.Has("--inverse") ? OpcUaAml.Roundtrip.RoundtripRunner.UaAmlUaInverse(file, catalog, measure)
+                : o.Has("--null") ? OpcUaAml.Roundtrip.RoundtripRunner.Null(file, catalog, measure)
                 : OpcUaAml.Roundtrip.RoundtripRunner.UaAmlUa(file, catalog);
             if (!result.Completed) failed++;
             Console.WriteLine($"{result.Subject}: " + (result.Completed
                 ? string.Join(", ", result.Criteria.Where(c => c.Total > 0).Select(c => $"{c.Name} {c.Kept}/{c.Total}"))
                 : $"stopped at {result.FailedStep}: {result.Error}"));
+            foreach (var check in result.Checks ?? Array.Empty<OpcUaAml.Roundtrip.RoundtripCheck>())
+                Console.WriteLine($"  {check.Name}: " + string.Join(", ",
+                    check.Criteria.Where(c => c.Total > 0).Select(c => $"{c.Name} {c.Kept}/{c.Total}").Concat(check.Notes.Take(1))));
             report.AppendLine(result.ToMarkdown());
+            checks.Append(result.ChecksToMarkdown());
+            checksCsv.AddRange(result.ChecksToCsv());
         }
         if (o.One("-o") is { } output)
         {
             File.WriteAllText(output, report.ToString());
             Console.WriteLine($"Report written to {Path.GetFullPath(output)}");
+            if (measure.Any)
+            {
+                var stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output))!, Path.GetFileNameWithoutExtension(output));
+                File.WriteAllText(stem + ".checks.md", checks.ToString());
+                File.WriteAllLines(stem + ".checks.csv", checksCsv);
+                Console.WriteLine($"Checks written to {stem}.checks.md and .checks.csv");
+            }
         }
         return failed == 0 ? 0 : 1;
     }
