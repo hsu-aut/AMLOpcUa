@@ -190,7 +190,7 @@ public sealed partial class UaClient : IAsyncDisposable
                 Secured = endpoint.SecurityMode != MessageSecurityMode.None,
                 ChannelMode = endpoint.SecurityMode.ToString(),
                 SecurityPolicy = SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri) ?? "",
-                Policy = options.Policy,
+                Policy = AdminPolicy.Effective(options.Policy),
                 Audit = new WriteAudit(options.AuditFolder ?? WriteAudit.DefaultFolder),
             };
         }

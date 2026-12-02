@@ -60,7 +60,7 @@ public abstract class ReadOnlyHttpServer : IAsyncDisposable
     /// </summary>
     protected static TcpListener Listen(int port, bool network, AdminPolicy? policy = null)
     {
-        if (network) (policy ?? AdminPolicy.Machine).Demand(PolicyAction.NetworkServe);
+        if (network) AdminPolicy.Effective(policy).Demand(PolicyAction.NetworkServe);
         TcpListener listener;
         if (network)
         {

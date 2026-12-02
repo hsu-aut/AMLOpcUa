@@ -11,8 +11,11 @@ public sealed partial class UaConnectOptions
     /// <summary>Where the client logs what it writes, calls and acknowledges; <see cref="WriteAudit.DefaultFolder"/> when null.</summary>
     public string? AuditFolder { get; init; }
 
-    /// <summary>What the administrator allows; the policy of this computer by default.</summary>
-    public AdminPolicy Policy { get; init; } = AdminPolicy.Machine;
+    /// <summary>
+    /// Locks of the caller's own (a host, a test), added to the policy of this computer, which always holds:
+    /// a policy given here cannot loosen the administrator's (<see cref="AdminPolicy.Effective"/>).
+    /// </summary>
+    public AdminPolicy Policy { get; init; } = AdminPolicy.Open;
 
     /// <summary>
     /// Asked, with the endpoint's URL, before a session goes over an endpoint without security;
@@ -69,8 +72,9 @@ public sealed partial class UaClient
     private static async Task CheckUnsecuredAsync(UaConnectOptions options, EndpointDescription endpoint)
     {
         if (endpoint.SecurityMode != MessageSecurityMode.None) return;
-        if (!options.Policy.AllowsUnsecured(options.EndpointUrl) || !options.Policy.AllowsUnsecured(endpoint.EndpointUrl ?? options.EndpointUrl))
-            options.Policy.Demand(PolicyAction.Insecure);
+        var policy = AdminPolicy.Effective(options.Policy);
+        if (!policy.AllowsUnsecured(options.EndpointUrl) || !policy.AllowsUnsecured(endpoint.EndpointUrl ?? options.EndpointUrl))
+            policy.Demand(PolicyAction.Insecure);
         var url = endpoint.EndpointUrl ?? options.EndpointUrl;
         if (options.ConfirmUnsecured != null && !await options.ConfirmUnsecured(url).ConfigureAwait(false))
             throw new UnsecuredDeclinedException(url);

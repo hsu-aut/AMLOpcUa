@@ -84,12 +84,74 @@ public class AdminPolicyTests
     }
 
     [Fact]
-    public void An_unknown_key_is_named_and_locks_nothing()
+    public void An_unknown_key_locks_everything_and_is_named()
     {
+        // Review 2026-12-02 (I4): "allowWrites" was meant as a lock; read as nothing, it opened everything.
         var policy = Of("""{ "allowWrites": false }""");
 
-        Assert.Empty(Locked(policy));
+        Assert.Equal(Enum.GetValues<PolicyAction>(), Locked(policy));
+        Assert.Equal((PolicyProblem.UnknownKey, "allowWrites"), (policy.ProblemKind, policy.ProblemKey));
         Assert.Contains("allowWrites", policy.Problem);
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_opened_locks_everything_though_it_seems_absent()
+    {
+        // Review 2026-12-02 (I3): File.Exists says false when the folder may not be listed; that read as "no policy".
+        if (!OperatingSystem.IsWindows()) return;
+        var folder = Directory.CreateTempSubdirectory("amlopcua-policy-denied-").FullName;
+        var path = Path.Combine(folder, "policy.json");
+        File.WriteAllText(path, """{ "allowWrite": false }""");
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var fileRule = new System.Security.AccessControl.FileSystemAccessRule(user,
+            System.Security.AccessControl.FileSystemRights.ReadData | System.Security.AccessControl.FileSystemRights.ReadAttributes,
+            System.Security.AccessControl.AccessControlType.Deny);
+        var folderRule = new System.Security.AccessControl.FileSystemAccessRule(user,
+            System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny);
+        var file = new FileInfo(path);
+        var dir = new DirectoryInfo(folder);
+        var fileAcl = file.GetAccessControl();
+        fileAcl.AddAccessRule(fileRule);
+        file.SetAccessControl(fileAcl);
+        var dirAcl = dir.GetAccessControl();
+        dirAcl.AddAccessRule(folderRule);
+        dir.SetAccessControl(dirAcl);
+        try
+        {
+            var policy = AdminPolicy.Load(path);
+
+            Assert.Equal(Enum.GetValues<PolicyAction>(), Locked(policy));
+            Assert.Equal(PolicyProblem.Unreadable, policy.ProblemKind);
+        }
+        finally
+        {
+            dirAcl.RemoveAccessRule(folderRule);
+            dir.SetAccessControl(dirAcl);
+            fileAcl.RemoveAccessRule(fileRule);
+            file.SetAccessControl(fileAcl);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_policy_given_in_code_only_adds_locks_to_the_machines()
+    {
+        // Review 2026-12-02 (M5): options could pass AdminPolicy.Open and so loosen the machine's lock.
+        var machine = Of("""{ "allowWrite": false }""");
+        var options = Of("""{ "allowCall": false }""");
+
+        Assert.Equal([PolicyAction.Write, PolicyAction.Call], Locked(machine.And(options)));
+        Assert.Equal([PolicyAction.Write], Locked(machine.And(AdminPolicy.Open)));
+        Assert.Equal(machine.Path, machine.And(AdminPolicy.Open).Path);
+    }
+
+    [Fact]
+    public void The_client_takes_the_machine_policy_whatever_its_options_say()
+    {
+        var before = AdminPolicy.MachineForTests;
+        AdminPolicy.MachineForTests = Of("""{ "allowWrite": false }""");
+        try { Assert.False(AdminPolicy.Effective(AdminPolicy.Open).Allows(PolicyAction.Write)); }
+        finally { AdminPolicy.MachineForTests = before; }
     }
 
     [Fact]
