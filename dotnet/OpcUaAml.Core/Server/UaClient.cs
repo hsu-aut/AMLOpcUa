@@ -86,6 +86,9 @@ public sealed partial class UaClient : IAsyncDisposable
 {
     private readonly ISession _session;
 
+    /// <summary>For tests: a client over a session given, such as one that fails as a server may.</summary>
+    internal static UaClient Over(ISession session, string endpointUrl) => new(session, endpointUrl, "");
+
     private UaClient(ISession session, string endpointUrl, string securityMode)
     {
         _session = session;

@@ -78,9 +78,6 @@ public sealed partial class UaClient
     /// <summary>The times a history read asks for: the source's, and the server's where the source gives none.</summary>
     internal const TimestampsToReturn HistoryTimestamps = TimestampsToReturn.Both;
 
-    /// <summary>For tests: called before each page of a history is read (1 the first); throwing there is a failed call.</summary>
-    internal Func<int, Task>? BeforeHistoryPage { get; set; }
-
     /// <summary>
     /// The raw values of the variable's history between <paramref name="fromUtc"/> and
     /// <paramref name="toUtc"/>; the newest first when <paramref name="fromUtc"/> is the
@@ -107,17 +104,17 @@ public sealed partial class UaClient
             var page = 0;
             while (true)
             {
+                page++;
                 HistoryReadResponse response;
                 try
                 {
-                    if (BeforeHistoryPage != null) await BeforeHistoryPage(++page).ConfigureAwait(false);
                     response = await _session.HistoryReadAsync(null, details, HistoryTimestamps, false, Nodes(), ct).ConfigureAwait(false);
                 }
                 // A later page that fails as a call (a timeout, the connection lost) keeps the pages before, as a bad
-                // status does (review 2026-12-02); the continuation point is the server's to forget then.
+                // status does (review 2026-12-02). The continuation point is given back in finally: after a timeout
+                // on this side the session may live on, and a PLC holds few (second review).
                 catch (ServiceResultException ex) when (page > 1 && !ct.IsCancellationRequested)
                 {
-                    point = null;
                     return new UaHistory(values.Count > max ? values.GetRange(0, max) : values, false, Symbol(ex.StatusCode)) { Untimed = untimed };
                 }
                 var result = response.Results[0];
@@ -139,7 +136,9 @@ public sealed partial class UaClient
             // Stopped early, cancelled or failed: the server may free what it holds for the rest.
             if (point != null)
             {
-                try { await _session.HistoryReadAsync(null, details, HistoryTimestamps, true, Nodes(), CancellationToken.None).ConfigureAwait(false); }
+                // Best effort, and not for long: a session that is gone does not hold the answer up.
+                using var giveBack = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                try { await _session.HistoryReadAsync(null, details, HistoryTimestamps, true, Nodes(), giveBack.Token).ConfigureAwait(false); }
                 catch (Exception) { }
             }
         }

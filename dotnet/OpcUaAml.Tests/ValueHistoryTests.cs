@@ -102,6 +102,8 @@ public class ValueHistoryTests
     }
 
     // Review 2026-12-02: a timeout or a lost connection on a later page threw away the pages read before.
+    // Second review: the page was counted only where a test hook was set, so outside tests it threw still.
+    // The session fails as a server does, no hook in the client.
     [Fact]
     public async Task A_page_that_fails_keeps_the_pages_before_and_says_where_it_stopped()
     {
@@ -110,13 +112,17 @@ public class ValueHistoryTests
         await using (client)
         {
             await Task.Delay(1600);
-            client.BeforeHistoryPage = page => page == 2 ? throw new Opc.Ua.ServiceResultException(Opc.Ua.StatusCodes.BadTimeout) : Task.CompletedTask;
+            var failing = FailingSession.Over(client.Session, pagesBeforeFailing: 1);
+            var reading = UaClient.Over(failing.AsSession, client.EndpointUrl);
 
-            var history = await client.ReadHistoryAsync(CycleTime, Ago(60), DateTime.UtcNow, pageSize: 2);
+            var history = await reading.ReadHistoryAsync(CycleTime, Ago(60), DateTime.UtcNow, pageSize: 2);
 
             Assert.Equal(2, history.Values.Count);
             Assert.Equal("BadTimeout", history.Status);
             Assert.True(history.Stopped);
+            // The continuation point is given back all the same: a PLC holds few (second review).
+            Assert.Single(failing.Released);
+            Assert.NotNull(failing.Released[0]);
         }
     }
 
@@ -127,9 +133,9 @@ public class ValueHistoryTests
         await using (host)
         await using (client)
         {
-            client.BeforeHistoryPage = _ => throw new Opc.Ua.ServiceResultException(Opc.Ua.StatusCodes.BadTimeout);
+            var reading = UaClient.Over(FailingSession.Over(client.Session, pagesBeforeFailing: 0).AsSession, client.EndpointUrl);
 
-            await Assert.ThrowsAsync<Opc.Ua.ServiceResultException>(() => client.ReadHistoryAsync(CycleTime, Ago(60), DateTime.UtcNow, pageSize: 2));
+            await Assert.ThrowsAsync<Opc.Ua.ServiceResultException>(() => reading.ReadHistoryAsync(CycleTime, Ago(60), DateTime.UtcNow, pageSize: 2));
         }
     }
 
