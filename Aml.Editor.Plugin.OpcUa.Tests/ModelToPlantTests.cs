@@ -153,6 +153,54 @@ public class ModelToPlantTests
         Assert.Equal("Nothing was written into the plant.", closed);
     }
 
+    // Review 2026-12-02: the status line said only how many differ, not that some are in conflict.
+    [Fact]
+    public void The_status_line_names_the_values_in_conflict()
+    {
+        string open = "";
+        Run(async (window, pki) =>
+        {
+            var document = Plant();
+            var (plugin, _) = await Connected(window, document, pki);
+            var spindle = await Node(plugin, "ST30_Processing", "MD_Drilling_unit", "DV_Drill_spindle", "Speed");
+            Bound(document, "SpindleSpeed", spindle, "1500");
+            Bound(document, "SpindleSpeedToo", spindle, "1600");
+            plugin.ShowModelValues = _ =>
+            {
+                open = plugin.StatusText.Text;
+                return Task.CompletedTask;
+            };
+
+            await plugin.WriteModelValuesAsync();
+        });
+
+        Assert.StartsWith("0 of 2 bound value(s) differ from the plant.", open);
+        Assert.Contains("2 in conflict", open);
+    }
+
+    // Review 2026-12-02: another document opened while the window was open was told nothing was written.
+    [Fact]
+    public void Another_document_opened_meanwhile_is_not_told_nothing_was_written()
+    {
+        string closed = "";
+        Run(async (window, pki) =>
+        {
+            var document = Plant();
+            var (plugin, _) = await Connected(window, document, pki);
+            Bound(document, "SpindleSpeed", await Node(plugin, "ST30_Processing", "MD_Drilling_unit", "DV_Drill_spindle", "Speed"), "1500");
+            plugin.ShowModelValues = _ =>
+            {
+                plugin.DocumentLoaded(Plant());
+                return Task.CompletedTask;
+            };
+
+            await plugin.WriteModelValuesAsync();
+            closed = plugin.StatusText.Text;
+        });
+
+        Assert.NotEqual("Nothing was written into the plant.", closed);
+    }
+
     [Fact]
     public void Without_a_bound_value_the_status_line_says_so()
     {

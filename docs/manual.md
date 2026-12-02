@@ -1433,8 +1433,9 @@ differ from the plant's. The line below counts what will be written.
 then stays open, compares again and notes for each row written `written` or
 why the server refused it (`refused: the server does not let it be
 written`, or its status code). The status line says how many were written
-and refused, or, closed without writing, that nothing was written. Nothing
-in the document changes.
+and refused, or, closed without writing, that nothing was written; while the
+window is open it says how many values differ and how many are in conflict or
+hold no value. Nothing in the document changes.
 
 ### Check the server against its types
 

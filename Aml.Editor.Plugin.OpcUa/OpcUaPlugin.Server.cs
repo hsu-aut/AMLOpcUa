@@ -1456,7 +1456,13 @@ public partial class OpcUaPlugin : ISupportsSelection
             return;
         }
         // What the comparison found, while the window is open; not "Comparing …" any more.
-        SetStatus(L.T("{0} of {1} bound value(s) differ from the plant.", rows.Count(r => r.State == ModelValueState.Differs), rows.Count));
+        // Conflicts and texts that are no value said too, which the window lists (review 2026-12-02).
+        var found = L.T("{0} of {1} bound value(s) differ from the plant.", rows.Count(r => r.State == ModelValueState.Differs), rows.Count);
+        var conflicts = rows.Count(r => r.State == ModelValueState.Conflict);
+        var invalid = rows.Count(r => r.State == ModelValueState.NotAValue);
+        if (conflicts > 0) found += " " + L.T("{0} in conflict: elements bound to one variable hold different values.", conflicts);
+        if (invalid > 0) found += " " + L.T("{0} hold no value of the variable's type.", invalid);
+        SetStatus(found);
         var scope = under == null ? L.T("all bound values") : L.T("below '{0}'", ElementPath(under));
         var window = new ModelValuesWindow(rows, client.EndpointUrl, scope, async chosen =>
         {
@@ -1473,6 +1479,8 @@ public partial class OpcUaPlugin : ISupportsSelection
             return new ModelValuesWritten(again, results);
         }) { Owner = Window.GetWindow(this) };
         await (ShowModelValues ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
+        // Closed, or another document opened, while the window was open: what it says is not of this one (review 2026-12-02).
+        if (_released || !ReferenceEquals(_document, document)) return;
         SetStatus(window.Written + window.Refused > 0
             ? L.T("Wrote {0} value(s) into the plant, {1} refused.", window.Written, window.Refused)
             : L.T("Nothing was written into the plant."));

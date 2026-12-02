@@ -118,7 +118,9 @@ minor versions.
 - **Write model values to the plant…** left "Comparing the model's values with
   the plant …" in the status line while its window was open, and for good when
   it was closed without writing. The status line now says how many values
-  differ, and after closing without writing that nothing was written.
+  differ, and how many are in conflict or hold no value, and after closing
+  without writing that nothing was written (not when another document was
+  opened meanwhile).
 - **Write model values to the plant…** wrote one element's value to a variable
   that another element, bound to the same variable, gave a text that is no
   value of its type: such a text was left out of the conflict. Different texts
