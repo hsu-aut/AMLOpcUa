@@ -102,6 +102,7 @@ public class PackageTests
     {
         var version = typeof(Aml.Editor.Plugin.OpcUa.OpcUaPlugin).Assembly.GetName().Version!;
 
-        Assert.Equal(Version.Parse(ProjectVersion()), new Version(version.Major, version.Minor, version.Build));
+        // A prerelease ("0.6.0-beta.1") carries its numbers in the assembly version (second review 2026-12-02).
+        Assert.Equal(Version.Parse(ProjectVersion().Split('-', '+')[0]), new Version(version.Major, version.Minor, version.Build));
     }
 }

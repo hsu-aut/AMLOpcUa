@@ -24,7 +24,8 @@ What changes for you after the update, beyond the new commands:
   AML MCP server) may read the bound values of the open document. Switch it off in **Settings ▾**.
 - **Files.** The log moved to `%LOCALAPPDATA%\AMLOpcUa\logs`; the old `%TEMP%\opcua-plugin` can be
   deleted. CSV files and the security report are German when the plugin is.
-- **Manual.** **Manual** opens the manual of the version installed, and a copy without a network.
+- **Manual.** **Manual** opens the manual of the version installed, and the copy beside the plugin where
+  GitHub does not answer.
 - **Connect all** asks once for a server it never connected, with **Secure** ticked; untick it for a
   server without secured endpoints, such as the practice plant.
 
@@ -112,7 +113,7 @@ What changes for you after the update, beyond the new commands:
 - **The practice plant's speeds can be written**: the variables `Speed` of
   its drives; a written speed stays, where the measured values move on.
 
-- The manual comes with the plugin: **Manual** opens the manual of the version installed (its tag on GitHub, not the main branch), and without a network the copy beside the plugin; **Settings ▾ › Manual on this computer** shows that copy at any time.
+- The manual comes with the plugin: **Manual** opens the manual of the version installed (its tag on GitHub; a prerelease the main branch), and where GitHub does not answer within 1.5 seconds (no network, or a plant network without the internet) the copy beside the plugin; **Settings ▾ › Manual on this computer** shows that copy at any time.
 - **Save diagnostics…** (Settings ▾): one zip for support with the log files, the settings without user names, the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security. The Settings menu names the plugin's version, and the log names the versions at the start.
 
 ### Changed

@@ -216,9 +216,11 @@ Below all tabs runs one status bar:
 - **Features**, which chooses the commands the plugin shows (see
   [Choose the features](#choose-the-features));
 - **Manual**, which opens this manual in the browser, as it stands for the
-  version installed (in German: the Kurzanleitung, which leads here). Without
-  a network it shows the copy the plugin brings in Explorer, `manual.md`
-  selected, to open with any text editor; **Settings ▾ › Manual on this
+  version installed (a prerelease: as it stands on the main branch; in German:
+  the Kurzanleitung, which leads here). Where GitHub does not answer within
+  1.5 seconds (no network, or a plant network without the internet; asked once
+  while the editor runs) it shows the copy the plugin brings in Explorer,
+  `manual.md` selected, to open with any text editor; **Settings ▾ › Manual on this
   computer** does that at any time. The copy has the pictures of the manual,
   not its animations.
 
