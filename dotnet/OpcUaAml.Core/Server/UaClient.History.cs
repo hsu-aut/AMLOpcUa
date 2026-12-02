@@ -54,7 +54,7 @@ public sealed partial class UaClient
             new ReadValueId { NodeId = id, AttributeId = Attributes.AccessLevel },
             new ReadValueId { NodeId = id, AttributeId = Attributes.UserAccessLevel },
         };
-        var r = (await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
+        var r = (await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
         if (r[0].Value is not byte access) return false;
         var user = r[1].Value is byte u ? u : access;
         return (access & AccessLevels.HistoryRead) != 0 && (user & AccessLevels.HistoryRead) != 0;
@@ -84,7 +84,7 @@ public sealed partial class UaClient
         {
             while (true)
             {
-                var response = await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, false, Nodes(), ct).ConfigureAwait(false);
+                var response = await Online.HistoryReadAsync(null, details, TimestampsToReturn.Source, false, Nodes(), ct).ConfigureAwait(false);
                 var result = response.Results[0];
                 if (StatusCode.IsBad(result.StatusCode))
                 {
@@ -105,7 +105,7 @@ public sealed partial class UaClient
             // Stopped early, cancelled or failed: the server may free what it holds for the rest.
             if (point != null)
             {
-                try { await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, true, Nodes(), CancellationToken.None).ConfigureAwait(false); }
+                try { await Online.HistoryReadAsync(null, details, TimestampsToReturn.Source, true, Nodes(), CancellationToken.None).ConfigureAwait(false); }
                 catch (Exception) { }
             }
         }

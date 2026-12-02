@@ -74,14 +74,15 @@ public sealed partial class UaClient
     /// <exception cref="UaEventsUnavailableException">The server refused the subscription.</exception>
     public async Task<IAsyncDisposable> SubscribeEventsAsync(Action<UaEvent> onEvent, CancellationToken ct = default)
     {
-        var telemetry = _session.MessageContext.Telemetry;
+        var telemetry = Online.MessageContext.Telemetry;
+        var (keepAlive, lifetime) = Counts(500);
         var subscription = new Subscription(telemetry, new SubscriptionOptions
         {
             DisplayName = "AMLOpcUa events",
             PublishingInterval = 500,
             PublishingEnabled = true,
-            KeepAliveCount = 10,
-            LifetimeCount = 100,
+            KeepAliveCount = keepAlive,
+            LifetimeCount = lifetime,
         });
         var item = new MonitoredItem(telemetry, new MonitoredItemOptions
         {
@@ -93,27 +94,23 @@ public sealed partial class UaClient
             Filter = Filter(),
             DisplayName = "Server events",
         });
+        // Made again after a lost connection, the alarms still open are asked for again.
+        var tracked = new Tracked { Events = true };
         item.Notification += (_, e) =>
         {
-            if (e.NotificationValue is EventFieldList list && ToEvent(list.EventFields, _session.NamespaceUris) is { } received)
+            if (!tracked.Ended && e.NotificationValue is EventFieldList list && ToEvent(list.EventFields, _session.NamespaceUris) is { } received)
                 onEvent(received);
         };
         subscription.AddItem(item);
-        _session.AddSubscription(subscription);
-        var watch = new Watch(_session, subscription);
+        ISession session;
+        IAsyncDisposable watch;
         try
         {
-            await subscription.CreateAsync(ct).ConfigureAwait(false);
+            (session, watch) = await CreateTrackedAsync(subscription, tracked, ct).ConfigureAwait(false);
         }
         catch (ServiceResultException ex)
         {
-            await watch.DisposeAsync().ConfigureAwait(false);
             throw new UaEventsUnavailableException(Symbol(ex.StatusCode));
-        }
-        catch
-        {
-            await watch.DisposeAsync().ConfigureAwait(false);
-            throw;
         }
         if (item.Status.Error is { } error && ServiceResult.IsBad(error))
         {
@@ -121,21 +118,7 @@ public sealed partial class UaClient
             throw new UaEventsUnavailableException(Symbol(error.StatusCode));
         }
 
-        // A server without conditions may refuse the refresh; its events come all the same.
-        try
-        {
-            var refresh = new CallMethodRequestCollection
-            {
-                new CallMethodRequest
-                {
-                    ObjectId = ObjectTypeIds.ConditionType,
-                    MethodId = MethodIds.ConditionType_ConditionRefresh,
-                    InputArguments = new VariantCollection { new Variant(subscription.Id) },
-                },
-            };
-            await _session.CallAsync(null, refresh, ct).ConfigureAwait(false);
-        }
-        catch (ServiceResultException) { /* no conditions to refresh */ }
+        await RefreshConditionsAsync(session, subscription.Id, ct).ConfigureAwait(false);
         return watch;
     }
 
@@ -146,8 +129,11 @@ public sealed partial class UaClient
     /// says the alarm changed meanwhile.
     /// </summary>
     public async Task<UaWriteResult> AcknowledgeAsync(UaNodeAddress condition, byte[] eventId, string comment, CancellationToken ct = default)
+
     {
+
         try
+
         {
             var request = new CallMethodRequestCollection
             {
@@ -158,12 +144,16 @@ public sealed partial class UaClient
                     InputArguments = new VariantCollection { new Variant(eventId), new Variant(new LocalizedText(comment)) },
                 },
             };
-            var result = (await _session.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
+            var result = (await Online.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
             return new UaWriteResult(StatusCode.IsGood(result.StatusCode), Symbol(result.StatusCode));
         }
         catch (ServiceResultException ex)
         {
             return new UaWriteResult(false, Symbol(ex.StatusCode));
+        }
+        catch (UaConnectionException ex) when (ex.Reconnecting)
+        {
+            return new UaWriteResult(false, Symbol(StatusCodes.BadNotConnected));
         }
     }
 

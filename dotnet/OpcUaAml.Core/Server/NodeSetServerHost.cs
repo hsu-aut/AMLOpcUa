@@ -94,6 +94,14 @@ public sealed class NodeSetServerOptions
     /// project do that nobody renamed.
     /// </summary>
     public string? ApplicationUri { get; init; }
+
+    /// <summary>
+    /// For tests of a client's reconnect: the shortest session timeout and subscription
+    /// lifetime the plant grants (the stack's are ten seconds each), so a test sees a
+    /// session or a subscription expire within seconds. Null keeps the stack's.
+    /// </summary>
+    internal int? MinSessionTimeoutMs { get; init; }
+    internal int? MinSubscriptionLifetimeMs { get; init; }
 }
 
 public sealed partial class NodeSetServerHost : IAsyncDisposable
@@ -141,6 +149,8 @@ public sealed partial class NodeSetServerHost : IAsyncDisposable
             name, options.Instance, $"CN={name}, O=AMLOpcUa",
             options.Port, options.Network, options.PkiRoot, ct, options.ApplicationUri).ConfigureAwait(false);
         options.Like?.Limits.ApplyTo(app.ApplicationConfiguration);
+        if (options.MinSessionTimeoutMs is { } session) app.ApplicationConfiguration.ServerConfiguration.MinSessionTimeout = session;
+        if (options.MinSubscriptionLifetimeMs is { } lifetime) app.ApplicationConfiguration.ServerConfiguration.MinSubscriptionLifetime = lifetime;
 
         var server = new PlantServer(files, options.PublishNodeSets, options.Simulate, options.Alarms, options.WatchedPace, options.HistoryEvery, options.HistoryKeep, options.Like);
         try

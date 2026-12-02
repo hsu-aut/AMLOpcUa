@@ -40,6 +40,26 @@ public sealed class UaConnectOptions
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AMLOpcUa", "pki");
 
     public int OperationTimeoutMs { get; init; } = 15000;
+
+    /// <summary>How often the client asks whether the server is there; a lost connection shows within about twice this.</summary>
+    public int KeepAliveIntervalMs { get; init; } = 5000;
+
+    /// <summary>How long the server keeps the session of a client it does not hear from.</summary>
+    public int SessionTimeoutMs { get; init; } = 60000;
+
+    /// <summary>
+    /// The wait before the first attempt to restore a lost connection; it doubles after each
+    /// that fails, up to <see cref="MaxReconnectPeriodMs"/>. The attempts go on until the
+    /// client is disposed.
+    /// </summary>
+    public int ReconnectPeriodMs { get; init; } = 1000;
+    public int MaxReconnectPeriodMs { get; init; } = 30000;
+
+    /// <summary>
+    /// How long the server keeps a subscription it sends nothing for (no one asks): null
+    /// for a hundred publishing intervals (50 s for a watch at 500 ms). Shorter for tests.
+    /// </summary>
+    public int? SubscriptionLifetimeMs { get; init; }
 }
 
 public sealed class UaConnectionException : Exception
@@ -48,6 +68,9 @@ public sealed class UaConnectionException : Exception
 
     /// <summary>The server's certificate, when the connection failed because it is not trusted.</summary>
     public ServerCertificate? UntrustedCertificate { get; init; }
+
+    /// <summary>The request was not sent: the connection is lost and being restored.</summary>
+    public bool Reconnecting { get; init; }
 }
 
 /// <summary>A server's certificate, as the user checks it before trusting it.</summary>
@@ -84,32 +107,18 @@ public sealed record UaReadResult(UaNodeAddress Address, object? Value, string? 
 
 public sealed partial class UaClient : IAsyncDisposable
 {
-    private readonly ISession _session;
+    /// <summary>The session now: another one after a reconnect that needed a new session.</summary>
+    private volatile ISession _session;
 
-    private UaClient(ISession session, string endpointUrl, string securityMode)
+    private readonly UaConnectOptions _options;
+
+    private UaClient(ISession session, string endpointUrl, string securityMode, UaConnectOptions options)
     {
         _session = session;
+        _options = options;
         EndpointUrl = endpointUrl;
         SecurityMode = securityMode;
-        _session.KeepAliveInterval = 5000;
-        _session.KeepAlive += OnKeepAlive;
-    }
-
-    /// <summary>
-    /// Whether the server answered the last keep-alive. A session whose server
-    /// went away is not ended by the stack; this says so within seconds.
-    /// </summary>
-    public bool Reachable { get; private set; } = true;
-
-    /// <summary>Raised, on a thread of the stack, when <see cref="Reachable"/> changes.</summary>
-    public event Action<bool>? ReachableChanged;
-
-    private void OnKeepAlive(ISession session, KeepAliveEventArgs e)
-    {
-        var reachable = ServiceResult.IsGood(e.Status);
-        if (reachable == Reachable) return;
-        Reachable = reachable;
-        ReachableChanged?.Invoke(reachable);
+        StartFollowing(session, options);
     }
 
     public string EndpointUrl { get; }
@@ -128,10 +137,10 @@ public sealed partial class UaClient : IAsyncDisposable
     /// <summary>More references of one node than any real server has: a server that sends more is not answered further.</summary>
     public const int MaxReferencesPerNode = 100000;
 
-    /// <summary>The session, for the classes of this library that need more than browsing and reading.</summary>
+    /// <summary>The session now, for the classes of this library that need more than browsing and reading.</summary>
     internal ISession Session => _session;
 
-    /// <summary>The server's namespace table at connect time.</summary>
+    /// <summary>The server's namespace table, as read when connecting and again after each reconnect.</summary>
     public IReadOnlyList<string> NamespaceTable => _session.NamespaceUris.ToArray();
 
     /// <summary>The server's ApplicationUri (ServerArray[0]).</summary>
@@ -182,8 +191,8 @@ public sealed partial class UaClient : IAsyncDisposable
         try
         {
             var session = await new DefaultSessionFactory().CreateAsync(config, configured, false, "AMLOpcUa",
-                60000, identity, null, ct).ConfigureAwait(false);
-            return new UaClient(session, options.EndpointUrl, $"{endpoint.SecurityMode} {SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri)}")
+                (uint)options.SessionTimeoutMs, identity, null, ct).ConfigureAwait(false);
+            return new UaClient(session, options.EndpointUrl, $"{endpoint.SecurityMode} {SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri)}", options)
             {
                 UserName = options.UserName,
                 Secured = endpoint.SecurityMode != MessageSecurityMode.None,
@@ -240,7 +249,7 @@ public sealed partial class UaClient : IAsyncDisposable
             .AddSecurityConfiguration(subject, options.PkiRoot)
             .SetAutoAcceptUntrustedCertificates(options.AcceptUntrustedServerCertificates)
             .CreateAsync(ct).ConfigureAwait(false);
-        config.ClientConfiguration.DefaultSessionTimeout = 60000;
+        config.ClientConfiguration.DefaultSessionTimeout = options.SessionTimeoutMs;
         config.TransportQuotas.OperationTimeout = options.OperationTimeoutMs;
         // One that does not fit is the client's own: a new one is made, with no computer's name.
         await OwnCertificate.EnsureAsync(app, subject, options.PkiRoot, ct, OwnApplicationUris.Client).ConfigureAwait(false);
@@ -272,7 +281,7 @@ public sealed partial class UaClient : IAsyncDisposable
         var id = ToNodeId(node);
         var request = new ReadValueIdCollection(new[] { Attributes.BrowseName, Attributes.DisplayName, Attributes.NodeClass }
             .Select(a => new ReadValueId { NodeId = id, AttributeId = a }));
-        var response = await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, request, ct).ConfigureAwait(false);
+        var response = await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, request, ct).ConfigureAwait(false);
         if (StatusCode.IsBad(response.Results[2].StatusCode))
             throw new UaConnectionException($"The server has no node {node}.");
         var type = (await BrowseCoreAsync(id, BrowseDirection.Forward, NodeClass.Unspecified, null, ct, ReferenceTypeIds.HasTypeDefinition)
@@ -408,7 +417,7 @@ public sealed partial class UaClient : IAsyncDisposable
         var viewDescription = view == null ? null : new ViewDescription { ViewId = ToNodeId(view) };
         var items = new List<UaBrowseItem>();
         var seen = new Dictionary<UaNodeAddress, int>();
-        var response = await _session.BrowseAsync(null, viewDescription, 0, new BrowseDescriptionCollection { browser }, ct).ConfigureAwait(false);
+        var response = await Online.BrowseAsync(null, viewDescription, 0, new BrowseDescriptionCollection { browser }, ct).ConfigureAwait(false);
         var result = response.Results[0];
         if (StatusCode.IsBad(result.StatusCode)) throw new UaConnectionException($"Browsing {start} failed: {result.StatusCode}.");
         Add(result.References);
@@ -417,7 +426,7 @@ public sealed partial class UaClient : IAsyncDisposable
         {
             if (items.Count > MaxReferencesPerNode)
                 throw new UaConnectionException($"Browsing {start}: the server keeps sending references (more than {MaxReferencesPerNode}).");
-            var next = await _session.BrowseNextAsync(null, false, new ByteStringCollection { continuation }, ct).ConfigureAwait(false);
+            var next = await Online.BrowseNextAsync(null, false, new ByteStringCollection { continuation }, ct).ConfigureAwait(false);
             Add(next.Results[0].References);
             continuation = next.Results[0].ContinuationPoint;
         }
@@ -527,7 +536,7 @@ public sealed partial class UaClient : IAsyncDisposable
             asked.Add(i);
         }
         if (paths.Count == 0) return units;
-        var found = await _session.TranslateBrowsePathsToNodeIdsAsync(null, paths, ct).ConfigureAwait(false);
+        var found = await Online.TranslateBrowsePathsToNodeIdsAsync(null, paths, ct).ConfigureAwait(false);
         var read = new ReadValueIdCollection();
         var of = new List<int>();
         for (var k = 0; k < found.Results.Count; k++)
@@ -538,7 +547,7 @@ public sealed partial class UaClient : IAsyncDisposable
             of.Add(asked[k]);
         }
         if (read.Count == 0) return units;
-        var values = await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false);
+        var values = await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false);
         for (var k = 0; k < values.Results.Count; k++)
         {
             var dv = values.Results[k];
@@ -574,7 +583,7 @@ public sealed partial class UaClient : IAsyncDisposable
         }
         if (request.Count > 0)
         {
-            var response = await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, request, ct).ConfigureAwait(false);
+            var response = await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, request, ct).ConfigureAwait(false);
             for (var k = 0; k < response.Results.Count; k++)
             {
                 var dv = response.Results[k];
@@ -610,15 +619,18 @@ public sealed partial class UaClient : IAsyncDisposable
     {
         var refused = new List<UaReadResult>();
         var items = new List<(MonitoredItem Item, UaNodeAddress Address)>();
-        var telemetry = _session.MessageContext.Telemetry;
+        var telemetry = Online.MessageContext.Telemetry;
+        var (keepAlive, lifetime) = Counts(publishingIntervalMs);
         var subscription = new Subscription(telemetry, new SubscriptionOptions
         {
             DisplayName = "AMLOpcUa watch",
             PublishingInterval = publishingIntervalMs,
             PublishingEnabled = true,
-            KeepAliveCount = 10,
-            LifetimeCount = 100,
+            KeepAliveCount = keepAlive,
+            LifetimeCount = lifetime,
         });
+        // Made again after a lost connection, a node the server refuses then is reported here.
+        var tracked = new Tracked { OnRefused = onChange };
         foreach (var address in addresses)
         {
             NodeId nodeId;
@@ -638,9 +650,11 @@ public sealed partial class UaClient : IAsyncDisposable
                 DisplayName = address.Identifier,
             });
             var captured = address;
+            // Its address, so the item can be made again with another namespace table.
+            item.Handle = address;
             item.Notification += (_, e) =>
             {
-                if (e.NotificationValue is not MonitoredItemNotification n) return;
+                if (tracked.Ended || e.NotificationValue is not MonitoredItemNotification n) return;
                 var dv = n.Value;
                 onChange(new UaReadResult(captured, Portable(dv.Value, _session.NamespaceUris), dv.WrappedValue.TypeInfo?.BuiltInType.ToString(),
                     StatusCode.IsGood(dv.StatusCode), StatusCode.LookupSymbolicId(dv.StatusCode.Code) ?? dv.StatusCode.ToString()));
@@ -648,17 +662,8 @@ public sealed partial class UaClient : IAsyncDisposable
             subscription.AddItem(item);
             items.Add((item, address));
         }
-        _session.AddSubscription(subscription);
-        try
-        {
-            await subscription.CreateAsync(ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Refused by the server: not left behind on the session.
-            await new Watch(_session, subscription).DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
+        // Refused by the server, it is not left behind on the session.
+        var (_, watch) = await CreateTrackedAsync(subscription, tracked, ct).ConfigureAwait(false);
         // An item the server did not create sends nothing, ever.
         foreach (var (item, address) in items)
         {
@@ -666,17 +671,7 @@ public sealed partial class UaClient : IAsyncDisposable
             refused.Add(new UaReadResult(address, null, null, false,
                 StatusCode.LookupSymbolicId(error.StatusCode.Code) ?? error.StatusCode.ToString()));
         }
-        return (new Watch(_session, subscription), refused);
-    }
-
-    private sealed class Watch(ISession session, Subscription subscription) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            try { await session.RemoveSubscriptionAsync(subscription, CancellationToken.None).ConfigureAwait(false); }
-            catch (Exception) { /* session already closed */ }
-            subscription.Dispose();
-        }
+        return (watch, refused);
     }
 
     /// <summary>
@@ -706,7 +701,7 @@ public sealed partial class UaClient : IAsyncDisposable
                     });
                 }
                 var request = new BrowsePathCollection { new BrowsePath { StartingNode = ToNodeId(path.Root), RelativePath = relative } };
-                var response = await _session.TranslateBrowsePathsToNodeIdsAsync(null, request, ct).ConfigureAwait(false);
+                var response = await Online.TranslateBrowsePathsToNodeIdsAsync(null, request, ct).ConfigureAwait(false);
                 var result = response.Results[0];
                 if (StatusCode.IsBad(result.StatusCode) || result.Targets.Count == 0)
                     throw new AddressingException($"{path}: {StatusCode.LookupSymbolicId(result.StatusCode.Code) ?? result.StatusCode.ToString()}.");
@@ -740,7 +735,7 @@ public sealed partial class UaClient : IAsyncDisposable
                             },
                         },
                     };
-                    var response = await _session.CallAsync(null, call, ct).ConfigureAwait(false);
+                    var response = await Online.CallAsync(null, call, ct).ConfigureAwait(false);
                     var result = response.Results[0];
                     if (StatusCode.IsBad(result.StatusCode))
                     {
@@ -800,11 +795,30 @@ public sealed partial class UaClient : IAsyncDisposable
         return referenceType.ToString();
     }
 
+    /// <summary>Ends the session; a reconnect under way stops, and none is attempted any more.</summary>
     public async ValueTask DisposeAsync()
     {
-        _session.KeepAlive -= OnKeepAlive;
-        try { await _session.CloseAsync(2000, true, CancellationToken.None).ConfigureAwait(false); }
-        catch (Exception) { /* the server may already be gone */ }
-        _session.Dispose();
+        bool reachable;
+        lock (_stateLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            reachable = _state.Reachable;
+        }
+        var handler = _reconnect;
+        _reconnect = null;
+        handler?.CancelReconnect();
+        handler?.Dispose();
+        var session = _session;
+        session.KeepAlive -= OnKeepAlive;
+        // A server that does not answer is not waited for.
+        if (reachable)
+        {
+            try { await session.CloseAsync(2000, true, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception) { /* the server may already be gone */ }
+        }
+        DisposeQuietly(session);
+        try { await _restoring.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+        catch (Exception) { /* it ends with the session */ }
     }
 }

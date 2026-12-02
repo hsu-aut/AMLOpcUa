@@ -36,13 +36,13 @@ public sealed partial class UaClient
             new ReadValueId { NodeId = id, AttributeId = Attributes.AccessLevel },
             new ReadValueId { NodeId = id, AttributeId = Attributes.UserAccessLevel },
         };
-        var r = (await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
+        var r = (await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
         if (!StatusCode.IsGood(r[0].StatusCode) || r[0].Value is not NodeId dataType)
             throw new InvalidOperationException($"{variable} is not a variable: {Symbol(r[0].StatusCode)}.");
         var rank = r[1].Value is int vr ? vr : ValueRanks.Scalar;
         var access = r[2].Value is byte a ? a : (byte)0;
         var user = r[3].Value is byte u ? u : access;
-        var builtIn = await TypeInfo.GetBuiltInTypeAsync(dataType, _session.TypeTree, ct).ConfigureAwait(false);
+        var builtIn = await TypeInfo.GetBuiltInTypeAsync(dataType, Online.TypeTree, ct).ConfigureAwait(false);
         var name = (await DataTypeNamesAsync([dataType], ct).ConfigureAwait(false))[0];
         return new UaVariableInfo(name, builtIn.ToString(), rank,
             (access & AccessLevels.CurrentWrite) != 0 && (user & AccessLevels.CurrentWrite) != 0);
@@ -62,7 +62,7 @@ public sealed partial class UaClient
         {
             new WriteValue { NodeId = ToNodeId(variable), AttributeId = Attributes.Value, Value = new DataValue(value) },
         };
-        var response = await _session.WriteAsync(null, write, ct).ConfigureAwait(false);
+        var response = await Online.WriteAsync(null, write, ct).ConfigureAwait(false);
         var status = response.Results[0];
         return new UaWriteResult(StatusCode.IsGood(status), Symbol(status));
     }
@@ -84,7 +84,7 @@ public sealed partial class UaClient
                     },
                 },
             });
-        var found = await _session.TranslateBrowsePathsToNodeIdsAsync(null, paths, ct).ConfigureAwait(false);
+        var found = await Online.TranslateBrowsePathsToNodeIdsAsync(null, paths, ct).ConfigureAwait(false);
         var read = new ReadValueIdCollection
         {
             new ReadValueId { NodeId = id, AttributeId = Attributes.Executable },
@@ -97,7 +97,7 @@ public sealed partial class UaClient
             read.Add(new ReadValueId { NodeId = ExpandedNodeId.ToNodeId(found.Results[k].Targets[0].TargetId, _session.NamespaceUris), AttributeId = Attributes.Value });
             lists.Add(k);
         }
-        var values = (await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
+        var values = (await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
         var executable = values[0].Value is not false && values[1].Value is not false;
 
         var arguments = new List<Argument>[] { [], [] };
@@ -108,7 +108,7 @@ public sealed partial class UaClient
         var names = await DataTypeNamesAsync(types, ct).ConfigureAwait(false);
         var builtIns = new Dictionary<NodeId, string>();
         for (var t = 0; t < types.Count; t++)
-            builtIns[types[t]] = (await TypeInfo.GetBuiltInTypeAsync(types[t], _session.TypeTree, ct).ConfigureAwait(false)).ToString();
+            builtIns[types[t]] = (await TypeInfo.GetBuiltInTypeAsync(types[t], Online.TypeTree, ct).ConfigureAwait(false)).ToString();
         UaArgument Of(Argument a) => new(a.Name ?? "", names[types.IndexOf(a.DataType)], builtIns[a.DataType], a.ValueRank, a.Description?.Text ?? "");
         return new UaMethodInfo(arguments[0].Select(Of).ToList(), arguments[1].Select(Of).ToList(), executable);
     }
@@ -138,7 +138,7 @@ public sealed partial class UaClient
         {
             new CallMethodRequest { ObjectId = ToNodeId(target), MethodId = ToNodeId(method), InputArguments = arguments },
         };
-        var result = (await _session.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
+        var result = (await Online.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
         var status = Symbol(result.StatusCode);
         for (var k = 0; k < result.InputArgumentResults.Count && k < info.Inputs.Count; k++)
             if (StatusCode.IsBad(result.InputArgumentResults[k]))
@@ -154,7 +154,7 @@ public sealed partial class UaClient
     {
         if (types.Count == 0) return [];
         var read = new ReadValueIdCollection(types.Select(t => new ReadValueId { NodeId = t, AttributeId = Attributes.BrowseName }));
-        var r = (await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
+        var r = (await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
         return r.Select((v, k) => v.Value is QualifiedName q ? q.Name : types[k].ToString()).ToList();
     }
 
