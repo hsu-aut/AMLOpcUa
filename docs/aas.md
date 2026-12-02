@@ -185,4 +185,6 @@ only).
 ## Not yet
 
 - Writing (AID 1.1 covers reading and observing only), methods, events.
-- The security of an OPC UA server in detail (`opcua_channel_sc`, `opcua_authentication_sc`).
+- A secured connection tried with a runtime: the export writes `opcua_channel_sc` and
+  `opcua_authentication_sc` (see Security above), but only `nosec_sc` was run against FA³ST and
+  AAS-Camel-DMP so far.
