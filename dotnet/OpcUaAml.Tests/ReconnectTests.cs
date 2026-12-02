@@ -467,4 +467,20 @@ public class ReconnectTests
         Assert.True(watch.ElapsedMilliseconds < 1000, $"{watch.ElapsedMilliseconds} ms");
         line.Relay.Restore();
     }
+
+    // Review 2026-12-02 (minor): uaaml watch said nothing while its connection was lost.
+    [Fact]
+    public void Watch_on_the_command_line_says_when_the_connection_is_lost_and_back()
+    {
+        var at = new DateTime(2026, 12, 2, 10, 42, 13, DateTimeKind.Local).ToUniversalTime();
+        var lost = new UaConnectionState(UaConnectionKind.Reconnecting, at) { Attempt = 1, Reason = "BadTimeout" };
+
+        Assert.Equal("10:42:13  connection lost (BadTimeout); reconnecting", OpcUaAml.Tool.Program.ConnectionLine(lost));
+        Assert.Equal("10:42:13  still reconnecting, attempt 3 (BadTimeout)", OpcUaAml.Tool.Program.ConnectionLine(lost with { Attempt = 3 }));
+        Assert.Equal("10:42:50  connection restored after 37 s (new session); values go on", OpcUaAml.Tool.Program.ConnectionLine(
+            new UaConnectionState(UaConnectionKind.Restored, at.AddSeconds(37)) { Outage = TimeSpan.FromSeconds(37), NewSession = true }));
+        Assert.Equal("10:42:13  connection not restored (OtherServer: urn:other:plc); connect again", OpcUaAml.Tool.Program.ConnectionLine(
+            new UaConnectionState(UaConnectionKind.Refused, at) { Refusal = UaRefusal.OtherServer, Reason = "urn:other:plc" }));
+        Assert.Null(OpcUaAml.Tool.Program.ConnectionLine(new UaConnectionState(UaConnectionKind.Connected, at)));
+    }
 }

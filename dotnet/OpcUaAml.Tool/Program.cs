@@ -953,6 +953,11 @@ public static class Program
                        + (r.Good ? r.ValueText : r.Status);
             lock (gate) Console.WriteLine(line);
         }
+        // A connection lost and restored is said on the error stream, so the values stay on their own.
+        client.ConnectionStateChanged += state =>
+        {
+            if (ConnectionLine(state) is { } line) lock (gate) Console.Error.WriteLine(line);
+        };
         await using (await client.WatchAsync(nodes, Print))
         {
             Console.Error.WriteLine(limit != null
@@ -961,6 +966,21 @@ public static class Program
             await UntilStoppedAsync(limit);
         }
         return 0;
+    }
+
+    /// <summary>What `watch` says on the error stream when the connection changes: lost, each attempt, back, or refused.</summary>
+    internal static string? ConnectionLine(OpcUaAml.Server.UaConnectionState state)
+    {
+        var at = state.SinceUtc.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        return state.Kind switch
+        {
+            OpcUaAml.Server.UaConnectionKind.Reconnecting when state.Attempt <= 1 => $"{at}  connection lost ({state.Reason}); reconnecting",
+            OpcUaAml.Server.UaConnectionKind.Reconnecting => $"{at}  still reconnecting, attempt {state.Attempt} ({state.Reason})",
+            OpcUaAml.Server.UaConnectionKind.Restored =>
+                $"{at}  connection restored after {state.Outage.TotalSeconds:0} s ({(state.NewSession ? "new session" : "session kept")}); values go on",
+            OpcUaAml.Server.UaConnectionKind.Refused => $"{at}  connection not restored ({state.Refusal}: {state.Reason}); connect again",
+            _ => null,
+        };
     }
 
     private static async Task<int> BrowseCommand(List<string> args)
