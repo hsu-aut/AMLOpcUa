@@ -88,4 +88,20 @@ public class PackageTests
                 $"{name} is in the package but listed as not redistributed.");
         }
     }
+
+    [Fact]
+    public void The_editor_metadata_carries_the_version_of_the_project()
+    {
+        var metadata = XDocument.Load(Path.Combine(Repository(), "Aml.Editor.Plugin.OpcUa", "Metadata.xml"));
+
+        Assert.Equal(ProjectVersion(), metadata.Root!.Element("Version")!.Value.Trim());
+    }
+
+    [Fact]
+    public void The_plugin_assembly_carries_the_version_of_the_project()
+    {
+        var version = typeof(Aml.Editor.Plugin.OpcUa.OpcUaPlugin).Assembly.GetName().Version!;
+
+        Assert.Equal(Version.Parse(ProjectVersion()), new Version(version.Major, version.Minor, version.Build));
+    }
 }
