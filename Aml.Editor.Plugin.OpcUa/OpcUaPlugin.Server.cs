@@ -1233,7 +1233,14 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (_released || !Connected(client)) return;
         var window = new CallMethodWindow(method.DisplayName, target.DisplayName, info, async inputs =>
         {
-            var answer = await client.CallAsync(target.Address, method.Address, inputs);
+            UaCallResult answer;
+            try { answer = await client.CallAsync(target.Address, method.Address, inputs); }
+            catch (WriteOutcomeUnknownException ex)
+            {
+                PluginLog.Warn($"Call {method.Address} on {target.Address}: no answer ({ex.Status}); it may have run.");
+                SetStatus(CallUnknownText(method.DisplayName, ex.Status));
+                throw;
+            }
             PluginLog.Info($"Call {method.Address} on {target.Address} ({string.Join(", ", inputs)}): {answer.Status}"
                            + string.Concat(answer.Outputs.Select(o => $"; {o.Name} = {o.Value}")));
             return answer;

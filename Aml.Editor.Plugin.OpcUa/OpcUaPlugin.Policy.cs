@@ -142,6 +142,10 @@ public partial class OpcUaPlugin
         _ => L.T("serving to the network."),
     };
 
+    /// <summary>A method call that got no answer: it may have run.</summary>
+    internal static string CallUnknownText(string method, string status) =>
+        L.T("No answer from the server for '{0}' ({1}): the method may have run. Check the plant.", method, status);
+
     /// <summary>For tests: opens a folder; Explorer otherwise.</summary>
     internal Action<string>? OpenFolder { get; set; }
 

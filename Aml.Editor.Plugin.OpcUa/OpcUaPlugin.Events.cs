@@ -364,7 +364,14 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         {
             var answer = await client.AcknowledgeAsync(condition, shown.EventId, comment, shown.ConditionName ?? shown.SourceName);
             PluginLog.Info($"Acknowledge {shown.ConditionName} ({condition}): {answer.Status}.");
-            SetStatus(AcknowledgeText(answer, shown));
+            // No answer: it may have reached the controller; the condition says what it is now, where the server answers.
+            bool? acked = null;
+            if (answer.Unknown)
+            {
+                acked = await client.ReadAckedAsync(condition);
+                PluginLog.Warn($"Acknowledge {shown.ConditionName}: no answer ({answer.Status}); acknowledged now: {acked?.ToString() ?? "unknown"}.");
+            }
+            SetStatus(AcknowledgeText(answer, shown, acked));
         }
         catch (Exception) when (_released)
         {
@@ -383,8 +390,14 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     }
 
     /// <summary>What the status line says of the server's answer to Acknowledge.</summary>
-    internal static string AcknowledgeText(UaWriteResult answer, UaEvent alarm) =>
+    internal static string AcknowledgeText(UaWriteResult answer, UaEvent alarm, bool? ackedNow = null) =>
         answer.Good ? L.T("Acknowledged '{0}'.", alarm.Message)
+        : answer.Unknown ? L.T("No answer from the server for '{0}' ({1}): the alarm may have been acknowledged.", alarm.Message, answer.Status) + " " + ackedNow switch
+        {
+            true => L.T("It reads acknowledged now."),
+            false => L.T("It reads not acknowledged now."),
+            _ => L.T("Check the plant."),
+        }
         : answer.Status == "BadEventIdUnknown" ? L.T("The alarm has changed; select it again.")
         : L.T("Acknowledging failed: {0}", answer.Status);
 

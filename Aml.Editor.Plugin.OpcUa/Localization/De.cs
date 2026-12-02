@@ -1872,5 +1872,10 @@ internal static class De
         ["Unit in the model"] = "Einheit im Modell",
         ["{0}, not the plant's {1}"] = "{0}, nicht die der Anlage ({1})",
         ["The ranges could not be read from the server: the value is not checked against them."] = "Die Bereiche ließen sich vom Server nicht lesen: Der Wert wird nicht gegen sie geprüft.",
+        ["No answer from the server for '{0}' ({1}): the alarm may have been acknowledged."] = "Keine Antwort vom Server für '{0}' ({1}): Der Alarm kann quittiert worden sein.",
+        ["It reads acknowledged now."] = "Er ist jetzt quittiert.",
+        ["It reads not acknowledged now."] = "Er ist jetzt nicht quittiert.",
+        ["Check the plant."] = "Prüfe die Anlage.",
+        ["No answer from the server for '{0}' ({1}): the method may have run. Check the plant."] = "Keine Antwort vom Server für '{0}' ({1}): Die Methode kann gelaufen sein. Prüfe die Anlage.",
     };
 }

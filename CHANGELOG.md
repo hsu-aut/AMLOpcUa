@@ -152,7 +152,9 @@ What changes for you after the update, beyond the new commands:
 - **A write without answer** (a timeout, a closed channel or connection) is logged as `Unknown (<code>):
   may have reached the plant`, not as refused; **Write value…** says so and reads the value back,
   **Write model values** notes it in the row and shows the plant's value read again. A write that never
-  went out is logged as `Not sent`.
+  went out is logged as `Not sent`. **Call method…** says in its dialog and the status line that the
+  method may have run; **Acknowledge…** says the alarm may have been acknowledged and reads the
+  condition's AckedState again to say what it is now.
 - **Administrator lock**: `%ProgramData%\AMLOpcUa\policy.json` with `allowWrite`, `allowCall`,
   `allowAcknowledge`, `allowInsecure` and `allowNetworkServe`, read when the editor starts and at each
   `uaaml` run. Locked commands are greyed with "Locked by your administrator (policy.json)", and the
@@ -187,6 +189,9 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- The practice plant's alarms named their children (AckedState and the others) in the DI namespace,
+  where the server had no such nodes; they are in the alarm's own namespace now, so a client can read
+  whether an alarm is acknowledged.
 - **The editor crashed when a file was opened** while the plugin was shown:
   the editor unloads the document before it tells the plugin, and a selection
   reported in between made **Create alarm…** read the unloaded document. The

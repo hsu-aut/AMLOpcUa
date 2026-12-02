@@ -230,6 +230,7 @@ public sealed class AcknowledgeWindow : Window
 public sealed class CallMethodWindow : Window
 {
     private readonly UaMethodInfo _info;
+    private readonly string _method;
     private readonly Func<IReadOnlyList<string>, Task<UaCallResult>> _call;
     private readonly Button _go;
 
@@ -239,6 +240,7 @@ public sealed class CallMethodWindow : Window
     public CallMethodWindow(string method, string target, UaMethodInfo info, Func<IReadOnlyList<string>, Task<UaCallResult>> call)
     {
         _info = info;
+        _method = method;
         _call = call;
         Width = 600;
         SizeToContent = SizeToContent.Height;
@@ -302,6 +304,8 @@ public sealed class CallMethodWindow : Window
             if (!answer.Good) Result.Foreground = DialogKit.Danger;
         }
         catch (ValueEntryException ex) { DialogKit.ShowError(Result, ValueTexts.Describe(ex)); }
+        // No answer: the method may have run (P4 follow-up); not "failed".
+        catch (WriteOutcomeUnknownException ex) { DialogKit.ShowError(Result, OpcUaPlugin.CallUnknownText(_method, ex.Status)); }
         catch (Exception ex)
         {
             PluginLog.Error("Calling a method failed", ex);
