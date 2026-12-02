@@ -315,6 +315,7 @@ public partial class OpcUaPlugin
             {
                 UaRefusal.OtherServer => L.T("Not restored: another server answers here ({0})", state.Reason ?? ""),
                 UaRefusal.CertificateChanged => L.T("Not restored: the server's certificate changed"),
+                UaRefusal.Locked => L.T("Not restored: connections without security are locked by your administrator"),
                 _ => L.T("Not restored: the server's certificate is not trusted ({0})", state.Reason ?? ""),
             },
             _ => null,
@@ -332,6 +333,7 @@ public partial class OpcUaPlugin
         {
             UaRefusal.OtherServer => L.T("Another server answers at the address of {0} ({1}); the connection was not restored. Connect again to use it.", server, state.Reason ?? ""),
             UaRefusal.CertificateChanged => L.T("The certificate of {0} changed; the connection was not restored. Connect again to check the new one.", server),
+            UaRefusal.Locked => L.T("The connection to {0} was not restored: connections without security are locked by your administrator.", server),
             _ => L.T("The certificate of {0} is not trusted ({1}); the connection was not restored. Connect again to check it.", server, state.Reason ?? ""),
         },
         _ => null,

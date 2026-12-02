@@ -240,7 +240,7 @@ public sealed class ModelValuesWindow : Window
         }
         catch (Exception ex)
         {
-            DialogKit.ShowError(Summary, L.T("Writing failed: {0}", ex.Message));
+            DialogKit.ShowError(Summary, L.T("Writing failed: {0}", OpcUaPlugin.Why(ex)));
             CloseButton.Content = L.T("Close");
             CloseButton.IsEnabled = true;
             WriteButton.IsEnabled = true;

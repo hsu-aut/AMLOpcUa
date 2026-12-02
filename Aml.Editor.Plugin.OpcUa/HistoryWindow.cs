@@ -143,7 +143,7 @@ public sealed class HistoryWindow : Window
         {
             _history = null;
             Show([]);
-            Summary.Text = L.T("Reading the history failed: {0}", ex.Message);
+            Summary.Text = L.T("Reading the history failed: {0}", OpcUaPlugin.Why(ex));
             return;
         }
         Show(_history.Values);

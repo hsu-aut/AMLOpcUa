@@ -588,6 +588,8 @@ internal static class De
         ["{0} (not restored)"] = "{0} (nicht wiederhergestellt)",
         ["Not restored: another server answers here ({0})"] = "Nicht wiederhergestellt: hier antwortet ein anderer Server ({0})",
         ["Not restored: the server's certificate changed"] = "Nicht wiederhergestellt: das Zertifikat des Servers hat sich geändert",
+        ["Not restored: connections without security are locked by your administrator"] = "Nicht wiederhergestellt: Verbindungen ohne Sicherheit hat dein Administrator gesperrt",
+        ["The connection to {0} was not restored: connections without security are locked by your administrator."] = "Die Verbindung zu {0} wurde nicht wiederhergestellt: Verbindungen ohne Sicherheit hat dein Administrator gesperrt.",
         ["Not restored: the server's certificate is not trusted ({0})"] = "Nicht wiederhergestellt: dem Zertifikat des Servers wird nicht vertraut ({0})",
         ["Another server answers at the address of {0} ({1}); the connection was not restored. Connect again to use it."] = "Unter der Adresse von {0} antwortet ein anderer Server ({1}); die Verbindung wurde nicht wiederhergestellt. Verbinde dich neu, um ihn zu nutzen.",
         ["The certificate of {0} changed; the connection was not restored. Connect again to check the new one."] = "Das Zertifikat von {0} hat sich geändert; die Verbindung wurde nicht wiederhergestellt. Verbinde dich neu, um das neue zu prüfen.",

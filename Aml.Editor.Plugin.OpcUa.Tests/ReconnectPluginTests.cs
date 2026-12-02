@@ -304,6 +304,10 @@ public class ReconnectPluginTests
                 OpcUaPlugin.ConnectionStateText("ST20", changed));
             Assert.Equal("The certificate of ST20 is not trusted (BadCertificateUntrusted); the connection was not restored. Connect again to check it.",
                 OpcUaPlugin.ConnectionStateText("ST20", untrusted));
+            var locked = new UaConnectionState(UaConnectionKind.Refused, now) { Refusal = UaRefusal.Locked, Reason = "policy.json" };
+            Assert.Equal("Not restored: connections without security are locked by your administrator", OpcUaPlugin.ConnectionTip(locked));
+            Assert.Equal("The connection to ST20 was not restored: connections without security are locked by your administrator.",
+                OpcUaPlugin.ConnectionStateText("ST20", locked));
         }
         finally { L.German = german; }
     }

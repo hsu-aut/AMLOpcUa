@@ -309,7 +309,7 @@ public sealed class CallMethodWindow : Window
         catch (Exception ex)
         {
             PluginLog.Error("Calling a method failed", ex);
-            DialogKit.ShowError(Result, L.T("Calling failed: {0}", ex.Message));
+            DialogKit.ShowError(Result, L.T("Calling failed: {0}", OpcUaPlugin.Why(ex)));
         }
         finally
         {
