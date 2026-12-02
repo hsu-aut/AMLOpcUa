@@ -55,6 +55,11 @@ internal sealed class LiveSet(IReadOnlyDictionary<UaClient, LiveValues> lives) :
         {
             LiveChange? change;
             try { change = await follow(client, live); }
+            // A connection being restored or refused: the status line and the log said so once; not every two seconds again.
+            catch (UaConnectionException ex) when ((ex.Reconnecting || ex.Refusal != UaRefusal.None))
+            {
+                continue;
+            }
             // A server not answering keeps its subscription; the others follow, and it is tried again next time.
             catch (Exception ex)
             {

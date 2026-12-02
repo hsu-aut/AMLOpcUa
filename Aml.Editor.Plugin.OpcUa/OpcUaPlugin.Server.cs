@@ -118,7 +118,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             refused = inner is Opc.Ua.ServiceResultException { StatusCode: var code } && code == Opc.Ua.StatusCodes.BadSecurityChecksFailed;
         if (refused)
             return (L.T("The server at {0} did not accept this computer's certificate. Its administrator has to trust it; it is in '{1}'.", url, own), true);
-        return (ex is UaConnectionException ? ex.Message : L.T("Connecting to {0} failed: {1}", url, ex.Message), true);
+        return (ex is UaConnectionException ? Why(ex) : L.T("Connecting to {0} failed: {1}", url, Why(ex)), true);
     }
 
     /// <summary>What the address space gets when there is room enough, and what it keeps when there is little.</summary>
@@ -434,7 +434,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error("Checking the server failed", ex);
-            SetStatus(L.T("Checking the server failed: {0}", ex.Message));
+            SetStatus(L.T("Checking the server failed: {0}", Why(ex)));
         }
         finally
         {
@@ -514,7 +514,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error($"Saving the watched values to {dialog.FileName} failed", ex);
-            SetStatus(L.T("Saving the watched values failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the watched values failed: {0}", Why(ex)));
         }
     }
 
@@ -552,7 +552,7 @@ public partial class OpcUaPlugin : ISupportsSelection
                 catch (Exception ex) when (!_released)
                 {
                     PluginLog.Error($"Watching on {client.EndpointUrl} failed", ex);
-                    SetStatus(L.T("Watching on {0} failed: {1}", NameOfServer(client), ex.Message));
+                    SetStatus(L.T("Watching on {0} failed: {1}", NameOfServer(client), Why(ex)));
                 }
             }
             var watch = new Subscriptions(parts);
@@ -571,7 +571,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error("Watching failed", ex);
-            SetStatus(L.T("Watching failed: {0}", ex.Message));
+            SetStatus(L.T("Watching failed: {0}", Why(ex)));
         }
         finally
         {
@@ -648,7 +648,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error("Starting the document server failed", ex);
-            SetStatus(L.T("Starting the document server failed: {0}", ex.Message));
+            SetStatus(L.T("Starting the document server failed: {0}", Why(ex)));
         }
         finally
         {
@@ -805,7 +805,7 @@ public partial class OpcUaPlugin : ISupportsSelection
                 else valueRow.Foreground = new SolidColorBrush(Color.FromRgb(0xD0, 0x40, 0x40));
                 if (r.Good && r.DataType != null) DetailRow(L.T("DataType"), r.DataType);
             }
-            catch (Exception ex) { valueRow.Text = ex.Message; }
+            catch (Exception ex) { valueRow.Text = Why(ex); }
             // The unit, where the server states one (EngineeringUnits, OPC 10000-8).
             try
             {
@@ -919,7 +919,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error("Reading the namespaces failed", ex);
-            SetStatus(L.T("Reading the namespaces failed: {0}", ex.Message));
+            SetStatus(L.T("Reading the namespaces failed: {0}", Why(ex)));
             return;
         }
         finally
@@ -962,7 +962,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error($"Reading the NodeSet of {ns.Uri} failed", ex);
-            SetStatus(L.T("Reading the NodeSet of {0} failed: {1}", ns.Uri, ex.Message));
+            SetStatus(L.T("Reading the NodeSet of {0} failed: {1}", ns.Uri, Why(ex)));
             return;
         }
         finally
@@ -1004,7 +1004,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error($"Taking the NodeSet of {ns.Uri} failed", ex);
-            SetStatus(L.T("Taking the NodeSet of {0} failed: {1}", ns.Uri, ex.Message));
+            SetStatus(L.T("Taking the NodeSet of {0} failed: {1}", ns.Uri, Why(ex)));
         }
     }
 
@@ -1081,7 +1081,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Info($"Reading {address} after binding failed: {ex.Message}");
-            text = L.T("'{0}' is bound; reading its value failed: {1}", element.Name, ex.Message);
+            text = L.T("'{0}' is bound; reading its value failed: {1}", element.Name, Why(ex));
         }
         if (read != _boundValueReads) return;
         if (others.Count > 0) text += L.T(" The variable is bound to {0} as well.", string.Join(", ", others.Select(ElementPath)));
@@ -1133,7 +1133,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error($"Reading {node.Address} before writing failed", ex);
-            SetStatus(L.T("Reading '{0}' failed: {1}", node.DisplayName, ex.Message));
+            SetStatus(L.T("Reading '{0}' failed: {1}", node.DisplayName, Why(ex)));
             return;
         }
         finally { SetBusy(false, null); }
@@ -1162,7 +1162,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error($"Writing {node.Address} failed", ex);
-            SetStatus(L.T("Writing '{0}' failed: {1}", node.DisplayName, ex.Message));
+            SetStatus(L.T("Writing '{0}' failed: {1}", node.DisplayName, Why(ex)));
         }
         finally { SetBusy(false, null); }
     }
@@ -1184,7 +1184,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error($"Reading the arguments of {method.Address} failed", ex);
-            SetStatus(L.T("Reading the arguments of '{0}' failed: {1}", method.DisplayName, ex.Message));
+            SetStatus(L.T("Reading the arguments of '{0}' failed: {1}", method.DisplayName, Why(ex)));
             return;
         }
         finally { SetBusy(false, null); }
@@ -1239,7 +1239,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error("Reading the server's variables failed", ex);
-            SetStatus(L.T("Reading the server's variables failed: {0}", ex.Message));
+            SetStatus(L.T("Reading the server's variables failed: {0}", Why(ex)));
             return;
         }
         finally
@@ -1268,7 +1268,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error("Binding the model failed", ex);
-            SetStatus(L.T("Binding the model failed: {0}", ex.Message));
+            SetStatus(L.T("Binding the model failed: {0}", Why(ex)));
             return;
         }
         foreach (var p in window.Kept) PluginLog.Info($"Bound {p.Variable!.Address} to '{p.Signal.PathText}'.");
@@ -1400,7 +1400,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error("Snapshot failed", ex);
-            SetStatus(L.T("Snapshot failed: {0}", ex.Message));
+            SetStatus(L.T("Snapshot failed: {0}", Why(ex)));
         }
         finally
         {
@@ -1437,7 +1437,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         catch (Exception ex)
         {
             PluginLog.Error("Comparing the model's values with the plant failed", ex);
-            SetStatus(L.T("Comparing the values failed: {0}", ex.Message));
+            SetStatus(L.T("Comparing the values failed: {0}", Why(ex)));
             return;
         }
         finally
@@ -1555,7 +1555,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         {
             foreach (var l in lives.Values) await l.DisposeAsync();
             PluginLog.Error("Live values failed", ex);
-            SetStatus(L.T("Live values failed: {0}", ex.Message));
+            SetStatus(L.T("Live values failed: {0}", Why(ex)));
             await StopLiveAsync();
         }
         finally
@@ -1730,13 +1730,21 @@ public partial class OpcUaPlugin : ISupportsSelection
         ServeSimulateBox.IsEnabled = _host == null;
         ServeTypesBox.IsEnabled = _host == null;
         UpdatePracticePlantButton();
-        var lostCount = _connections.Count(c => !c.Client.Reachable);
-        var lost = connected && lostCount > 0;
+        // One look at each connection: its state may change while this runs.
+        var states = _connections.Select(c => c.Client.ConnectionState).ToList();
+        var reconnecting = states.Count(s => s.Kind == UaConnectionKind.Reconnecting);
+        var refused = states.Count(s => s.Kind == UaConnectionKind.Refused);
+        var lost = connected && reconnecting + refused > 0;
         var state = !connected ? L.T("Not connected")
-            : _connections.Count > 1 ? (lost ? L.T("Connected to {0} servers  ·  {1} reconnecting", _connections.Count, lostCount) : L.T("Connected to {0} servers", _connections.Count))
-            : lost ? ConnectionTip(_connections[0].Client.ConnectionState)! : L.T("Connected  ·  {0}", SecurityText(_client!.SecurityMode));
+            : _connections.Count > 1
+                ? reconnecting > 0 ? L.T("Connected to {0} servers  ·  {1} reconnecting", _connections.Count, reconnecting)
+                : refused > 0 ? L.T("Connected to {0} servers  ·  {1} not restored", _connections.Count, refused)
+                : L.T("Connected to {0} servers", _connections.Count)
+            // While disconnecting the list may be empty already, the tree not yet.
+            : (states.Count > 0 ? ConnectionTip(states[0]) : null) ?? L.T("Connected  ·  {0}", SecurityText(_client!.SecurityMode));
         ServerStateText.Text = state + (_host != null ? L.T("  ·  serving at {0}", _host.EndpointUrl) : "");
-        ConnectionDot.Fill = new SolidColorBrush(lost ? ReconnectingColor : connected ? AnsweringColor : Color.FromRgb(0x9A, 0xA0, 0xA6));
+        ConnectionDot.Fill = new SolidColorBrush(!connected ? Color.FromRgb(0x9A, 0xA0, 0xA6)
+            : refused > 0 && reconnecting == 0 ? RefusedColor : lost ? ReconnectingColor : AnsweringColor);
         var palette = ThemePalette.Current(this);
         ConnectionPill.Background = connected ? palette.PillOn : palette.PillIdle;
         ConnectionPill.ToolTip = connected

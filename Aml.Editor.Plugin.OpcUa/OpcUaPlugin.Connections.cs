@@ -253,7 +253,8 @@ public partial class OpcUaPlugin
             row.Children.Add(new TextBlock { Text = c.Name, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(new TextBlock
             {
-                Text = reachable ? c.Url : L.T("{0} (reconnecting)", c.Url), FontSize = 11, Margin = new Thickness(6, 0, 0, 0),
+                Text = reachable ? c.Url : state.Kind == UaConnectionKind.Refused ? L.T("{0} (not restored)", c.Url) : L.T("{0} (reconnecting)", c.Url),
+                FontSize = 11, Margin = new Thickness(6, 0, 0, 0),
                 Foreground = DialogKit.Muted, VerticalAlignment = VerticalAlignment.Center,
             });
             var close = new Button
@@ -287,22 +288,60 @@ public partial class OpcUaPlugin
     /// <summary>The dot of a server whose connection is lost and being restored.</summary>
     internal static readonly Color ReconnectingColor = Color.FromRgb(0xE0, 0x8A, 0x00);
 
-    internal static Color DotColor(UaConnectionState state) => state.Reachable ? AnsweringColor : ReconnectingColor;
+    /// <summary>The dot of a server whose connection was not restored: another server answers, or its certificate changed.</summary>
+    internal static readonly Color RefusedColor = Color.FromRgb(0xD1, 0x34, 0x38);
 
-    /// <summary>What the dot of a connection being restored says; null while it answers.</summary>
-    internal static string? ConnectionTip(UaConnectionState state) => state.Kind == UaConnectionKind.Reconnecting
-        ? L.T("Reconnecting since {0} (attempt {1})",
-            state.SinceUtc.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), Math.Max(1, state.Attempt))
-        : null;
+    internal static Color DotColor(UaConnectionState state) => state.Kind switch
+    {
+        UaConnectionKind.Reconnecting => ReconnectingColor,
+        UaConnectionKind.Refused => RefusedColor,
+        _ => AnsweringColor,
+    };
 
-    /// <summary>What the status line says when a connection is lost and when it is back; null for the attempts between.</summary>
+    /// <summary>What the dot of a connection being restored, or refused, says; null while it answers.</summary>
+    internal static string? ConnectionTip(UaConnectionState state)
+    {
+        var since = state.SinceUtc.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        return state.Kind switch
+        {
+            UaConnectionKind.Reconnecting when state.Reason is { Length: > 0 } reason =>
+                L.T("Reconnecting since {0} (attempt {1}, {2})", since, Math.Max(1, state.Attempt), reason),
+            UaConnectionKind.Reconnecting => L.T("Reconnecting since {0} (attempt {1})", since, Math.Max(1, state.Attempt)),
+            UaConnectionKind.Refused => state.Refusal switch
+            {
+                UaRefusal.OtherServer => L.T("Not restored: another server answers here ({0})", state.Reason ?? ""),
+                UaRefusal.CertificateChanged => L.T("Not restored: the server's certificate changed"),
+                _ => L.T("Not restored: the server's certificate is not trusted ({0})", state.Reason ?? ""),
+            },
+            _ => null,
+        };
+    }
+
+    /// <summary>What the status line says when a connection is lost, back, or refused; null for the attempts between.</summary>
     internal static string? ConnectionStateText(string server, UaConnectionState state) => state.Kind switch
     {
         UaConnectionKind.Reconnecting when state.Attempt <= 1 =>
             L.T("Connection to {0} lost; it is being restored. Nothing has to be set up again.", server),
         UaConnectionKind.Restored =>
             L.T("Connection to {0} restored after {1} s; values go on.", server, Math.Max(1, (int)Math.Round(state.Outage.TotalSeconds))),
+        UaConnectionKind.Refused => state.Refusal switch
+        {
+            UaRefusal.OtherServer => L.T("Another server answers at the address of {0} ({1}); the connection was not restored. Connect again to use it.", server, state.Reason ?? ""),
+            UaRefusal.CertificateChanged => L.T("The certificate of {0} changed; the connection was not restored. Connect again to check the new one.", server),
+            _ => L.T("The certificate of {0} is not trusted ({1}); the connection was not restored. Connect again to check it.", server, state.Reason ?? ""),
+        },
         _ => null,
+    };
+
+    /// <summary>
+    /// What the status line says of a failure: that the connection is being restored, or was not,
+    /// in the plugin's language where the core says so; else the exception's own words.
+    /// </summary>
+    internal static string Why(Exception ex) => ex switch
+    {
+        UaConnectionException { Reconnecting: true } => L.T("the connection to the server is being restored; try again once it is back"),
+        UaConnectionException { Refusal: not UaRefusal.None } => L.T("the connection to the server was not restored; connect again"),
+        _ => ex.Message,
     };
 
     /// <summary>Whether a connection is being restored: changed bindings are followed once it is back.</summary>
@@ -325,7 +364,9 @@ public partial class OpcUaPlugin
         var name = NameOfServer(client);
         if (ConnectionStateText(name, state) is { } text)
         {
-            if (state.Kind == UaConnectionKind.Restored)
+            if (state.Kind == UaConnectionKind.Refused)
+                PluginLog.Warn($"Connection to {name} ({client.EndpointUrl}) not restored: {state.Refusal} ({state.Reason}).");
+            else if (state.Kind == UaConnectionKind.Restored)
                 PluginLog.Info($"Connection to {name} ({client.EndpointUrl}) restored after {state.Outage.TotalSeconds:0} s, " +
                                $"{(state.NewSession ? "with a new session" : "the session kept")}, {state.Attempt} attempt(s); values go on.");
             else PluginLog.Warn($"Connection to {name} ({client.EndpointUrl}) lost ({state.Reason}); reconnecting.");

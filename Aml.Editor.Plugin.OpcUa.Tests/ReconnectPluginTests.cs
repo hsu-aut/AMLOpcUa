@@ -130,7 +130,8 @@ public class ReconnectPluginTests
         Assert.Equal(OpcUaPlugin.ReconnectingColor, OpcUaPlugin.DotColor(fourth));
         Assert.Equal(OpcUaPlugin.AnsweringColor, OpcUaPlugin.DotColor(restored));
         Assert.Null(OpcUaPlugin.ConnectionTip(connected));
-        Assert.Equal("Reconnecting since 10:42:13 (attempt 4)", OpcUaPlugin.ConnectionTip(fourth));
+        Assert.Equal("Reconnecting since 10:42:13 (attempt 4, BadSecureChannelClosed)", OpcUaPlugin.ConnectionTip(fourth));
+        Assert.Equal("Reconnecting since 10:42:13 (attempt 4)", OpcUaPlugin.ConnectionTip(fourth with { Reason = null }));
         Assert.Null(OpcUaPlugin.ConnectionTip(restored));
         Assert.Equal("Connection to ST20 lost; it is being restored. Nothing has to be set up again.", OpcUaPlugin.ConnectionStateText("ST20", first));
         // The attempts between say nothing new in the status line; the dot counts them.
@@ -165,7 +166,7 @@ public class ReconnectPluginTests
 
         Assert.Equal("1111", before);
         Assert.Equal(OpcUaPlugin.ReconnectingColor, during.Dot);
-        Assert.Matches(@"^Reconnecting since \d\d:\d\d:\d\d \(attempt \d+\)", during.State);
+        Assert.Matches(@"^Reconnecting since \d\d:\d\d:\d\d \(attempt \d+(, \w+)?\)", during.State);
         Assert.StartsWith("Connection to AMLOpcUa NodeSet server lost; it is being restored.", during.Status);
         Assert.Equal(OpcUaPlugin.AnsweringColor, after.Dot);
         Assert.StartsWith("Connected", after.State);
@@ -278,5 +279,73 @@ public class ReconnectPluginTests
         Assert.Equal([OpcUaPlugin.ReconnectingColor, OpcUaPlugin.AnsweringColor], dots);
         Assert.StartsWith("Connected to 2 servers  ·  1 reconnecting", state);
         Assert.Contains("(reconnecting)", text);
+    }
+
+    // Review 2026-12-02 (C2): another server, a changed or an untrusted certificate end in red, said once, not orange for ever.
+    [Fact]
+    public void A_refused_connection_is_red_and_says_why()
+    {
+        var german = L.German;
+        L.German = false;
+        try
+        {
+            var now = DateTime.UtcNow;
+            var other = new UaConnectionState(UaConnectionKind.Refused, now) { Refusal = UaRefusal.OtherServer, Reason = "urn:other:plc" };
+            var changed = new UaConnectionState(UaConnectionKind.Refused, now) { Refusal = UaRefusal.CertificateChanged, Reason = "AB12" };
+            var untrusted = new UaConnectionState(UaConnectionKind.Refused, now) { Refusal = UaRefusal.CertificateNotTrusted, Reason = "BadCertificateUntrusted" };
+
+            Assert.Equal(OpcUaPlugin.RefusedColor, OpcUaPlugin.DotColor(other));
+            Assert.Equal("Not restored: another server answers here (urn:other:plc)", OpcUaPlugin.ConnectionTip(other));
+            Assert.Equal("Not restored: the server's certificate changed", OpcUaPlugin.ConnectionTip(changed));
+            Assert.Equal("Not restored: the server's certificate is not trusted (BadCertificateUntrusted)", OpcUaPlugin.ConnectionTip(untrusted));
+            Assert.Equal("Another server answers at the address of ST20 (urn:other:plc); the connection was not restored. Connect again to use it.",
+                OpcUaPlugin.ConnectionStateText("ST20", other));
+            Assert.Equal("The certificate of ST20 changed; the connection was not restored. Connect again to check the new one.",
+                OpcUaPlugin.ConnectionStateText("ST20", changed));
+            Assert.Equal("The certificate of ST20 is not trusted (BadCertificateUntrusted); the connection was not restored. Connect again to check it.",
+                OpcUaPlugin.ConnectionStateText("ST20", untrusted));
+        }
+        finally { L.German = german; }
+    }
+
+    // Review 2026-12-02 (minor): the status line showed the core's English words while reconnecting.
+    [Fact]
+    public void A_command_failing_while_reconnecting_says_so_in_the_plugins_language()
+    {
+        var german = L.German;
+        L.German = true;
+        try
+        {
+            Assert.Equal("die Verbindung zum Server wird wiederhergestellt; versuche es erneut, sobald sie wieder steht",
+                OpcUaPlugin.Why(new UaConnectionException("lost at 10:42:13") { Reconnecting = true }));
+            Assert.Equal("die Verbindung zum Server wurde nicht wiederhergestellt; verbinde dich neu",
+                OpcUaPlugin.Why(new UaConnectionException("another") { Refusal = UaRefusal.OtherServer }));
+            Assert.Equal("BadNodeIdUnknown", OpcUaPlugin.Why(new InvalidOperationException("BadNodeIdUnknown")));
+        }
+        finally { L.German = german; }
+    }
+
+    // Review 2026-12-02 (minor): every two seconds of an outage logged a warning for following changed bindings.
+    [Fact]
+    public void Following_live_values_during_an_outage_does_not_fill_the_log()
+    {
+        var warned = new List<string>();
+        Run(async line =>
+        {
+            Bind(line.Document, "Swivel", SwivelSpeed);
+            var live = await LiveValues.FollowAsync(line.Document, line.Client, write => write());
+            var set = new LiveSet(new Dictionary<UaClient, LiveValues> { [line.Client] = live });
+            void Collect(string l) { if (l.Contains("[WARN ]")) lock (warned) warned.Add(l); }
+            Aml.Editor.Plugin.OpcUa.Diagnostics.PluginLog.OnLine += Collect;
+            try
+            {
+                for (var i = 0; i < 3; i++)
+                    await set.FollowChangesAsync((_, _) => throw new UaConnectionException("lost") { Reconnecting = true });
+            }
+            finally { Aml.Editor.Plugin.OpcUa.Diagnostics.PluginLog.OnLine -= Collect; }
+            await live.DisposeAsync();
+        });
+
+        Assert.Empty(warned);
     }
 }
