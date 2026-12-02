@@ -25,6 +25,9 @@ public partial class OpcUaPlugin
     /// <summary>For tests: answers the window of Connect all; true connects.</summary>
     internal Func<ConnectAllWindow, bool>? ShowConnectAll { get; set; }
 
+    /// <summary>For tests: connects a server of Connect all with the options planned, in place of the trust prompt.</summary>
+    internal Func<UaConnectOptions, CancellationToken, Task<UaClient>>? ConnectDocumentServer { get; set; }
+
     /// <summary>For tests: answers the window of Assign bindings; true writes the servers chosen.</summary>
     internal Func<AssignBindingsWindow, bool>? ShowAssignBindings { get; set; }
 
@@ -125,7 +128,9 @@ public partial class OpcUaPlugin
         {
             var known = server.ServerUri == null ? null : _settings.KnownServers.FirstOrDefault(k => OwnApplicationUris.Same(k.ServerUri, server.ServerUri));
             var url = known?.Url ?? server.Url;
-            var secure = known?.Secure ?? _settings.UseSecurity;
+            // Secured, as a fresh connection is, unless this server was connected without before: the switch of the
+            // connection band is for the server typed there, not for every server of the document (review 2026-11-28).
+            var secure = known?.Secure ?? true;
             if (url != null && string.IsNullOrEmpty(known?.User)) plan.Add((server, url, secure, null, ""));
             else ask.Add(new ConnectAllRow(server, url, secure, known?.User));
         }
@@ -156,7 +161,8 @@ public partial class OpcUaPlugin
                 try
                 {
                     var options = Options(url!, secure, user ?? "", password);
-                    var client = await UntilCancelled(ConnectWithTrustPromptAsync(options, token), token, c => c.DisposeAsync().AsTask());
+                    var client = await UntilCancelled(ConnectDocumentServer?.Invoke(options, token) ?? ConnectWithTrustPromptAsync(options, token), token,
+                        c => c.DisposeAsync().AsTask());
                     if (_released) { await client.DisposeAsync(); break; }
                     // Another server may answer at a remembered address now: it is not taken for the one the document names.
                     if (server.ServerUri != null && !DocumentServers.Serves(client.ServerUri, url!, server))

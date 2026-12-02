@@ -143,6 +143,46 @@ public class SeveralServersFromDocumentTests
         Assert.Equal((2, false, false), after);
     }
 
+    // Review 2026-11-28: a server known only by its address took the switch Secure of the connection band, off
+    // for the practice plant, and was connected without security and without asking.
+    [Fact]
+    public void Connect_all_connects_a_server_it_knows_only_by_address_secured()
+    {
+        bool? secured = null;
+        Run(async p =>
+        {
+            var value = p.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Line"]!.InternalElement.Append("ST20").Attribute.Append("Speed");
+            var legacy = value.Attribute.Append(LegacyOpcUaVariable.SubAttribute);
+            legacy.Attribute.Append("ServerAddress").Value = p.Second.EndpointUrl;
+            legacy.Attribute.Append("VariableNodeId").Value = "ns=2;i=1002";
+            p.Plugin.Settings.UseSecurity = false;
+            p.Plugin.ShowConnectAll = _ => throw new InvalidOperationException("asked");
+            p.Plugin.ConnectDocumentServer = (options, ct) =>
+            {
+                secured = options.UseSecurity;
+                return UaClient.ConnectAsync(new UaConnectOptions { EndpointUrl = options.EndpointUrl, UseSecurity = false, PkiRoot = options.PkiRoot }, ct);
+            };
+            await p.Plugin.ConnectAllAsync();
+        });
+
+        Assert.True(secured);
+    }
+
+    [Fact]
+    public void Connect_all_keeps_the_security_remembered_for_a_server()
+    {
+        bool? secured = null;
+        Run(async p =>
+        {
+            p.Plugin.Settings.UseSecurity = true;
+            p.Plugin.Settings.KnownServers.Add(new KnownServer { ServerUri = Second, Url = p.Second.EndpointUrl, Secure = false });
+            p.Plugin.ConnectDocumentServer = (options, ct) => { secured = options.UseSecurity; return UaClient.ConnectAsync(options, ct); };
+            await p.Plugin.ConnectAllAsync();
+        }, doc => Bound(doc, "ST20/Speed", CheckSpeed with { ServerUri = Second }));
+
+        Assert.False(secured);
+    }
+
     [Fact]
     public void Connect_all_asks_for_the_addresses_it_does_not_know_and_skips_those_left_empty()
     {
