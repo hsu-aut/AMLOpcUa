@@ -75,20 +75,11 @@ public static class RoundtripRunner
             var criteria = InverseAnalysis.Analyze(original, aml, exported, modelUri);
 
             if (options.Extended)
-            {
-                step = "extended criteria";
-                checks.Add(new RoundtripCheck(CheckExtended, ExtendedAnalysis.Analyze(original, aml, exported, modelUri), Array.Empty<string>()));
-            }
+                checks.Add(Guarded(CheckExtended, () => new RoundtripCheck(CheckExtended, ExtendedAnalysis.Analyze(original, aml, exported, modelUri), Array.Empty<string>())));
             if (options.Twice)
-            {
-                step = "fixed point";
-                checks.Add(FixedPoint(exported, info, catalog, modelUri, options));
-            }
+                checks.Add(Guarded(CheckFixedPoint, () => FixedPoint(exported, info, catalog, modelUri, options)));
             if (options.LoadCheck)
-            {
-                step = "load check";
-                checks.Add(Load(exported, info, catalog, options));
-            }
+                checks.Add(Guarded(CheckLoad, () => Load(exported, info, catalog, options)));
             return new RoundtripReport(subject, ChainC, criteria, null, null, watch.Elapsed, notes, checks);
         }
         catch (Exception ex)
@@ -127,17 +118,31 @@ public static class RoundtripRunner
             step = "analysis";
             var criteria = InverseAnalysis.Analyze(original, null, written, model.ModelUri);
             if (options.Extended)
-                checks.Add(new RoundtripCheck(CheckExtended, ExtendedAnalysis.Analyze(original, null, written, model.ModelUri), Array.Empty<string>()));
+                checks.Add(Guarded(CheckExtended, () => new RoundtripCheck(CheckExtended, ExtendedAnalysis.Analyze(original, null, written, model.ModelUri), Array.Empty<string>())));
             if (options.LoadCheck)
-            {
-                step = "load check";
-                checks.Add(Load(written, info, catalog, options));
-            }
+                checks.Add(Guarded(CheckLoad, () => Load(written, info, catalog, options)));
             return new RoundtripReport(subject, ChainNull, criteria, null, null, watch.Elapsed, Array.Empty<string>(), checks);
         }
         catch (Exception ex)
         {
             return new RoundtripReport(subject, ChainNull, Array.Empty<Criterion>(), step, Describe(ex), watch.Elapsed, Array.Empty<string>(), checks);
+        }
+    }
+
+    /// <summary>
+    /// A check that fails is reported as stopped, with its error; the criteria
+    /// and the other checks stay. A failure here is a finding of the check (the
+    /// fixed point stops where Opc2Aml cannot read what the inverse wrote).
+    /// </summary>
+    private static RoundtripCheck Guarded(string name, Func<RoundtripCheck> check)
+    {
+        try
+        {
+            return check();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return new RoundtripCheck(name, Array.Empty<Criterion>(), new[] { "stopped: " + Describe(ex) });
         }
     }
 

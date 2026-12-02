@@ -151,7 +151,8 @@ do not count. They write `<report>.checks.md` and `<report>.checks.csv`
 (subject, check, criterion, original, kept, lost on the way into AML); the
 report of the criteria stays as it is, byte for byte apart from the duration
 (`RoundtripMeasurementTests`, and `test/roundtrip/same-criteria.sh` over a
-list of NodeSets).
+list of NodeSets). A check that fails is reported as `stopped: <error>`; the
+criteria and the other checks of that NodeSet stay.
 
 - `--null`, the null round trip: each NodeSet is written again by the writer
   of the inverse, without AML in between (`AnnexAInverse.Rewrite`): the same

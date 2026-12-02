@@ -118,6 +118,10 @@ minor versions.
   (PlasticsRubber.GeneralTypes in the fixed point of chain C). The field stays
   in the structure's namespace, its items take the UA Types namespace for
   built-in and base types and `<model URI>Types.xsd` for a model's own.
+- `uaaml roundtrip`: a measurement check that failed (a fixed point Opc2Aml
+  cannot read, a schema not found) stopped the NodeSet and dropped its
+  criteria. The check is now reported as stopped, with its error; the
+  criteria and the other checks stay.
 - The export by the inverse of Annex A dropped the declarations of two types
   that hold each other (Robotics: AxisType holds a PowerTrainType,
   PowerTrainType an AxisType): it took the copy of a declaration that Opc2Aml

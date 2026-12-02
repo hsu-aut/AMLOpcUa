@@ -69,6 +69,25 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
         Assert.Contains("Result: loadable", load.Notes);
     }
 
+    [Fact]
+    public void A_check_that_fails_is_reported_as_stopped_and_leaves_the_criteria()
+    {
+        // A schema that is not there makes the load check throw; the criteria
+        // of chain C were measured before and stay in the report.
+        var plain = RoundtripRunner.UaAmlUaInverse(DiFile, di.Catalog);
+        var missing = Path.Combine(Path.GetTempPath(), "opcuaaml-no-such-schema-" + Guid.NewGuid().ToString("N") + ".xsd");
+        var report = RoundtripRunner.UaAmlUaInverse(DiFile, di.Catalog, new RoundtripOptions { Extended = true, LoadCheck = true, Schema = missing });
+
+        Assert.True(report.Completed, report.Error);
+        Assert.Equal(
+            plain.Criteria.Select(c => (c.Name, c.Total, c.Kept)),
+            report.Criteria.Select(c => (c.Name, c.Total, c.Kept)));
+        Assert.Equal(new[] { RoundtripRunner.CheckExtended, RoundtripRunner.CheckLoad }, report.Checks!.Select(c => c.Name));
+        var load = report.Checks!.Single(c => c.Name == RoundtripRunner.CheckLoad);
+        Assert.StartsWith("stopped", Assert.Single(load.Notes));
+        Assert.NotEmpty(report.Checks!.Single(c => c.Name == RoundtripRunner.CheckExtended).Criteria);
+    }
+
     private const string Uri = "urn:test:attributes";
 
     private static XDocument Attributes(string accessLevel) => XDocument.Parse($"""
