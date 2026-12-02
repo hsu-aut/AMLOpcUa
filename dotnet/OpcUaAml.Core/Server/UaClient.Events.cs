@@ -167,9 +167,53 @@ public sealed partial class UaClient
             }
             catch (ServiceResultException ex)
             {
-                return new UaWriteResult(false, Symbol(ex.StatusCode));
+                // A lost answer is no refusal: the acknowledgement may have reached the controller.
+                return new UaWriteResult(false, Symbol(ex.StatusCode)) { Unknown = LostCodes.Contains(Symbol(ex.StatusCode)) };
             }
         }, r => r.Status, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether the condition is acknowledged now: its AckedState/Id (OPC 10000-9), read once, for an
+    /// acknowledgement whose answer got lost. Null where the server does not say (no such node, the
+    /// connection gone).
+    /// </summary>
+    public async Task<bool?> ReadAckedAsync(UaNodeAddress condition, CancellationToken ct = default)
+    {
+        try
+        {
+            var path = new BrowsePathCollection
+            {
+                new BrowsePath
+                {
+                    StartingNode = ToNodeId(condition),
+                    RelativePath = new RelativePath
+                    {
+                        Elements = new RelativePathElementCollection
+                        {
+                            new RelativePathElement { ReferenceTypeId = ReferenceTypeIds.HasComponent, IncludeSubtypes = true, TargetName = new QualifiedName(BrowseNames.AckedState) },
+                            new RelativePathElement { ReferenceTypeId = ReferenceTypeIds.HasProperty, IncludeSubtypes = true, TargetName = new QualifiedName(BrowseNames.Id) },
+                        },
+                    },
+                },
+            };
+            var found = (await _session.TranslateBrowsePathsToNodeIdsAsync(null, path, ct).ConfigureAwait(false)).Results[0];
+            NodeId id;
+            if (StatusCode.IsGood(found.StatusCode) && found.Targets.Count > 0)
+                id = ExpandedNodeId.ToNodeId(found.Targets[0].TargetId, _session.NamespaceUris);
+            else
+            {
+                // A server that does not resolve the path (the practice plant) is browsed: two small requests.
+                var state = (await BrowseAsync(condition, ct).ConfigureAwait(false)).FirstOrDefault(c => c.BrowseName == BrowseNames.AckedState);
+                var idItem = state == null ? null : (await BrowseAsync(state.Address, ct).ConfigureAwait(false)).FirstOrDefault(c => c.BrowseName == BrowseNames.Id);
+                if (idItem == null) return null;
+                id = ToNodeId(idItem.Address);
+            }
+            var read = new ReadValueIdCollection { new ReadValueId { NodeId = id, AttributeId = Attributes.Value } };
+            var value = (await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results[0];
+            return StatusCode.IsGood(value.StatusCode) && value.Value is bool acked ? acked : null;
+        }
+        catch (Exception ex) when (ex is ServiceResultException or FormatException or ObjectDisposedException) { return null; }
     }
 
     /// <summary>
