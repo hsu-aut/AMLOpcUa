@@ -96,6 +96,8 @@ minor versions.
 
 ### Changed
 
+- CI runs on every branch and pull request, checks the packages for known high and critical vulnerabilities, builds the core and `uaaml` on Linux and runs a round trip and the practice plant there. Dependabot proposes package updates weekly (`.github/dependabot.yml`). `SECURITY.md` says how to report a vulnerability.
+
 - Files saved from a German user interface are German: the CSV of **Check bindings**, **Watch limits**, **Before and after** and **History**, with their yes/no and state words, and the report of **Check security**. The command line writes them in English as before.
 
 - The log lies in `%LOCALAPPDATA%\AMLOpcUa\logs` now, beside the plugin's other files, not in `%TEMP%\opcua-plugin`; archives older than 30 days are deleted, at most ten kept. A task of the plugin that failed without anyone waiting for it is logged.

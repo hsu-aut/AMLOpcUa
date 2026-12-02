@@ -1,11 +1,12 @@
 name: build and test
 
+# Every branch and every pull request: 130 commits once went out without CI having
+# seen them, because it ran for main, tags and pull requests to main only.
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*']
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -67,6 +68,27 @@ jobs:
         working-directory: AMLOpcUa
         run: dotnet test Aml.Editor.Plugin.OpcUa.Tests -c Release --no-build
 
+      # Known vulnerabilities of the packages, the transitive ones too; high and critical fail the build.
+      - name: Check the packages for known vulnerabilities
+        working-directory: AMLOpcUa
+        shell: pwsh
+        run: |
+          $report = dotnet list AMLOpcUa.sln package --vulnerable --include-transitive --format json | Out-String | ConvertFrom-Json
+          $found = @()
+          foreach ($project in @($report.projects)) {
+            foreach ($framework in @($project.frameworks)) {
+              foreach ($package in @($framework.topLevelPackages) + @($framework.transitivePackages)) {
+                foreach ($vulnerability in @($package.vulnerabilities)) {
+                  if ($vulnerability -and $vulnerability.severity -in @('High', 'Critical')) {
+                    $found += "$($project.path): $($package.id) $($package.resolvedVersion) $($vulnerability.severity) $($vulnerability.advisoryurl)"
+                  }
+                }
+              }
+            }
+          }
+          if ($found.Count -gt 0) { $found | ForEach-Object { Write-Host $_ }; throw "$($found.Count) package(s) with a high or critical vulnerability." }
+          Write-Host "No package with a high or critical vulnerability."
+
       # The package of 0.1.0 went out without the modeler, because the build
       # skipped it and nothing looked. A package without it is refused here.
       - name: Check the package
@@ -118,6 +140,31 @@ jobs:
         with:
           name: Aml.Editor.Plugin.OpcUa-nupkg
           path: AMLOpcUa/build/Plugins/Aml.Editor.Plugin.OpcUa/Release/*.nupkg
+
+  linux:
+    # The core and the command line tool run without the editor, on Linux too
+    # (checked by hand in a Debian container, 2026-12-01). The test projects
+    # stay on Windows: the plugin's are WPF, and the core's have not been run on
+    # Linux yet; so a build and two runs of uaaml as a smoke test.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build the core and uaaml
+        run: |
+          dotnet build dotnet/OpcUaAml.Core -c Release
+          dotnet build dotnet/OpcUaAml.Tool -c Release
+
+      - name: Round trip of the DI NodeSet
+        working-directory: nodesets
+        run: dotnet ../dotnet/OpcUaAml.Tool/bin/Release/net8.0/uaaml.dll roundtrip Opc.Ua.Di.NodeSet2.xml --inverse
+
+      - name: Serve the practice plant for ten seconds
+        run: dotnet dotnet/OpcUaAml.Tool/bin/Release/net8.0/uaaml.dll serve --nodeset examples/mps500/MPS500.NodeSet2.xml --simulate --for 10
 
   release:
     # Only this job may write, and only for a version tag that matches the
