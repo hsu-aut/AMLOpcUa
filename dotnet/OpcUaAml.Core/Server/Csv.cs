@@ -35,7 +35,7 @@ internal static class Csv
         PlainNumber.IsMatch(text) ? (text.Replace(".", culture.NumberFormat.NumberDecimalSeparator), true) : (text, false);
 
     private static readonly System.Text.RegularExpressions.Regex PlainNumber =
-        new(@"^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        new(@"^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     private static string Cell(string s, bool number, string separator)
     {
