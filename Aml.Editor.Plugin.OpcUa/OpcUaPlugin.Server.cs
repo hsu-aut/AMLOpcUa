@@ -168,7 +168,8 @@ public partial class OpcUaPlugin : ISupportsSelection
     {
         EndpointBox.ItemsSource = _settings.RecentEndpoints;
         EndpointBox.Text = _settings.LastEndpointUrl ?? DefaultEndpoint;
-        SecurityToggle.IsChecked = _settings.UseSecurity;
+        // Secure as the server typed was connected before; secured for any other (industry round P4).
+        FollowSecurityOfEndpoint();
         MirrorMaxNodesBox.Text = _settings.MirrorMaxNodes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         InitSelection();
         InitBindingCheck();
@@ -221,7 +222,6 @@ public partial class OpcUaPlugin : ISupportsSelection
 
         var url = EndpointBox.Text.Trim();
         _settings.LastEndpointUrl = url;
-        _settings.UseSecurity = SecurityToggle.IsChecked == true;
         _settings.Save();
 
         SetBusy(true, L.T("Connecting to {0} …", url));
@@ -235,6 +235,8 @@ public partial class OpcUaPlugin : ISupportsSelection
                 await connected.DisposeAsync();
                 return;
             }
+            // The password did its work; it does not stay in the box (industry round P4).
+            PasswordBox.Clear();
             await AttachClientAsync(connected, url);
         }
         // The stack wraps a cancellation in its own exceptions; what counts is that the user cancelled.
@@ -352,7 +354,7 @@ public partial class OpcUaPlugin : ISupportsSelection
     /// so the next connection checks it again: a different one is asked about.
     /// </summary>
     private Task<UaClient> ConnectWithTrustPromptAsync(string url, CancellationToken ct) =>
-        ConnectWithTrustPromptAsync(Options(url, _settings.UseSecurity, UserBox.Text, PasswordBox.Password), ct);
+        ConnectWithTrustPromptAsync(Options(url, SecurityToggle.IsChecked == true, UserBox.Text, PasswordBox.Password), ct);
 
     private async Task<UaClient> ConnectWithTrustPromptAsync(UaConnectOptions options, CancellationToken ct)
     {
@@ -395,9 +397,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         var where = Uri.TryCreate(EndpointBox.Text.Trim(), UriKind.Absolute, out var uri) ? uri.Host : "";
         var window = new FindServersWindow(where) { Owner = Window.GetWindow(this) };
         if (window.ShowDialog() != true || window.Chosen == null) return;
-        EndpointBox.Text = window.Chosen;
-        if (window.Secure is bool secure) SecurityToggle.IsChecked = secure;
-        SetStatus(L.T("Took {0} from the discovery server; Connect connects to it.", window.Chosen));
+        TakeFoundServer(window.Chosen, window.Secure);
     }
 
     /// <summary>Check server: the instances below the selected node, or of the whole server, against their types.</summary>
@@ -602,7 +602,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             // Cancelled while starting, the server ends and frees its port.
             var started = await AmlServerHost.StartAsync(document, new AmlServerOptions
             {
-                Port = port, Network = network, Simulate = simulate, WithTypes = withTypes,
+                Port = port, Network = network, Simulate = simulate, WithTypes = withTypes, Policy = Policy,
                 Folders = KnownNodeSetFolders(_settings.NodeSetFolders, ModelsFolder, CloudCache, OpcfFolder, ServerNodeSetsFolder, ImportedFolder).ToList(),
             }, token);
             // Closed, or another document opened, while it started (the first start
@@ -1123,14 +1123,25 @@ public partial class OpcUaPlugin : ISupportsSelection
         var node = SelectedNode;
         var client = _client;
         if (node is not { NodeClass: "Variable" } || client == null || _busy) return;
+        if (LockedNow(PolicyAction.Write)) return;
         UaVariableInfo info;
         UaReadResult now;
+        var range = UaValueRange.None;
+        IReadOnlyList<Limit> limits = [];
         // Busy while it reads, so no other command starts meanwhile and has its busy state cleared.
         SetBusy(true, L.T("Reading '{0}' …", node.DisplayName));
         try
         {
             info = await client.DescribeVariableAsync(node.Address);
             now = await client.ReadAsync(node.Address);
+            // The unit and the ranges the dialog shows and checks; a server that cannot say has none.
+            try { range = (await client.ReadRangesAsync([node.Address]))[0]; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { PluginLog.Info($"No ranges read for {node.Address}: {ex.Message}"); }
+            if (_document is { } document)
+            {
+                try { limits = (await LimitWatch.LimitsAsync(document, client)).Where(l => l.Address == node.Address).ToList(); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { PluginLog.Info($"No limits of the model read for {node.Address}: {ex.Message}"); }
+            }
         }
         catch (Exception ex)
         {
@@ -1145,7 +1156,8 @@ public partial class OpcUaPlugin : ISupportsSelection
             SetStatus(L.T("The server lets '{0}' only be read.", node.DisplayName));
             return;
         }
-        var window = new WriteValueWindow(node.DisplayName, node.Address.ToString(), info, now.Good ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, now.Value) : "") { Owner = Window.GetWindow(this) };
+        var window = new WriteValueWindow(node.DisplayName, node.Address.ToString(), info,
+            now.Good ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, now.Value) : "", range, limits) { Owner = Window.GetWindow(this) };
         if (window.ShowDialog() != true) return;
         var text = window.Input.Text;
         SetBusy(true, L.T("Writing '{0}' …", node.DisplayName));
@@ -1161,6 +1173,12 @@ public partial class OpcUaPlugin : ISupportsSelection
             }
         }
         catch (ValueEntryException ex) { SetStatus(ValueTexts.Describe(ex)); }
+        catch (WriteAuditException ex)
+        {
+            PluginLog.Error(ex.Message);
+            SetStatus(WriteLogUnavailableText(ex));
+        }
+        catch (PolicyLockedException ex) { SetStatus(LockedText(ex.Action)); }
         catch (Exception ex)
         {
             PluginLog.Error($"Writing {node.Address} failed", ex);
@@ -1175,6 +1193,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         var item = AddressTree.SelectedItem as TreeViewItem;
         var client = _client;
         if (item?.Tag is not UaBrowseItem { NodeClass: "Method" } method || client == null || _busy) return;
+        if (LockedNow(PolicyAction.Call)) return;
         if ((item.Parent as TreeViewItem)?.Tag is not UaBrowseItem target)
         {
             SetStatus(L.T("'{0}' has no object above it in the address space to be called on.", method.DisplayName));
@@ -1424,6 +1443,7 @@ public partial class OpcUaPlugin : ISupportsSelection
     {
         var document = _document;
         if (document == null || _busy) return;
+        if (LockedNow(PolicyAction.Write)) return;
         var client = ClientFor(L.T("Write model values to the plant"));
         if (client == null) return;
         var under = ElementSelectedInEditor(document);
@@ -1464,10 +1484,14 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (invalid > 0) found += " " + L.T("{0} hold no value of the variable's type.", invalid);
         SetStatus(found);
         var scope = under == null ? L.T("all bound values") : L.T("below '{0}'", ElementPath(under));
-        var window = new ModelValuesWindow(rows, client.EndpointUrl, scope, async chosen =>
+        var window = new ModelValuesWindow(rows, NameOfServer(client), client.EndpointUrl, scope, async (chosen, stopAtRefusal, each, stop) =>
         {
-            var results = await ModelValues.WriteAsync(client, chosen);
+            // One after another, the stop looked at between two values (industry round P4).
+            var report = await ModelValues.WriteEachAsync(client, chosen, stopAtRefusal, each, stop);
+            var results = report.Results;
             foreach (var (row, result) in results) PluginLog.Info($"Write {row.ModelText} of {row.What} to {row.Address}: {result.Status}.");
+            if (report.Stopped != ModelValueStop.None)
+                PluginLog.Warn($"Writing model values stopped ({report.Stopped}{(report.Problem != null ? ": " + report.Problem : "")}); {report.NotAttempted.Count} not attempted.");
             // Written is written: comparing again failing (the server gone, say) keeps the rows as they were.
             IReadOnlyList<ModelValueRow> again;
             try { again = await ModelValues.CompareAsync(document, client, under); }
@@ -1476,12 +1500,14 @@ public partial class OpcUaPlugin : ISupportsSelection
                 PluginLog.Warn($"Comparing again after writing failed: {ex.Message}");
                 again = rows;
             }
-            return new ModelValuesWritten(again, results);
+            return new ModelValuesWritten(again, results, report.NotAttempted, report.Stopped, report.Problem);
         }) { Owner = Window.GetWindow(this) };
         await (ShowModelValues ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
         // Closed, or another document opened, while the window was open: what it says is not of this one (review 2026-12-02).
         if (_released || !ReferenceEquals(_document, document)) return;
-        SetStatus(window.Written + window.Refused > 0
+        SetStatus(window.NotAttempted > 0
+            ? L.T("Wrote {0} value(s) into the plant, {1} refused, {2} not attempted.", window.Written, window.Refused, window.NotAttempted)
+            : window.Written + window.Refused > 0
             ? L.T("Wrote {0} value(s) into the plant, {1} refused.", window.Written, window.Refused)
             : L.T("Nothing was written into the plant."));
     }
@@ -1753,7 +1779,12 @@ public partial class OpcUaPlugin : ISupportsSelection
         var palette = ThemePalette.Current(this);
         ConnectionPill.Background = connected ? palette.PillOn : palette.PillIdle;
         ConnectionPill.ToolTip = connected ? string.Join("\n", _connections.Select(c => c.Url)) : null;
+        ApplyPolicy();
     }
+
+    /// <summary>What the status line says when the write log cannot take the row before a write: nothing was written.</summary>
+    internal static string WriteLogUnavailableText(WriteAuditException ex) =>
+        L.T("Nothing was written: the write log cannot be written ({0}). Close it where it is open, or ask your administrator.", ex.Message);
 
     /// <summary>
     /// Saves a copy of the open document without the addresses of its servers,

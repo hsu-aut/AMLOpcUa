@@ -44,14 +44,15 @@ public sealed class PluginSettings
     /// <summary>The plugin's language: "en", "de", or null to follow Windows. Taken when the editor starts.</summary>
     public string? Language { get; set; }
 
-    /// <summary>Prefer a secured endpoint when connecting.</summary>
-    public bool UseSecurity { get; set; } = true;
-
     /// <summary>Receive the server's events and alarms as soon as the plugin connects.</summary>
     public bool ReceiveEvents { get; set; } = true;
 
-    /// <summary>Let an assistant read the document's bound values through the AML MCP server.</summary>
-    public bool AssistantsReadValues { get; set; } = true;
+    /// <summary>
+    /// Let an assistant read the document's bound values through the AML MCP server. Off for a new
+    /// installation (industry round P4); a file of an earlier version keeps the value it holds, which
+    /// every save wrote, so nobody's choice flips on an update.
+    /// </summary>
+    public bool AssistantsReadValues { get; set; }
 
     /// <summary>Upper bound on nodes taken in one mirror.</summary>
     public int MirrorMaxNodes { get; set; } = OpcUaAml.Server.MirrorOptions.DefaultMaxNodes;

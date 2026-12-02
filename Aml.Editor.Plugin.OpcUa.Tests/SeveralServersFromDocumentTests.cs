@@ -162,7 +162,6 @@ public class SeveralServersFromDocumentTests
         Run(async p =>
         {
             BindByAddress(p);
-            p.Plugin.Settings.UseSecurity = false;
             p.Plugin.ShowConnectAll = w =>
             {
                 seen.Ticked = w.Rows.Single().Secure.IsChecked;
@@ -230,7 +229,6 @@ public class SeveralServersFromDocumentTests
         bool? secured = null;
         Run(async p =>
         {
-            p.Plugin.Settings.UseSecurity = true;
             p.Plugin.Settings.KnownServers.Add(new KnownServer { ServerUri = Second, Url = p.Second.EndpointUrl, Secure = false });
             p.Plugin.ConnectDocumentServer = (options, ct) => { secured = options.UseSecurity; return UaClient.ConnectAsync(options, ct); };
             await p.Plugin.ConnectAllAsync();

@@ -64,7 +64,7 @@ public partial class OpcUaPlugin
     {
         var old = _aasServer;
         if (old != null && old.Port == port) await StopAasServerAsync();
-        var server = await AasHttpServer.StartAsync(port, network, EnvironmentForServerAsync);
+        var server = await AasHttpServer.StartAsync(port, network, EnvironmentForServerAsync, Policy);
         server.Log = message => PluginLog.Warn("AAS server: " + message);
         if (_aasServer is { } running && !ReferenceEquals(running, server)) await running.DisposeAsync();
         _aasServer = server;
@@ -225,7 +225,15 @@ public sealed class AasWindow : Window
         var server = _plugin.AasServer;
         _serve.Content = server == null ? L.T("Serve live") : L.T("Stop serving");
         _serve.IsEnabled = server != null || (_element != null && _plugin.AnyConnected);
-        _network.IsEnabled = server == null;
+        // Serving to the network may be locked by the administrator (industry round P4).
+        var locked = !_plugin.Policy.Allows(PolicyAction.NetworkServe);
+        _network.IsEnabled = server == null && !locked;
+        if (locked)
+        {
+            _network.IsChecked = false;
+            _network.ToolTip = OpcUaPlugin.LockedReason;
+            ToolTipService.SetShowOnDisabled(_network, true);
+        }
         _addresses.Visibility = server == null ? Visibility.Collapsed : Visibility.Visible;
         // The version served stays until stopped; the choice above is free for saving (cleanup 2026-12-01).
         _addresses.Text = server == null ? "" : L.T("Base address: {0}", string.Join("\n", server.Urls))

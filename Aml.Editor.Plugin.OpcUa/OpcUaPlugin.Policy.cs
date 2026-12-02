@@ -1,0 +1,174 @@
+// Writing to the plant, safely (industry round, P4): the administrator's lock
+// (%ProgramData%\AMLOpcUa\policy.json) greys what it locks and says why; the write
+// log opens from the Settings menu; Secure is remembered for each server, never as a
+// default for others; a connection without security is asked for once.
+
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using Aml.Editor.Plugin.OpcUa.Diagnostics;
+using Aml.Editor.Plugin.OpcUa.Localization;
+using OpcUaAml.Server;
+
+namespace Aml.Editor.Plugin.OpcUa;
+
+public partial class OpcUaPlugin
+{
+    private AdminPolicy _policy = AdminPolicy.Machine;
+
+    /// <summary>What the administrator allows; the policy of this computer, read once. Tests set another.</summary>
+    internal AdminPolicy Policy
+    {
+        get => _policy;
+        set
+        {
+            _policy = value;
+            UpdateServerState();
+        }
+    }
+
+    /// <summary>What a locked command says, in the user's language.</summary>
+    internal static string LockedReason => L.T("Locked by your administrator (policy.json)");
+
+    /// <summary>The tooltips the commands have when nothing locks them, kept while a lock shows its reason.</summary>
+    private readonly Dictionary<FrameworkElement, object?> _ownToolTips = new();
+
+    /// <summary>What the log says of the policy at start: what it locks, and what was wrong with the file; null without one.</summary>
+    internal static string? PolicyNote(AdminPolicy policy)
+    {
+        if (!policy.Present) return null;
+        var locked = policy.Locked.Count == 0 ? "nothing locked" : "locked: " + string.Join(", ", policy.Locked.Select(a => AdminPolicy.Keys[a]));
+        return $"Administrator policy {policy.Path}: {locked}." + (policy.Problem != null ? " " + policy.Problem : "");
+    }
+
+    private static int _writeLogHeard;
+
+    /// <summary>At start: what the administrator's policy locks (a broken file as a warning), and where the write log is.</summary>
+    private void LogPolicyAndWriteLog()
+    {
+        if (PolicyNote(Policy) is { } note)
+        {
+            if (Policy.Problem != null) PluginLog.Warn(note);
+            else PluginLog.Info(note);
+        }
+        PluginLog.Info($"Write log: {WriteAudit.DefaultFolder}");
+        // A row after a write that could not be written: the row before stays, the log says why.
+        if (Interlocked.Exchange(ref _writeLogHeard, 1) == 0) WriteAudit.Trouble += text => PluginLog.Warn(text);
+    }
+
+    /// <summary>Greys <paramref name="element"/> when <paramref name="action"/> is locked, its tooltip then the reason.</summary>
+    private void ApplyLock(FrameworkElement element, PolicyAction action)
+    {
+        if (Policy.Allows(action))
+        {
+            if (_ownToolTips.Remove(element, out var own)) element.ToolTip = own;
+            return;
+        }
+        if (!_ownToolTips.ContainsKey(element)) _ownToolTips[element] = element.ToolTip;
+        element.IsEnabled = false;
+        element.ToolTip = LockedReason;
+        ToolTipService.SetShowOnDisabled(element, true);
+    }
+
+    /// <summary>The commands the policy locks, after UpdateServerState set what the connection allows.</summary>
+    private void ApplyPolicy()
+    {
+        ApplyLock(WriteButton, PolicyAction.Write);
+        ApplyLock(WriteModelButton, PolicyAction.Write);
+        ApplyLock(CallButton, PolicyAction.Call);
+        ApplyLock(AcknowledgeButton, PolicyAction.Acknowledge);
+        ApplyLock(ServeNetworkBox, PolicyAction.NetworkServe);
+        if (!Policy.Allows(PolicyAction.NetworkServe)) ServeNetworkBox.IsChecked = false;
+        if (!Policy.Allows(PolicyAction.Insecure)) SecurityToggle.IsChecked = true;
+        ApplyLock(SecurityToggle, PolicyAction.Insecure);
+    }
+
+    /// <summary>True, with the reason in the status line, when the administrator locked <paramref name="action"/>.</summary>
+    private bool LockedNow(PolicyAction action)
+    {
+        if (Policy.Allows(action)) return false;
+        SetStatus(LockedText(action));
+        return true;
+    }
+
+    internal static string LockedText(PolicyAction action) => LockedReason + ": " + action switch
+    {
+        PolicyAction.Write => L.T("writing values."),
+        PolicyAction.Call => L.T("calling methods."),
+        PolicyAction.Acknowledge => L.T("acknowledging alarms."),
+        PolicyAction.Insecure => L.T("connections without security."),
+        _ => L.T("serving to the network."),
+    };
+
+    /// <summary>For tests: opens a folder; Explorer otherwise.</summary>
+    internal Action<string>? OpenFolder { get; set; }
+
+    /// <summary>Settings › Open write log: the folder of the monthly files, made if none was written yet.</summary>
+    private void WriteLogButton_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = WriteAudit.DefaultFolder;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            if (OpenFolder != null) OpenFolder(folder);
+            else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            PluginLog.Warn($"The write log folder {folder} could not be opened: {ex.Message}");
+            SetStatus(L.T("The write log is in {0}; the folder could not be opened: {1}", folder, ex.Message));
+        }
+    }
+
+    /// <summary>For tests: answers the question before a connection without security; true connects.</summary>
+    internal Func<string, bool>? AskUnsecured { get; set; }
+
+    /// <summary>For the tests as a whole: the answer when a plugin has no <see cref="AskUnsecured"/> of its own.</summary>
+    internal static Func<string, bool>? UnsecuredAnswer { get; set; }
+
+    /// <summary>Asked by the client, on a thread of its own, before a session without security: once per connection.</summary>
+    private Task<bool> ConfirmUnsecuredAsync(string url) => Dispatcher.InvokeAsync(() =>
+    {
+        var answer = AskUnsecured ?? UnsecuredAnswer;
+        var yes = answer != null ? answer(url) : DialogKit.Confirm(Window.GetWindow(this), "", DialogKit.Danger,
+            L.T("Connect without security?"),
+            L.T("This connection to {0} is not signed or encrypted: whoever can listen on the network between this computer and the server reads the values, and could change what is written. Connect only in a network where that is acceptable.", url),
+            L.T("Connect without security"), risky: true);
+        PluginLog.Info(yes ? $"Connecting to {url} without security, as the user confirmed." : $"Connecting to {url} without security declined.");
+        return yes;
+    }).Task;
+
+    /// <summary>Whether to connect to <paramref name="url"/> secured: as it was connected before, else secured.</summary>
+    private bool SecureFor(string url)
+    {
+        if (!Policy.Allows(PolicyAction.Insecure)) return true;
+        var known = _settings.KnownServers.FirstOrDefault(k => SameAddress(k.Url, url));
+        return known?.Secure ?? true;
+    }
+
+    /// <summary>Secure follows the address typed or chosen: off only for a server connected without security before.</summary>
+    private void FollowSecurityOfEndpoint()
+    {
+        SecurityToggle.IsChecked = SecureFor(EndpointBox.Text.Trim());
+        DependencyPropertyDescriptor.FromProperty(ComboBox.TextProperty, typeof(ComboBox))
+            .AddValueChanged(EndpointBox, (_, _) =>
+            {
+                if (_client == null) SecurityToggle.IsChecked = SecureFor(EndpointBox.Text.Trim());
+            });
+    }
+
+    /// <summary>
+    /// An endpoint taken from Find servers: into the endpoint box. A secured one ticks Secure; an unsecured
+    /// one leaves it as it is and says so, never unticking it behind the user's back.
+    /// </summary>
+    internal void TakeFoundServer(string url, bool? secure)
+    {
+        EndpointBox.Text = url;
+        if (secure == true) SecurityToggle.IsChecked = true;
+        if (secure == false && SecurityToggle.IsChecked == true)
+            SetStatus(L.T("Took {0} from the discovery server. That endpoint is not secured; Secure stays ticked, so Connect takes a secured endpoint of the server if it offers one. To use this one, untick Secure: you are asked before it connects.", url));
+        else
+            SetStatus(L.T("Took {0} from the discovery server; Connect connects to it.", url));
+    }
+}

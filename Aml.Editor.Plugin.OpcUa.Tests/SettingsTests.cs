@@ -19,6 +19,8 @@ internal static class TestSettingsFolder
         PluginSettings.Folder = Directory.CreateTempSubdirectory("opcuaaml-plugin-settings-").FullName;
         // What the tests write into practice plants is not the user's to keep.
         OpcUaAml.Server.WriteAudit.DefaultFolder = Directory.CreateTempSubdirectory("opcuaaml-plugin-audit-").FullName;
+        // Connections without security to the tests' plants connect without a window; SafeWritingPluginTests asks.
+        OpcUaPlugin.UnsecuredAnswer = _ => true;
     }
 }
 

@@ -74,6 +74,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         catch (Exception ex) { PluginLog.Warn($"The versions could not be read: {ex.Message}"); }
         PluginLog.Info($"Built-in NodeSets: {NodeSetCatalog.BundledFolder}");
         if (settingsProblem != null) PluginLog.Warn(settingsProblem);
+        LogPolicyAndWriteLog();
         PluginErrors.Install(Dispatcher, ex =>
         {
             PluginLog.Error("Unexpected error", ex);

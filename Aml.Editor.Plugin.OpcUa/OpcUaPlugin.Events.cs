@@ -332,6 +332,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
     private async void AcknowledgeButton_Click(object sender, RoutedEventArgs e)
     {
         if (_client == null || EventList.SelectedItem is not EventRowView view || !_events.CanAcknowledge(view.Row)) return;
+        if (LockedNow(PolicyAction.Acknowledge)) return;
         var window = new AcknowledgeWindow(view.Row, _events.ActiveSince(view.Row)) { Owner = Window.GetWindow(this) };
         if (window.ShowDialog() != true) return;
         await AcknowledgeRowAsync(view.Row, window.Comment.Text);
@@ -361,13 +362,19 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         var shown = row.Event;
         try
         {
-            var answer = await client.AcknowledgeAsync(condition, shown.EventId, comment);
+            var answer = await client.AcknowledgeAsync(condition, shown.EventId, comment, shown.ConditionName ?? shown.SourceName);
             PluginLog.Info($"Acknowledge {shown.ConditionName} ({condition}): {answer.Status}.");
             SetStatus(AcknowledgeText(answer, shown));
         }
         catch (Exception) when (_released)
         {
         }
+        catch (WriteAuditException ex)
+        {
+            PluginLog.Error(ex.Message);
+            SetStatus(WriteLogUnavailableText(ex));
+        }
+        catch (PolicyLockedException ex) { SetStatus(LockedText(ex.Action)); }
         catch (Exception ex)
         {
             PluginLog.Error("Acknowledging failed", ex);
@@ -490,6 +497,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         ReceiveEventsItem.Visibility = _settings.ReceiveEvents || !Shown(PluginFeature.Events) ? Visibility.Collapsed : Visibility.Visible;
         ReceiveEventsItem.IsEnabled = connected && _connections.Any(c => !_eventSubscriptions.ContainsKey(c.Client)) && !_eventsStarting && !_busy;
         AcknowledgeButton.IsEnabled = connected && EventList.SelectedItem is EventRowView view && _events.CanAcknowledge(view.Row);
+        ApplyLock(AcknowledgeButton, PolicyAction.Acknowledge);
         SaveEventsButton.IsEnabled = _events.Count > 0;
         // Receive events comes and goes with its setting; More ▾ with it.
         TidyMenus();
