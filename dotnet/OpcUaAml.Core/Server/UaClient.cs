@@ -60,6 +60,12 @@ public sealed class UaConnectOptions
     /// for a hundred publishing intervals (50 s for a watch at 500 ms). Shorter for tests.
     /// </summary>
     public int? SubscriptionLifetimeMs { get; init; }
+
+    /// <summary>
+    /// How often, while connected, nodes the server refused to watch (a node a download removed,
+    /// a namespace an online change has not added yet) are asked for again.
+    /// </summary>
+    public int RefusedRecheckMs { get; init; } = 30000;
 }
 
 public sealed class UaConnectionException : Exception
@@ -71,6 +77,9 @@ public sealed class UaConnectionException : Exception
 
     /// <summary>The request was not sent: the connection is lost and being restored.</summary>
     public bool Reconnecting { get; init; }
+
+    /// <summary>The request was not sent: the connection was refused for good when it was to be restored.</summary>
+    public UaRefusal Refusal { get; init; }
 }
 
 /// <summary>A server's certificate, as the user checks it before trusting it.</summary>
@@ -633,16 +642,9 @@ public sealed partial class UaClient : IAsyncDisposable
         var tracked = new Tracked { OnRefused = onChange };
         foreach (var address in addresses)
         {
-            NodeId nodeId;
-            try { nodeId = ToNodeId(address); }
-            catch (FormatException ex)
-            {
-                refused.Add(new UaReadResult(address, null, null, false, ex.Message));
-                continue;
-            }
             var item = new MonitoredItem(telemetry, new MonitoredItemOptions
             {
-                StartNodeId = nodeId,
+                StartNodeId = NodeId.Null,
                 AttributeId = Attributes.Value,
                 SamplingInterval = publishingIntervalMs,
                 QueueSize = 1,
@@ -652,22 +654,37 @@ public sealed partial class UaClient : IAsyncDisposable
             var captured = address;
             // Its address, so the item can be made again with another namespace table.
             item.Handle = address;
-            item.Notification += (_, e) =>
+            item.Notification += (monitored, e) =>
             {
-                if (tracked.Ended || e.NotificationValue is not MonitoredItemNotification n) return;
+                // Only from the subscription verified: none while the connection is being restored.
+                if (!tracked.Accepts(monitored) || e.NotificationValue is not MonitoredItemNotification n) return;
                 var dv = n.Value;
                 onChange(new UaReadResult(captured, Portable(dv.Value, _session.NamespaceUris), dv.WrappedValue.TypeInfo?.BuiltInType.ToString(),
                     StatusCode.IsGood(dv.StatusCode), StatusCode.LookupSymbolicId(dv.StatusCode.Code) ?? dv.StatusCode.ToString()));
             };
+            try
+            {
+                item.StartNodeId = ToNodeId(address);
+            }
+            catch (FormatException ex)
+            {
+                // A namespace the server lacks now: kept aside, and made once the server has it.
+                tracked.Pending.Add(item);
+                tracked.Told.Add(address);
+                refused.Add(new UaReadResult(address, null, null, false, ex.Message));
+                continue;
+            }
             subscription.AddItem(item);
             items.Add((item, address));
         }
         // Refused by the server, it is not left behind on the session.
         var (_, watch) = await CreateTrackedAsync(subscription, tracked, ct).ConfigureAwait(false);
-        // An item the server did not create sends nothing, ever.
+        // An item the server did not create sends nothing until it is asked for again and created
+        // (now and then while connected, RefusedRecheckMs).
         foreach (var (item, address) in items)
         {
             if (item.Status.Error is not { } error || !ServiceResult.IsBad(error)) continue;
+            tracked.Told.Add(address);
             refused.Add(new UaReadResult(address, null, null, false,
                 StatusCode.LookupSymbolicId(error.StatusCode.Code) ?? error.StatusCode.ToString()));
         }
@@ -795,23 +812,31 @@ public sealed partial class UaClient : IAsyncDisposable
         return referenceType.ToString();
     }
 
-    /// <summary>Ends the session; a reconnect under way stops, and none is attempted any more.</summary>
+    /// <summary>
+    /// Ends the session; a reconnect under way stops, and none is attempted any more. A server
+    /// that does not answer is not waited for: it keeps the session until its timeout.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         bool reachable;
+        ReconnectHandler? handler;
+        ISession session;
         lock (_stateLock)
         {
             if (_disposed) return;
             _disposed = true;
             reachable = _state.Reachable;
+            handler = _reconnect;
+            _reconnect = null;
+            // Read once disposed: a session the handler makes anew from now on is closed by it (OnReconnected).
+            session = _session;
         }
-        var handler = _reconnect;
-        _reconnect = null;
+        foreach (var tracked in TrackedNow()) tracked.Ended = true;
+        _disposing.Cancel();
+        if (_recheck != null) await _recheck.DisposeAsync().ConfigureAwait(false);
         handler?.CancelReconnect();
         handler?.Dispose();
-        var session = _session;
         session.KeepAlive -= OnKeepAlive;
-        // A server that does not answer is not waited for.
         if (reachable)
         {
             try { await session.CloseAsync(2000, true, CancellationToken.None).ConfigureAwait(false); }

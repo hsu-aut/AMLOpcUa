@@ -2,13 +2,19 @@
 // switch rebooted, a Wi-Fi gone for a minute: the client keeps trying, with the
 // stack's SessionReconnectHandler, from one second up to thirty between
 // attempts, until it is disposed. The handler reactivates the session on a new
-// channel, or makes a new session and creates its subscriptions there. What the
+// channel, or makes a new session and creates its subscriptions there. A new
+// session is checked before it is used: the same server (its ApplicationUri)
+// with the same certificate, else the connection is refused for good. What the
 // handler leaves to the client is done here once the server answers again: the
 // namespace table read anew, each subscription asked whether the server still
 // has it (a session can outlive its subscriptions: the "green dot, frozen
-// values" case) and made again where not, and the alarms still open asked for
-// again (ConditionRefresh) where events were lost. Whoever passed a callback
-// to WatchAsync or SubscribeEventsAsync keeps receiving through it.
+// values" case) and made again where not, values sent anew, and the alarms still
+// open asked for again (ConditionRefresh). Only when every subscription is
+// verified is the connection restored; a restore that fails is tried again.
+// Until then nothing a subscription receives is passed on: a subscription the
+// stack made anew may watch other nodes when the namespace indexes moved.
+// Whoever passed a callback to WatchAsync or SubscribeEventsAsync keeps
+// receiving through it.
 
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
@@ -19,7 +25,7 @@ using OpcUaAml.Addressing;
 
 namespace OpcUaAml.Server;
 
-/// <summary>Whether a connection is up, lost and being restored, or up again after a loss.</summary>
+/// <summary>Whether a connection is up, lost and being restored, up again after a loss, or refused for good.</summary>
 public enum UaConnectionKind
 {
     /// <summary>Connected, and never lost since.</summary>
@@ -30,11 +36,33 @@ public enum UaConnectionKind
 
     /// <summary>Connected again after a loss; values go on.</summary>
     Restored,
+
+    /// <summary>
+    /// Not restored, and not tried any more: another server answers at the address, or the
+    /// server's certificate changed or is not trusted (<see cref="UaConnectionState.Refusal"/>).
+    /// Connecting again is up to the user.
+    /// </summary>
+    Refused,
+}
+
+/// <summary>Why a connection was refused when it was to be restored.</summary>
+public enum UaRefusal
+{
+    None,
+
+    /// <summary>Another server (another ApplicationUri) answers at the address.</summary>
+    OtherServer,
+
+    /// <summary>The server shows another certificate than when it was connected.</summary>
+    CertificateChanged,
+
+    /// <summary>The server's certificate is not trusted (any more).</summary>
+    CertificateNotTrusted,
 }
 
 /// <summary>The state of a connection, as <see cref="UaClient.ConnectionStateChanged"/> reports it.</summary>
-/// <param name="Kind">Up, being restored, or up again.</param>
-/// <param name="SinceUtc">Since when: the connection made, lost, or restored.</param>
+/// <param name="Kind">Up, being restored, up again, or refused.</param>
+/// <param name="SinceUtc">Since when: the connection made, lost, restored or refused.</param>
 public sealed record UaConnectionState(UaConnectionKind Kind, DateTime SinceUtc)
 {
     /// <summary>While reconnecting, the attempt under way or due (1 for the first); after it, the attempts it took.</summary>
@@ -46,11 +74,17 @@ public sealed record UaConnectionState(UaConnectionKind Kind, DateTime SinceUtc)
     /// <summary>Restored: how long the connection was lost.</summary>
     public TimeSpan Outage { get; init; }
 
-    /// <summary>The status the loss was noticed by (BadSecureChannelClosed, BadTimeout …).</summary>
+    /// <summary>
+    /// The status the loss was noticed by (BadSecureChannelClosed, BadTimeout …), the last attempt to restore
+    /// failed with, or, refused, what was found (the other server's ApplicationUri, the certificate's status).
+    /// </summary>
     public string? Reason { get; init; }
 
-    /// <summary>Whether the server answers: not while reconnecting.</summary>
-    public bool Reachable => Kind != UaConnectionKind.Reconnecting;
+    /// <summary>Refused: why.</summary>
+    public UaRefusal Refusal { get; init; }
+
+    /// <summary>Whether the server answers: not while reconnecting, nor once refused.</summary>
+    public bool Reachable => Kind is UaConnectionKind.Connected or UaConnectionKind.Restored;
 }
 
 public sealed partial class UaClient
@@ -59,19 +93,37 @@ public sealed partial class UaClient
     private UaConnectionState _state = new(UaConnectionKind.Connected, DateTime.UtcNow);
     private ReconnectHandler? _reconnect;
     private volatile bool _disposed;
+    private readonly CancellationTokenSource _disposing = new();
 
     /// <summary>The handler was asked to reconnect and has not called back yet.</summary>
     private bool _handlerRunning;
 
+    /// <summary>Counts the restores begun: a restore that is not the newest ends.</summary>
+    private int _restoreGeneration;
+
     private Task _restoring = Task.CompletedTask;
+
+    /// <summary>One restore at a time.</summary>
+    private readonly SemaphoreSlim _restoreGate = new(1, 1);
 
     /// <summary>Creating, ending and checking subscriptions, one at a time.</summary>
     private readonly SemaphoreSlim _subscriptionGate = new(1, 1);
 
+    /// <summary>The subscriptions of this client, whatever subscription object of the stack stands for each now.</summary>
+    private readonly List<Tracked> _tracked = new();
+
     /// <summary>The namespace table the subscriptions' NodeIds were made with.</summary>
     private string[] _tableBefore = [];
 
-    /// <summary>Up, being restored, or up again.</summary>
+    /// <summary>Who answered when the client connected: a new session must be with the same server.</summary>
+    private string? _serverUriAtConnect, _applicationUriAtConnect, _certificateAtConnect;
+
+    private Timer? _recheck;
+
+    /// <summary>For tests: runs before each subscription is checked in a restore; what it throws fails that subscription.</summary>
+    internal Func<Subscription, Task>? BeforeSubscriptionCheck { get; set; }
+
+    /// <summary>Up, being restored, up again, or refused.</summary>
     public UaConnectionState ConnectionState { get { lock (_stateLock) return _state; } }
 
     /// <summary>Raised, on a thread of the stack, when <see cref="ConnectionState"/> changes, also for each new attempt.</summary>
@@ -101,6 +153,8 @@ public sealed partial class UaClient
         {
             if (_disposed) return;
             before = _state;
+            // Refused is for good.
+            if (before.Kind == UaConnectionKind.Refused) return;
             after = _state = change(before);
         }
         if (ReferenceEquals(before, after)) return;
@@ -111,11 +165,23 @@ public sealed partial class UaClient
     private void StartFollowing(ISession session, UaConnectOptions options)
     {
         _tableBefore = session.NamespaceUris.ToArray();
+        _serverUriAtConnect = session.ServerUris.Count > 0 ? session.ServerUris.GetString(0) : null;
+        _applicationUriAtConnect = session.Endpoint?.Server?.ApplicationUri;
+        _certificateAtConnect = Thumbprint(session.Endpoint?.ServerCertificate);
         session.KeepAliveInterval = options.KeepAliveIntervalMs;
         session.KeepAlive += OnKeepAlive;
+        // Every session the stack makes anew is made by this factory: it is checked there before it is used.
+        if (session is Session own) own.SessionFactory = new GuardedSessionFactory(this, session.MessageContext.Telemetry);
         _reconnect = new ReconnectHandler(new ForwardingTelemetry(session.MessageContext.Telemetry, Log),
             options.MaxReconnectPeriodMs, OnAttemptScheduled);
+        _recheck = new Timer(_ => _ = RecheckRefusedAsync(), null, options.RefusedRecheckMs, options.RefusedRecheckMs);
     }
+
+    private static string? Thumbprint(byte[]? certificate) =>
+        certificate is { Length: > 0 } raw ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw)) : null;
+
+    /// <summary>The current session, for the classes of this library: a request while the connection is not up fails at once.</summary>
+    internal ISession OnlineSession => Online;
 
     /// <summary>
     /// The current session, for a request. While the connection is being restored a request
@@ -130,20 +196,33 @@ public sealed partial class UaClient
                 throw new UaConnectionException(
                     $"The connection to {EndpointUrl} was lost at {state.SinceUtc.ToLocalTime():HH:mm:ss}; it is being restored " +
                     $"(attempt {Math.Max(1, state.Attempt)}). Try again once it is back.") { Reconnecting = true };
+            if (state.Kind == UaConnectionKind.Refused)
+                throw new UaConnectionException(RefusalText(state)) { Refusal = state.Refusal };
             return _session;
         }
     }
+
+    private string RefusalText(UaConnectionState state) => state.Refusal switch
+    {
+        UaRefusal.OtherServer => $"Another server answers at {EndpointUrl} ({state.Reason}); the connection was not restored. Connect again to use it.",
+        UaRefusal.CertificateChanged => $"The certificate of the server at {EndpointUrl} changed; the connection was not restored. Connect again to check the new one.",
+        _ => $"The certificate of the server at {EndpointUrl} is not trusted ({state.Reason}); the connection was not restored. Connect again to check it.",
+    };
 
     private void OnKeepAlive(ISession session, KeepAliveEventArgs e)
     {
         if (_disposed || !ReferenceEquals(session, _session) || ServiceResult.IsGood(e.Status)) return;
         var reason = e.Status == null ? "Bad" : Symbol(e.Status.StatusCode);
-        var handler = _reconnect;
+        ReconnectHandler? handler;
         lock (_stateLock)
         {
-            if (_disposed || handler == null || _handlerRunning) return;
+            handler = _reconnect;
+            if (_disposed || handler == null || _handlerRunning || _state.Kind == UaConnectionKind.Refused) return;
             _handlerRunning = true;
+            _restoreGeneration++;
         }
+        // Nothing received is passed on until the restore has verified where it comes from.
+        foreach (var tracked in TrackedNow()) tracked.Verified = null;
         Log($"{EndpointUrl}: keep-alive failed ({reason}); restoring the connection.");
         // The loss is told now, as the first attempt; the handler's scheduling of that attempt then says
         // nothing more. A loss during the restore of the last one is the same outage: since and attempts go on.
@@ -158,10 +237,15 @@ public sealed partial class UaClient
             handler.BeginReconnect(session, _options.ReconnectPeriodMs, OnReconnected);
             e.CancelKeepAlive = true;
         }
-        catch (ServiceResultException) when (_disposed)
+        catch (ServiceResultException) when (_disposed || ConnectionState.Kind == UaConnectionKind.Refused)
         {
-            // Disposed meanwhile: nothing to restore.
+            // Disposed or refused meanwhile: nothing to restore.
         }
+    }
+
+    private Tracked[] TrackedNow()
+    {
+        lock (_tracked) return _tracked.ToArray();
     }
 
     /// <summary>The handler scheduled an attempt: the first after the loss, or the next after one failed.</summary>
@@ -183,31 +267,99 @@ public sealed partial class UaClient
 
     private void OnReconnected(object? sender, EventArgs e)
     {
-        var handler = _reconnect;
-        var fresh = handler?.Session;
-        lock (_stateLock) _handlerRunning = false;
+        // The session the handler holds, even when this client was disposed meanwhile: a session made
+        // anew by an attempt that was under way then is closed, not left on the server.
+        var fresh = (sender as SessionReconnectHandler)?.Session;
         if (fresh == null) return;
-        if (_disposed)
+        ISession? old = null, orphan = null;
+        bool newSession;
+        int generation;
+        lock (_stateLock)
         {
-            if (!ReferenceEquals(fresh, _session)) DisposeQuietly(fresh);
+            _handlerRunning = false;
+            newSession = !ReferenceEquals(fresh, _session);
+            if (_disposed || _state.Kind == UaConnectionKind.Refused)
+            {
+                if (newSession) orphan = fresh;
+            }
+            else if (newSession)
+            {
+                old = _session;
+                TakeRecreatedSession(fresh);
+            }
+            generation = _restoreGeneration;
+        }
+        if (orphan != null)
+        {
+            _ = CloseQuietlyAsync(orphan);
             return;
         }
-        var newSession = !ReferenceEquals(fresh, _session);
-        if (newSession) TakeRecreatedSession(fresh);
-        _restoring = RestoreAsync(newSession);
+        if (_disposed || ConnectionState.Kind == UaConnectionKind.Refused) return;
+        if (old != null)
+        {
+            old.KeepAlive -= OnKeepAlive;
+            DisposeQuietly(old);
+        }
+        _restoring = RestoreLoopAsync(newSession, generation);
     }
 
     /// <summary>
     /// The one place a session the stack made anew (not the old one reactivated) becomes this
-    /// client's: whatever a new session must pass before it is used belongs here.
+    /// client's; it was checked by <see cref="CheckRecreatedSessionAsync"/> before. Called under the state lock.
     /// </summary>
     private void TakeRecreatedSession(ISession fresh)
     {
-        var old = _session;
         // The new session has the old one's handlers, ours among them, and copies of its subscriptions.
         _session = fresh;
-        old.KeepAlive -= OnKeepAlive;
-        DisposeQuietly(old);
+    }
+
+    /// <summary>
+    /// Whether a session the stack made anew may be used: the server that answers is the one
+    /// connected to (its ApplicationUri, as the server says it and as its endpoint does) and shows
+    /// the certificate it showed then, where the connection is secured. The stack makes a new
+    /// session with whatever answers at the address, after it read the endpoints there anew.
+    /// Every new session the stack makes passes here (<see cref="GuardedSessionFactory"/>), before
+    /// anything is read or received through it.
+    /// </summary>
+    /// <returns>Null when it may be used; else why not and what was found.</returns>
+    private Task<(UaRefusal Refusal, string Found)?> CheckRecreatedSessionAsync(ISession fresh)
+    {
+        var serverUri = fresh.ServerUris.Count > 0 ? fresh.ServerUris.GetString(0) : null;
+        var applicationUri = fresh.Endpoint?.Server?.ApplicationUri;
+        (UaRefusal, string)? refusal = null;
+        if (_serverUriAtConnect != null && serverUri != null && !OwnApplicationUris.Same(_serverUriAtConnect, serverUri))
+            refusal = (UaRefusal.OtherServer, serverUri);
+        else if (_applicationUriAtConnect != null && applicationUri != null && !OwnApplicationUris.Same(_applicationUriAtConnect, applicationUri))
+            refusal = (UaRefusal.OtherServer, applicationUri);
+        else if (fresh.Endpoint?.SecurityMode is MessageSecurityMode.Sign or MessageSecurityMode.SignAndEncrypt
+                 && _certificateAtConnect != null && Thumbprint(fresh.Endpoint.ServerCertificate) is { } now && now != _certificateAtConnect)
+            refusal = (UaRefusal.CertificateChanged, now);
+        return Task.FromResult(refusal);
+    }
+
+    /// <summary>The connection is not restored, for good: the handler stops, requests fail saying why.</summary>
+    private void Refuse(UaRefusal refusal, string found)
+    {
+        ReconnectHandler? handler;
+        lock (_stateLock)
+        {
+            if (_disposed || _state.Kind == UaConnectionKind.Refused) return;
+            handler = _reconnect;
+            _reconnect = null;
+            _handlerRunning = false;
+        }
+        handler?.CancelReconnect();
+        handler?.Dispose();
+        // The old session's channel may lead to the server refused: nothing is left open to it.
+        var current = _session;
+        current.KeepAlive -= OnKeepAlive;
+        _ = Task.Run(() => DisposeQuietly(current));
+        UaConnectionState? refused = null;
+        SetState(s => refused = new UaConnectionState(UaConnectionKind.Refused, DateTime.UtcNow)
+        {
+            Attempt = s.Attempt, Reason = found, Refusal = refusal,
+        });
+        if (refused != null) Log($"{EndpointUrl}: {RefusalText(refused)}");
     }
 
     private static void DisposeQuietly(ISession session)
@@ -216,106 +368,254 @@ public sealed partial class UaClient
         catch (Exception) { /* a session of a lost connection */ }
     }
 
-    /// <summary>What the handler leaves to the client once the server answers again.</summary>
-    private async Task RestoreAsync(bool newSession)
+    /// <summary>Ends a session on its server too, so it does not hold one of the server's sessions until its timeout.</summary>
+    private static async Task CloseQuietlyAsync(ISession session)
     {
-        var session = _session;
-        var reports = new List<(Tracked Tracked, UaReadResult Result)>();
-        using var timeout = new CancellationTokenSource(Math.Max(10_000, 4 * _options.OperationTimeoutMs));
+        await Task.Yield();
+        try { await session.CloseAsync(2000, true, CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception) { /* the server may be gone again */ }
+        DisposeQuietly(session);
+    }
+
+    /// <summary>
+    /// What the handler leaves to the client once the server answers again, tried until every
+    /// subscription is verified (from one second, doubling, up to the longest reconnect period):
+    /// the connection is restored only then. A new loss, a newer restore or disposing ends it.
+    /// </summary>
+    private async Task RestoreLoopAsync(bool newSession, int generation)
+    {
+        try { await _restoreGate.WaitAsync(_disposing.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
         try
         {
-            await session.FetchNamespaceTablesAsync(timeout.Token).ConfigureAwait(false);
-            var table = session.NamespaceUris.ToArray();
-            var moved = _tableBefore.Where((uri, i) => i >= table.Length || table[i] != uri).Any();
-            if (moved) Log($"{EndpointUrl}: the server's namespace table changed while it was away; its subscriptions are made anew.");
-            await _subscriptionGate.WaitAsync(timeout.Token).ConfigureAwait(false);
-            try
+            var delay = _options.ReconnectPeriodMs;
+            while (true)
             {
-                foreach (var subscription in session.Subscriptions.ToList())
+                if (!StillRestoring(generation)) return;
+                string? failure;
+                using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(_disposing.Token))
                 {
-                    if (_disposed) return;
-                    if (subscription.Handle is Tracked tracked)
-                        await CheckAsync(session, subscription, tracked, newSession, moved, reports, timeout.Token).ConfigureAwait(false);
+                    timeout.CancelAfter(Math.Max(10_000, 4 * _options.OperationTimeoutMs));
+                    try { failure = await RestoreOnceAsync(_session, timeout.Token).ConfigureAwait(false); }
+                    catch (Exception ex) when (!_disposed) { failure = Describe(ex); }
+                    catch (Exception) { return; }
                 }
+                if (!StillRestoring(generation)) return;
+                if (failure == null)
+                {
+                    Restored(newSession);
+                    return;
+                }
+                Log($"{EndpointUrl}: restoring the subscriptions failed ({failure}); trying again in {delay / 1000.0:0.#} s.");
+                SetState(s => s.Kind == UaConnectionKind.Reconnecting ? s with { Attempt = s.Attempt + 1, Reason = failure } : s);
+                try { await Task.Delay(delay, _disposing.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+                delay = Math.Min(delay * 2, Math.Max(_options.ReconnectPeriodMs, _options.MaxReconnectPeriodMs));
             }
-            finally
-            {
-                _subscriptionGate.Release();
-            }
-            _tableBefore = table;
         }
-        catch (Exception ex) when (!_disposed)
+        finally
         {
-            Log($"{EndpointUrl}: restoring the subscriptions failed: {ex.Message}");
+            _restoreGate.Release();
         }
-        catch (Exception)
-        {
-            return;
-        }
-        foreach (var (tracked, result) in reports)
-            if (!tracked.Ended) tracked.OnRefused?.Invoke(result);
+    }
 
-        bool lostAgain;
-        lock (_stateLock) lostAgain = _handlerRunning;
-        // Lost again meanwhile: the next restore says so.
-        if (lostAgain || _disposed) return;
+    private bool StillRestoring(int generation)
+    {
+        lock (_stateLock)
+            return !_disposed && !_handlerRunning && generation == _restoreGeneration && _state.Kind == UaConnectionKind.Reconnecting;
+    }
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        ServiceResultException s => Symbol(s.StatusCode),
+        OperationCanceledException => "BadTimeout",
+        _ => ex.Message,
+    };
+
+    private void Restored(bool newSession)
+    {
         var now = DateTime.UtcNow;
         UaConnectionState? restored = null;
-        SetState(s => restored = new UaConnectionState(UaConnectionKind.Restored, now)
+        SetState(s => s.Kind != UaConnectionKind.Reconnecting ? s : restored = new UaConnectionState(UaConnectionKind.Restored, now)
         {
-            Attempt = s.Attempt, NewSession = newSession, Reason = s.Reason,
-            Outage = s.Kind == UaConnectionKind.Reconnecting ? now - s.SinceUtc : TimeSpan.Zero,
+            Attempt = s.Attempt, NewSession = newSession, Reason = s.Reason, Outage = now - s.SinceUtc,
         });
         if (restored != null)
             Log($"{EndpointUrl}: connection restored after {restored.Outage.TotalSeconds:0} s, " +
                 (newSession ? "with a new session." : "the session kept."));
     }
 
-    /// <summary>
-    /// Whether the server still has <paramref name="subscription"/> with all its items;
-    /// made again where not. Events lost meanwhile are asked for again.
-    /// </summary>
-    private async Task CheckAsync(ISession session, Subscription subscription, Tracked tracked, bool newSession, bool moved,
-        List<(Tracked, UaReadResult)> reports, CancellationToken ct)
+    /// <summary>One attempt to restore every subscription; null when each is verified, else what failed.</summary>
+    private async Task<string?> RestoreOnceAsync(ISession session, CancellationToken ct)
     {
-        if (tracked.Ended)
+        await session.FetchNamespaceTablesAsync(ct).ConfigureAwait(false);
+        var table = session.NamespaceUris.ToArray();
+        var moved = _tableBefore.Where((uri, i) => i >= table.Length || table[i] != uri).Any();
+        if (moved) Log($"{EndpointUrl}: the server's namespace table changed while it was away; its subscriptions are made anew.");
+        var failures = new List<string>();
+        var reports = new List<(Tracked Tracked, UaReadResult Result)>();
+        await _subscriptionGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            await RemoveAsync(session, subscription).ConfigureAwait(false);
-            return;
+            // The subscription objects of the session (the stack's copies on a new session) stand for the tracked ones now.
+            foreach (var subscription in session.Subscriptions.ToList())
+                if (subscription.Handle is Tracked owner)
+                {
+                    if (owner.Ended) await RemoveAsync(session, subscription).ConfigureAwait(false);
+                    else owner.Current = subscription;
+                }
+            foreach (var tracked in TrackedNow())
+            {
+                if (_disposed) return null;
+                if (tracked.Ended) continue;
+                // One that fails does not keep the others from being checked.
+                try { await CheckAsync(session, tracked, moved, reports, ct).ConfigureAwait(false); }
+                catch (Exception ex) when (!_disposed)
+                {
+                    failures.Add($"{tracked.Current.DisplayName}: {Describe(ex)}");
+                }
+            }
+            if (failures.Count == 0) _tableBefore = table;
         }
+        finally
+        {
+            _subscriptionGate.Release();
+        }
+        Tell(reports);
+        return failures.Count == 0 ? null : string.Join("; ", failures);
+    }
+
+    /// <summary>Nodes refused, each told once until it is created.</summary>
+    private static void Tell(List<(Tracked Tracked, UaReadResult Result)> reports)
+    {
+        foreach (var (tracked, result) in reports)
+            if (!tracked.Ended) tracked.OnRefused?.Invoke(result);
+    }
+
+    /// <summary>
+    /// Whether the server still has the subscription of <paramref name="tracked"/> with all its
+    /// items; made again where not. Values are sent anew, alarms still open asked for again.
+    /// </summary>
+    private async Task CheckAsync(ISession session, Tracked tracked, bool moved, List<(Tracked, UaReadResult)> reports, CancellationToken ct)
+    {
+        var subscription = tracked.Current;
+        var onSession = session.Subscriptions.Contains(subscription);
+        if (BeforeSubscriptionCheck is { } hook) await hook(subscription).ConfigureAwait(false);
         var alive = false;
-        if (subscription.Created && !moved)
+        if (onSession && subscription.Created && !moved)
         {
             var (answered, serverHandles, _) = await subscription.GetMonitoredItemsAsync(ct).ConfigureAwait(false);
             alive = answered && serverHandles.Count == subscription.MonitoredItems.Count(i => i.Created);
         }
         if (alive)
         {
-            // A subscription the stack made anew on the new session missed the alarms of the outage.
-            if (tracked.Events && newSession) await RefreshConditionsAsync(session, subscription.Id, ct).ConfigureAwait(false);
+            await TakePendingAsync(session, tracked, subscription, reports, ct).ConfigureAwait(false);
+            tracked.Verified = subscription;
+            // What changed while nothing was passed on, and what the stack's copy sent first, comes again.
+            if (tracked.Events) await RefreshConditionsAsync(session, subscription.Id, ct).ConfigureAwait(false);
+            else await subscription.ResendDataAsync(ct).ConfigureAwait(false);
             return;
         }
 
+        // Made anew from a copy: the subscription stays tracked by its copy whatever fails from here on.
         var again = subscription.CloneSubscription(copyEventHandlers: true);
-        await RemoveAsync(session, subscription).ConfigureAwait(false);
+        tracked.Current = again;
+        if (onSession) await RemoveAsync(session, subscription).ConfigureAwait(false);
+        else
+        {
+            try { subscription.Dispose(); } catch (Exception) { }
+        }
         foreach (var item in again.MonitoredItems.ToList())
         {
             if (item.Handle is not UaNodeAddress address) continue;
             try { item.StartNodeId = ToNodeId(address); }
             catch (FormatException ex)
             {
-                // Its namespace is gone from the server.
+                // Its namespace is not on the server now: kept aside, made once it is.
                 again.RemoveItem(item);
-                reports.Add((tracked, new UaReadResult(address, null, null, false, ex.Message)));
+                lock (tracked.Pending) tracked.Pending.Add(item);
+                if (tracked.Told.Add(address)) reports.Add((tracked, new UaReadResult(address, null, null, false, ex.Message)));
             }
         }
         session.AddSubscription(again);
+        // What the new one sends is right: its items were made with the server's namespace table now.
+        tracked.Verified = again;
         await again.CreateAsync(ct).ConfigureAwait(false);
-        foreach (var item in again.MonitoredItems)
-            if (item.Handle is UaNodeAddress address && item.Status.Error is { } error && ServiceResult.IsBad(error))
-                reports.Add((tracked, new UaReadResult(address, null, null, false, Symbol(error.StatusCode))));
+        await TakePendingAsync(session, tracked, again, reports, ct).ConfigureAwait(false);
+        ToldRefused(tracked, again, reports);
         Log($"{EndpointUrl}: the subscription '{again.DisplayName}' did not survive the outage; created again.");
         if (tracked.Events) await RefreshConditionsAsync(session, again.Id, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Items kept aside for a namespace the server lacked, made where it has it now; items it refused, asked for again.</summary>
+    private async Task TakePendingAsync(ISession session, Tracked tracked, Subscription subscription,
+        List<(Tracked, UaReadResult)> reports, CancellationToken ct)
+    {
+        List<MonitoredItem> taken = new();
+        lock (tracked.Pending)
+        {
+            foreach (var item in tracked.Pending.ToList())
+            {
+                if (item.Handle is not UaNodeAddress address) continue;
+                try { item.StartNodeId = ToNodeId(address); }
+                catch (FormatException) { continue; }
+                tracked.Pending.Remove(item);
+                taken.Add(item);
+            }
+        }
+        foreach (var item in taken) subscription.AddItem(item);
+        if (subscription.Created && subscription.MonitoredItems.Any(i => !i.Created))
+            await subscription.CreateItemsAsync(ct).ConfigureAwait(false);
+        ToldRefused(tracked, subscription, reports);
+    }
+
+    /// <summary>Items of a subscription the server did not create are told once; one created now may be told again later.</summary>
+    private static void ToldRefused(Tracked tracked, Subscription subscription, List<(Tracked, UaReadResult)> reports)
+    {
+        foreach (var item in subscription.MonitoredItems)
+        {
+            if (item.Handle is not UaNodeAddress address) continue;
+            if (item.Created) tracked.Told.Remove(address);
+            else if (item.Status.Error is { } error && ServiceResult.IsBad(error) && tracked.Told.Add(address))
+                reports.Add((tracked, new UaReadResult(address, null, null, false, Symbol(error.StatusCode))));
+        }
+    }
+
+    /// <summary>
+    /// Now and then, while connected: items the server refused or that waited for their namespace
+    /// are asked for again (a download added the node, an online change the namespace).
+    /// </summary>
+    private async Task RecheckRefusedAsync()
+    {
+        if (_disposed || !Reachable) return;
+        var waiting = TrackedNow().Where(t => !t.Ended && (t.Pending.Count > 0 || t.Current.MonitoredItems.Any(i => !i.Created))).ToList();
+        if (waiting.Count == 0) return;
+        if (!await _subscriptionGate.WaitAsync(0).ConfigureAwait(false)) return;
+        var reports = new List<(Tracked Tracked, UaReadResult Result)>();
+        try
+        {
+            var session = _session;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_disposing.Token);
+            timeout.CancelAfter(Math.Max(10_000, 2 * _options.OperationTimeoutMs));
+            if (waiting.Any(t => t.Pending.Count > 0)) await session.FetchNamespaceTablesAsync(timeout.Token).ConfigureAwait(false);
+            foreach (var tracked in waiting)
+            {
+                if (tracked.Ended || !tracked.Current.Created || !Reachable) continue;
+                await TakePendingAsync(session, tracked, tracked.Current, reports, timeout.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (!_disposed)
+        {
+            Log($"{EndpointUrl}: asking again for refused nodes failed: {Describe(ex)}");
+        }
+        catch (Exception)
+        {
+        }
+        finally
+        {
+            _subscriptionGate.Release();
+        }
+        Tell(reports);
     }
 
     /// <summary>Ends a subscription on the server where it still has it, and lets it go here.</summary>
@@ -364,12 +664,29 @@ public sealed partial class UaClient
 
         /// <summary>Its owner ended it: nothing more is passed on, and it is not made anew.</summary>
         public volatile bool Ended;
+
+        /// <summary>The stack's subscription object that stands for it now (another one after it was made anew).</summary>
+        public Subscription Current = null!;
+
+        /// <summary>The subscription whose notifications are passed on; none while the connection is being restored.</summary>
+        public volatile Subscription? Verified;
+
+        /// <summary>Items whose namespace the server lacks: made once it has it.</summary>
+        public readonly List<MonitoredItem> Pending = new();
+
+        /// <summary>The nodes told as refused, not told again until they were created.</summary>
+        public readonly HashSet<UaNodeAddress> Told = new();
+
+        /// <summary>Whether a notification of <paramref name="item"/> is passed on.</summary>
+        public bool Accepts(MonitoredItem item) => !Ended && item.Subscription is { } s && ReferenceEquals(s, Verified);
     }
 
     /// <summary>Adds <paramref name="subscription"/> to the session and creates it on the server, one at a time with the restore.</summary>
     private async Task<(ISession Session, IAsyncDisposable Watch)> CreateTrackedAsync(Subscription subscription, Tracked tracked, CancellationToken ct)
     {
         subscription.Handle = tracked;
+        tracked.Current = subscription;
+        tracked.Verified = subscription;
         var watch = new Watch(this, tracked);
         await _subscriptionGate.WaitAsync(ct).ConfigureAwait(false);
         ISession session;
@@ -387,6 +704,7 @@ public sealed partial class UaClient
                 await RemoveAsync(session, subscription).ConfigureAwait(false);
                 throw;
             }
+            lock (_tracked) _tracked.Add(tracked);
         }
         finally
         {
@@ -400,6 +718,7 @@ public sealed partial class UaClient
     {
         if (tracked.Ended) return;
         tracked.Ended = true;
+        lock (_tracked) _tracked.Remove(tracked);
         // Disposed: the session is closed with its subscriptions. Being restored: the
         // restore lets it go, rather than this waiting for a server that does not answer.
         if (_disposed || !Reachable) return;
@@ -440,6 +759,64 @@ public sealed partial class UaClient
         {
             scheduled();
             return base.JitteredReconnectPeriod(reconnectPeriod);
+        }
+    }
+
+    /// <summary>
+    /// The stack's session factory, with every session it makes anew for a reconnect checked
+    /// (<see cref="CheckRecreatedSessionAsync"/>) before the handler hands it over: another
+    /// server, a changed or an untrusted certificate refuse the connection for good.
+    /// </summary>
+    private sealed class GuardedSessionFactory(UaClient client, ITelemetryContext? telemetry) : DefaultSessionFactory(telemetry!)
+    {
+        public override Task<ISession> RecreateAsync(ISession sessionTemplate, CancellationToken ct = default) =>
+            GuardAsync(() => base.RecreateAsync(sessionTemplate, ct));
+
+        public override Task<ISession> RecreateAsync(ISession sessionTemplate, ITransportWaitingConnection connection, CancellationToken ct = default) =>
+            GuardAsync(() => base.RecreateAsync(sessionTemplate, connection, ct));
+
+        public override Task<ISession> RecreateAsync(ISession sessionTemplate, ITransportChannel transportChannel, CancellationToken ct = default) =>
+            GuardAsync(() => base.RecreateAsync(sessionTemplate, transportChannel, ct));
+
+        private async Task<ISession> GuardAsync(Func<Task<ISession>> make)
+        {
+            ISession fresh;
+            try
+            {
+                fresh = await make().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (CertificateStatus(ex) is { } status)
+            {
+                client.Refuse(UaRefusal.CertificateNotTrusted, status);
+                throw;
+            }
+            if (await client.CheckRecreatedSessionAsync(fresh).ConfigureAwait(false) is { } refusal)
+            {
+                await CloseQuietlyAsync(fresh).ConfigureAwait(false);
+                client.Refuse(refusal.Refusal, refusal.Found);
+                throw new ServiceResultException(StatusCodes.BadServerUriInvalid, $"Not the server connected to: {refusal.Found}.");
+            }
+            return fresh;
+        }
+
+        private static readonly StatusCode[] Refusing =
+        [
+            StatusCodes.BadCertificateUntrusted, StatusCodes.BadCertificateChainIncomplete, StatusCodes.BadCertificateRevoked,
+            StatusCodes.BadCertificateIssuerRevoked, StatusCodes.BadCertificateRevocationUnknown, StatusCodes.BadCertificateIssuerRevocationUnknown,
+            StatusCodes.BadCertificateHostNameInvalid, StatusCodes.BadCertificateUriInvalid, StatusCodes.BadCertificateTimeInvalid,
+            StatusCodes.BadCertificateIssuerTimeInvalid, StatusCodes.BadCertificateInvalid, StatusCodes.BadCertificateUseNotAllowed,
+        ];
+
+        /// <summary>The status of a certificate the client refuses, anywhere in the exception; null for other failures.</summary>
+        private static string? CertificateStatus(Exception ex)
+        {
+            for (Exception? e = ex; e != null; e = e.InnerException)
+            {
+                if (e is not ServiceResultException s) continue;
+                for (ServiceResult? r = s.Result; r != null; r = r.InnerResult)
+                    if (Refusing.Contains(r.StatusCode)) return Symbol(r.StatusCode);
+            }
+            return null;
         }
     }
 

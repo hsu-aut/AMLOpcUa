@@ -96,9 +96,9 @@ public sealed partial class UaClient
         });
         // Made again after a lost connection, the alarms still open are asked for again.
         var tracked = new Tracked { Events = true };
-        item.Notification += (_, e) =>
+        item.Notification += (monitored, e) =>
         {
-            if (!tracked.Ended && e.NotificationValue is EventFieldList list && ToEvent(list.EventFields, _session.NamespaceUris) is { } received)
+            if (tracked.Accepts(monitored) && e.NotificationValue is EventFieldList list && ToEvent(list.EventFields, _session.NamespaceUris) is { } received)
                 onEvent(received);
         };
         subscription.AddItem(item);

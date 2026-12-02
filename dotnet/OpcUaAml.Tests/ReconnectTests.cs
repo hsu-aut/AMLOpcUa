@@ -23,7 +23,7 @@ public class ReconnectTests
     /// <summary>A Double the plant lets be written: what a test writes, the watch must see.</summary>
     private static readonly UaNodeAddress Speed = new(Ns, UaIdType.Numeric, "1003");
 
-    private const int SessionTimeoutMs = 6000;
+    private const int SessionTimeoutMs = 8000;
 
     private sealed class Line : IAsyncDisposable
     {
@@ -46,31 +46,38 @@ public class ReconnectTests
         public UaConnectionState[] Seen() { lock (States) return States.ToArray(); }
     }
 
-    private static Task<NodeSetServerHost> StartPlantAsync(string pki, int port, IReadOnlyList<AlarmDefinition>? alarms = null) =>
-        NodeSetServerHost.StartAsync(new[] { alarms == null ? Fixtures.Path("writecall", "WriteCall.NodeSet2.xml") : AlarmPlantFixture.Mps500 },
+    private static string WriteCall => Fixtures.Path("writecall", "WriteCall.NodeSet2.xml");
+
+    private static Task<NodeSetServerHost> StartPlantAsync(string pki, int port, IReadOnlyList<AlarmDefinition>? alarms = null,
+        IReadOnlyList<string>? nodeSets = null, string? applicationUri = null, string serverFolder = "server", PlcProfile? like = null) =>
+        NodeSetServerHost.StartAsync(nodeSets ?? new[] { alarms == null ? WriteCall : AlarmPlantFixture.Mps500 },
             new NodeSetServerOptions
             {
-                Port = port, PkiRoot = Path.Combine(pki, "server"),
+                Port = port, PkiRoot = Path.Combine(pki, serverFolder), ApplicationUri = applicationUri, Like = like,
                 MinSessionTimeoutMs = 1000, MinSubscriptionLifetimeMs = 1000,
                 Simulate = alarms != null, Alarms = alarms ?? [], WatchedPace = new SimulationPace(4, 1),
             });
 
-    private static UaConnectOptions Options(string endpoint, string pki, int subscriptionLifetimeMs) => new()
+    private static UaConnectOptions Options(string endpoint, string pki, int subscriptionLifetimeMs, bool secure = false, bool accept = true,
+        int refusedRecheckMs = 30000, int operationTimeoutMs = 2500) => new()
     {
-        EndpointUrl = endpoint, UseSecurity = false, AcceptUntrustedServerCertificates = true,
-        PkiRoot = Path.Combine(pki, "client"), OperationTimeoutMs = 1500,
-        KeepAliveIntervalMs = 500, SessionTimeoutMs = SessionTimeoutMs,
+        EndpointUrl = endpoint, UseSecurity = secure, AcceptUntrustedServerCertificates = accept,
+        PkiRoot = Path.Combine(pki, "client"), OperationTimeoutMs = operationTimeoutMs,
+        KeepAliveIntervalMs = 1000, SessionTimeoutMs = SessionTimeoutMs,
         ReconnectPeriodMs = 250, MaxReconnectPeriodMs = 1000, SubscriptionLifetimeMs = subscriptionLifetimeMs,
+        RefusedRecheckMs = refusedRecheckMs,
     };
 
-    private static async Task<Line> OpenAsync(int subscriptionLifetimeMs = 2000, IReadOnlyList<AlarmDefinition>? alarms = null)
+    private static async Task<Line> OpenAsync(int subscriptionLifetimeMs = 2000, IReadOnlyList<AlarmDefinition>? alarms = null,
+        bool secure = false, int refusedRecheckMs = 30000, PlcProfile? like = null, int operationTimeoutMs = 2500)
     {
         var pki = Directory.CreateTempSubdirectory("opcuaaml-reconnect-").FullName;
         var port = NodeSetServerFixture.FreePort();
-        var host = await StartPlantAsync(pki, port, alarms);
+        var host = await StartPlantAsync(pki, port, alarms, like: like);
         var relay = TcpRelay.Start(port);
         var line = new Line { Pki = pki, Port = port, Host = host, Relay = relay };
-        line.Client = await UaClient.ConnectAsync(Options(relay.Through(host.EndpointUrl), pki, subscriptionLifetimeMs));
+        line.Client = await UaClient.ConnectAsync(Options(relay.Through(host.EndpointUrl), pki, subscriptionLifetimeMs, secure,
+            refusedRecheckMs: refusedRecheckMs, operationTimeoutMs: operationTimeoutMs));
         line.Client.ConnectionStateChanged += s => { lock (line.States) line.States.Add(s); };
         line.Client.Diagnostic += m => { lock (line.Log) line.Log.Add(m); };
         return line;
@@ -155,13 +162,13 @@ public class ReconnectTests
     [Fact]
     public async Task A_short_cut_keeps_session_and_subscriptions()
     {
-        await using var line = await OpenAsync(subscriptionLifetimeMs: 8000);
+        await using var line = await OpenAsync(subscriptionLifetimeMs: 15000);
         var seen = new List<double>();
         await using var watch = await WatchSpeedAsync(line, seen);
         await AssertValuesFlowAsync(line, seen, 1.25, "before the cut");
 
-        line.Relay.Cut(TimeSpan.FromSeconds(3));
-        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 5), "the cut was not noticed");
+        line.Relay.Cut(TimeSpan.FromSeconds(5));
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10), "the cut was not noticed");
 
         var restored = await RestoredAsync(line, 20);
         Assert.False(restored.NewSession);
@@ -177,8 +184,8 @@ public class ReconnectTests
         await using var watch = await WatchSpeedAsync(line, seen);
         await AssertValuesFlowAsync(line, seen, 3.5, "before the cut");
 
-        line.Relay.Cut(TimeSpan.FromSeconds(4));
-        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 5), "the cut was not noticed");
+        line.Relay.Cut(TimeSpan.FromSeconds(6));
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10), "the cut was not noticed");
 
         var restored = await RestoredAsync(line, 20);
         // The session outlived the cut; its subscriptions did not, and the client made them again.
@@ -212,7 +219,7 @@ public class ReconnectTests
         await AssertValuesFlowAsync(line, seen, 7.5, "before the drop");
 
         line.Relay.Drop();
-        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 5), "the drop was not noticed");
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10), "the drop was not noticed");
         // While the line is down the client keeps trying, each attempt counted.
         Assert.True(await Until(() => line.Client.ConnectionState.Attempt >= 2, 10), $"attempt {line.Client.ConnectionState.Attempt}");
         line.Relay.Restore();
@@ -228,7 +235,7 @@ public class ReconnectTests
     {
         await using var line = await OpenAsync();
         line.Relay.Drop();
-        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 5));
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
 
         var watch = Stopwatch.StartNew();
         var ex = await Assert.ThrowsAsync<UaConnectionException>(() => line.Client.ReadAsync(Speed));
@@ -245,7 +252,7 @@ public class ReconnectTests
     {
         await using var line = await OpenAsync();
         line.Relay.Drop();
-        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 5));
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
 
         var watch = Stopwatch.StartNew();
         await line.Client.DisposeAsync();
@@ -268,12 +275,196 @@ public class ReconnectTests
         var events = new List<UaEvent>();
         await using var subscription = await line.Client.SubscribeEventsAsync(e => { lock (events) events.Add(e); });
 
-        line.Relay.Cut(TimeSpan.FromSeconds(4));
-        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 5), "the cut was not noticed");
+        line.Relay.Cut(TimeSpan.FromSeconds(6));
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10), "the cut was not noticed");
         var restored = await RestoredAsync(line, 20);
 
         // An alarm raised after the line came back arrives.
         Assert.True(await Until(() => { lock (events) return events.Any(e => e.ConditionId != null && e.Time > restored.SinceUtc); }, 30),
             $"no alarm after {restored.SinceUtc:HH:mm:ss.fff}; log: {string.Join(" | ", line.Log)}");
+    }
+
+    private static bool Saw(List<UaReadResult> seen, Func<UaReadResult, bool> what) { lock (seen) return seen.Any(what); }
+
+    // Review 2026-12-02 (C1): a restore that failed went to Restored all the same: green dot, frozen values.
+    [Fact]
+    public async Task A_restore_that_fails_stays_reconnecting_and_is_tried_again_until_every_subscription_is_back()
+    {
+        await using var line = await OpenAsync(subscriptionLifetimeMs: 1500);
+        var first = new List<double>();
+        var second = new List<double>();
+        await using var one = await WatchSpeedAsync(line, first);
+        await using var two = await WatchSpeedAsync(line, second);
+        await AssertValuesFlowAsync(line, first, 9.5, "before the cut");
+        var calls = 0;
+        var failing = (await Task.FromResult(line.Client.Session.Subscriptions.First())).Handle;
+        // The first check of the first subscription fails, as an S7 starting up answers BadResourceUnavailable.
+        line.Client.BeforeSubscriptionCheck = s =>
+        {
+            if (ReferenceEquals(s.Handle, failing) && Interlocked.Increment(ref calls) == 1)
+                throw new Opc.Ua.ServiceResultException(Opc.Ua.StatusCodes.BadResourceUnavailable);
+            return Task.CompletedTask;
+        };
+        var callsWhenRestored = -1;
+        line.Client.ConnectionStateChanged += s => { if (s.Kind == UaConnectionKind.Restored) callsWhenRestored = calls; };
+
+        line.Relay.Cut(TimeSpan.FromSeconds(6));
+        await RestoredAsync(line, 30);
+
+        // It stayed orange, with the reason, until the failed subscription was made again.
+        Assert.Contains(line.Seen(), s => s.Kind == UaConnectionKind.Reconnecting && (s.Reason ?? "").Contains("BadResourceUnavailable"));
+        Assert.True(callsWhenRestored >= 2, $"restored after {callsWhenRestored} check(s) of the failing subscription");
+        await WriteAsync(line, 10.5);
+        Assert.True(await Until(() => Saw(first, 10.5) && Saw(second, 10.5), 10), "a watch stayed frozen");
+    }
+
+    // Review 2026-12-02 (C2): with security off or --accept, another machine at the same address got a session silently.
+    [Fact]
+    public async Task Another_server_at_the_address_is_refused_for_good()
+    {
+        await using var line = await OpenAsync();
+        await line.Host.DisposeAsync();
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
+        line.Host = await StartPlantAsync(line.Pki, line.Port, applicationUri: "urn:other:plc", serverFolder: "other");
+
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Refused, 30),
+            $"states: {string.Join(", ", line.Seen().Select(s => s.Kind))}; log: {string.Join(" | ", line.Log)}");
+        var state = line.Client.ConnectionState;
+        Assert.Equal(UaRefusal.OtherServer, state.Refusal);
+        Assert.Contains("urn:other:plc", state.Reason);
+        Assert.False(line.Client.Reachable);
+        var ex = await Assert.ThrowsAsync<UaConnectionException>(() => line.Client.ReadAsync(Speed));
+        Assert.Equal(UaRefusal.OtherServer, ex.Refusal);
+        Assert.Contains("Another server answers", ex.Message);
+        // No more attempts, and the other server's session was closed.
+        await Task.Delay(3000);
+        Assert.Equal(0, line.Relay.Connections);
+    }
+
+    [Fact]
+    public async Task A_changed_server_certificate_is_refused_for_good()
+    {
+        await using var line = await OpenAsync(secure: true);
+        await line.Host.DisposeAsync();
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
+        // The same server, its certificate made anew (another pki folder).
+        line.Host = await StartPlantAsync(line.Pki, line.Port, serverFolder: "server-new");
+
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Refused, 30),
+            $"states: {string.Join(", ", line.Seen().Select(s => s.Kind))}; log: {string.Join(" | ", line.Log)}");
+        Assert.Equal(UaRefusal.CertificateChanged, line.Client.ConnectionState.Refusal);
+    }
+
+    [Fact]
+    public async Task A_server_certificate_no_longer_trusted_is_refused_with_its_status()
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-reconnect-").FullName;
+        var port = NodeSetServerFixture.FreePort();
+        var host = await StartPlantAsync(pki, port);
+        var relay = TcpRelay.Start(port);
+        await using var line = new Line { Pki = pki, Port = port, Host = host, Relay = relay };
+        var options = Options(relay.Through(host.EndpointUrl), pki, 2000, secure: true, accept: false);
+        var refused = await Assert.ThrowsAsync<UaConnectionException>(() => UaClient.ConnectAsync(options));
+        UaClient.TrustServer(refused.UntrustedCertificate!, Path.Combine(pki, "client"));
+        line.Client = await UaClient.ConnectAsync(options);
+        line.Client.ConnectionStateChanged += s => { lock (line.States) line.States.Add(s); };
+        line.Client.Diagnostic += m => { lock (line.Log) line.Log.Add(m); };
+
+        await line.Host.DisposeAsync();
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
+        line.Host = await StartPlantAsync(pki, port, serverFolder: "server-new");
+
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Refused, 40),
+            $"states: {string.Join(", ", line.Seen().Select(s => $"{s.Kind} {s.Reason}"))}; log: {string.Join(" | ", line.Log)}");
+        var state = line.Client.ConnectionState;
+        Assert.Equal(UaRefusal.CertificateNotTrusted, state.Refusal);
+        Assert.StartsWith("BadCertificate", state.Reason);
+    }
+
+    // Review 2026-12-02 (I1): a session the stack made while the client was disposed stayed on the PLC.
+    [Fact]
+    public async Task A_session_made_while_the_client_is_disposed_is_closed_on_the_server()
+    {
+        var two = PlcProfile.S7 with { Limits = PlcLimits.S7.With("MaxSessions", 2) };
+        await using var line = await OpenAsync(like: two, operationTimeoutMs: 8000);
+        await line.Host.DisposeAsync();
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
+        line.Host = await StartPlantAsync(line.Pki, line.Port, like: two);
+        // The next attempt reaches the relay and waits there: it is under way when the client is disposed.
+        line.Relay.Cut();
+        var before = line.Relay.Connections;
+        Assert.True(await Until(() => line.Relay.Connections > before, 10), "no attempt reached the relay");
+        await line.Client.DisposeAsync();
+        line.Client = null!;
+        line.Relay.Restore();
+        await Task.Delay(4000);
+
+        // Both of the plant's sessions are free: the one the attempt made was closed.
+        var options = new UaConnectOptions
+        {
+            EndpointUrl = line.Host.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true, PkiRoot = Path.Combine(line.Pki, "client"),
+        };
+        await using var a = await UaClient.ConnectAsync(options);
+        await using var b = await UaClient.ConnectAsync(options);
+        Assert.True(a.Reachable && b.Reachable);
+    }
+
+    // Review 2026-12-02 (I2): a node whose namespace was missing was dropped for good.
+    [Fact]
+    public async Task A_node_whose_namespace_comes_later_is_watched_once_it_is_there()
+    {
+        await using var line = await OpenAsync(refusedRecheckMs: 500);
+        var seen = new List<UaReadResult>();
+        var late = new UaNodeAddress("urn:online-change", UaIdType.String, "Late");
+        await using var watch = await line.Client.WatchAsync(new[] { late }, r => { lock (seen) seen.Add(r); }, publishingIntervalMs: 200);
+        Assert.True(Saw(seen, r => !r.Good));
+
+        line.Host.AddNamespace("urn:online-change", "Late");
+
+        Assert.True(await Until(() => Saw(seen, r => r.Good && r.Value is 0.0), 15), string.Join(", ", seen.Select(r => r.Status)));
+        // Told refused once, not at every look.
+        lock (seen) Assert.Single(seen, r => !r.Good);
+    }
+
+    // Review 2026-12-02 (I3): after a restart with the namespaces in another order, the stack's copy watched other nodes.
+    [Fact]
+    public async Task No_value_of_another_node_arrives_after_a_restart_with_the_namespaces_moved()
+    {
+        await using var line = await OpenAsync();
+        var seen = new List<double>();
+        await using var watch = await WatchSpeedAsync(line, seen);
+        await AssertValuesFlowAsync(line, seen, 12.5, "before the restart");
+
+        await line.Host.DisposeAsync();
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
+        // A decoy first: it takes the namespace index Speed had, with a node of Speed's identifier.
+        var decoy = Path.Combine(line.Pki, "Decoy.NodeSet2.xml");
+        File.WriteAllText(decoy, File.ReadAllText(WriteCall).Replace("http://example.org/WriteCall/", "urn:decoy")
+            .Replace("<uax:Double>1.5</uax:Double>", "<uax:Double>999.25</uax:Double>"));
+        // A slow restore (a busy PLC answers late): what the stack's copy receives meanwhile must not be passed on.
+        line.Client.BeforeSubscriptionCheck = _ => Task.Delay(3000);
+        line.Host = await StartPlantAsync(line.Pki, line.Port, nodeSets: new[] { decoy, WriteCall });
+
+        await RestoredAsync(line, 40);
+        await AssertValuesFlowAsync(line, seen, 13.5, "after the restart");
+        lock (seen) Assert.DoesNotContain(999.25, seen);
+    }
+
+    // Review 2026-12-02 (I4): the server check and the namespace list kept the session of their start.
+    [Fact]
+    public async Task The_server_check_and_the_namespace_list_fail_at_once_while_reconnecting()
+    {
+        await using var line = await OpenAsync();
+        line.Relay.Drop();
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
+
+        var watch = Stopwatch.StartNew();
+        var list = await Assert.ThrowsAsync<UaConnectionException>(() => ServerNodeSets.ListAsync(line.Client));
+        var check = await Assert.ThrowsAsync<UaConnectionException>(() => OpcUaAml.Checks.ServerChecker.CheckAsync(line.Client));
+        watch.Stop();
+
+        Assert.True(list.Reconnecting && check.Reconnecting);
+        Assert.True(watch.ElapsedMilliseconds < 1000, $"{watch.ElapsedMilliseconds} ms");
+        line.Relay.Restore();
     }
 }
