@@ -1455,6 +1455,8 @@ public partial class OpcUaPlugin : ISupportsSelection
                 : L.T("No value below '{0}' is bound to this server.", under.Name));
             return;
         }
+        // What the comparison found, while the window is open; not "Comparing …" any more.
+        SetStatus(L.T("{0} of {1} bound value(s) differ from the plant.", rows.Count(r => r.State == ModelValueState.Differs), rows.Count));
         var scope = under == null ? L.T("all bound values") : L.T("below '{0}'", ElementPath(under));
         var window = new ModelValuesWindow(rows, client.EndpointUrl, scope, async chosen =>
         {
@@ -1471,8 +1473,9 @@ public partial class OpcUaPlugin : ISupportsSelection
             return new ModelValuesWritten(again, results);
         }) { Owner = Window.GetWindow(this) };
         await (ShowModelValues ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
-        if (window.Written + window.Refused > 0)
-            SetStatus(L.T("Wrote {0} value(s) into the plant, {1} refused.", window.Written, window.Refused));
+        SetStatus(window.Written + window.Refused > 0
+            ? L.T("Wrote {0} value(s) into the plant, {1} refused.", window.Written, window.Refused)
+            : L.T("Nothing was written into the plant."));
     }
 
     private async void LiveButton_Click(object sender, RoutedEventArgs e)

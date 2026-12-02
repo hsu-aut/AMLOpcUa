@@ -1296,6 +1296,8 @@ internal static class De
         ["Each bound value of the model beside the plant's. Ticked rows are written into the plant; the values that differ and that the plant takes are ticked."] = "Jeder gebundene Wert des Modells neben dem der Anlage. Angehakte Zeilen werden auf die Anlage geschrieben; vorausgewählt sind die Werte, die sich unterscheiden und die die Anlage annimmt.",
         ["Writing failed: {0}"] = "Schreiben fehlgeschlagen: {0}",
         ["Wrote {0} value(s) into the plant, {1} refused."] = "{0} Wert(e) geschrieben, {1} abgelehnt.",
+        ["{0} of {1} bound value(s) differ from the plant."] = "{0} von {1} gebundenen Werten weichen von der Anlage ab.",
+        ["Nothing was written into the plant."] = "Nichts wurde in die Anlage geschrieben.",
         ["{0} of {1} will be written. A PLC may act on it at once."] = "{0} von {1} werden geschrieben. Eine SPS kann sofort darauf reagieren.",
         ["Write {0} value(s)"] = "{0} Wert(e) schreiben",
         ["Write model values to the plant…"] = "Modellwerte auf die Anlage schreiben…",

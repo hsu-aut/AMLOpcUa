@@ -128,6 +128,31 @@ public class ModelToPlantTests
         Assert.Equal([(ModelValueState.ReadOnly, false)], rows);
     }
 
+    // Review 2026-11-26: "Comparing …" stayed in the status line while the window was open and after it closed.
+    [Fact]
+    public void The_status_line_says_what_the_comparison_found_and_that_nothing_was_written()
+    {
+        string open = "", closed = "";
+        Run(async (window, pki) =>
+        {
+            var document = Plant();
+            var (plugin, _) = await Connected(window, document, pki);
+            Bound(document, "SpindleSpeed", await Node(plugin, "ST30_Processing", "MD_Drilling_unit", "DV_Drill_spindle", "Speed"), "1500");
+            Bound(document, "Parts", await Node(plugin, "ST30_Processing", "ParameterSet", "PartsProduced"), "5");
+            plugin.ShowModelValues = _ =>
+            {
+                open = plugin.StatusText.Text;
+                return Task.CompletedTask;
+            };
+
+            await plugin.WriteModelValuesAsync();
+            closed = plugin.StatusText.Text;
+        });
+
+        Assert.Equal("1 of 2 bound value(s) differ from the plant.", open);
+        Assert.Equal("Nothing was written into the plant.", closed);
+    }
+
     [Fact]
     public void Without_a_bound_value_the_status_line_says_so()
     {
