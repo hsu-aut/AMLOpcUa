@@ -143,28 +143,33 @@ public sealed partial class UaClient
     /// Acknowledges a condition (OPC 10000-9 Acknowledge) with the EventId of
     /// the state acknowledged, which must be its newest, and a comment. The
     /// server's answer is returned, also when the server is gone: BadEventIdUnknown
-    /// says the alarm changed meanwhile.
+    /// says the alarm changed meanwhile. <paramref name="displayName"/> names the alarm in the write log.
     /// </summary>
-    public async Task<UaWriteResult> AcknowledgeAsync(UaNodeAddress condition, byte[] eventId, string comment, CancellationToken ct = default)
+    public async Task<UaWriteResult> AcknowledgeAsync(UaNodeAddress condition, byte[] eventId, string comment, string? displayName = null,
+        CancellationToken ct = default)
     {
-        try
+        Policy.Demand(PolicyAction.Acknowledge);
+        var request = new CallMethodRequestCollection
         {
-            var request = new CallMethodRequestCollection
+            new CallMethodRequest
             {
-                new CallMethodRequest
-                {
-                    ObjectId = ToNodeId(condition),
-                    MethodId = MethodIds.AcknowledgeableConditionType_Acknowledge,
-                    InputArguments = new VariantCollection { new Variant(eventId), new Variant(new LocalizedText(comment)) },
-                },
-            };
-            var result = (await _session.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
-            return new UaWriteResult(StatusCode.IsGood(result.StatusCode), Symbol(result.StatusCode));
-        }
-        catch (ServiceResultException ex)
+                ObjectId = ToNodeId(condition),
+                MethodId = MethodIds.AcknowledgeableConditionType_Acknowledge,
+                InputArguments = new VariantCollection { new Variant(eventId), new Variant(new LocalizedText(comment)) },
+            },
+        };
+        return await Logged("Acknowledge", condition.ToString(), displayName ?? "", null, "comment: " + comment, null, async () =>
         {
-            return new UaWriteResult(false, Symbol(ex.StatusCode));
-        }
+            try
+            {
+                var result = (await _session.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
+                return new UaWriteResult(StatusCode.IsGood(result.StatusCode), Symbol(result.StatusCode));
+            }
+            catch (ServiceResultException ex)
+            {
+                return new UaWriteResult(false, Symbol(ex.StatusCode));
+            }
+        }, r => r.Status).ConfigureAwait(false);
     }
 
     /// <summary>

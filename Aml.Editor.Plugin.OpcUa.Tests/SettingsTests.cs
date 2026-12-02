@@ -14,8 +14,12 @@ namespace PluginTests;
 internal static class TestSettingsFolder
 {
     [ModuleInitializer]
-    internal static void Redirect() =>
+    internal static void Redirect()
+    {
         PluginSettings.Folder = Directory.CreateTempSubdirectory("opcuaaml-plugin-settings-").FullName;
+        // What the tests write into practice plants is not the user's to keep.
+        OpcUaAml.Server.WriteAudit.DefaultFolder = Directory.CreateTempSubdirectory("opcuaaml-plugin-audit-").FullName;
+    }
 }
 
 public class SettingsTests
@@ -39,6 +43,12 @@ public class SettingsTests
     {
         var users = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AMLOpcUa");
         Assert.NotEqual(users, PluginSettings.Folder);
+    }
+
+    [Fact]
+    public void The_tests_do_not_touch_the_users_write_log()
+    {
+        Assert.NotEqual(OpcUaAml.Server.WriteAudit.UserFolder, OpcUaAml.Server.WriteAudit.DefaultFolder);
     }
 
     [Fact]

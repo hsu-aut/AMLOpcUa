@@ -18,15 +18,64 @@ public sealed record UaWriteResult(bool Good, string Status);
 /// <summary>An argument of a method (OPC 10000-3, Argument).</summary>
 public sealed record UaArgument(string Name, string DataType, string BuiltInType, int ValueRank, string Description);
 
-public sealed record UaMethodInfo(IReadOnlyList<UaArgument> Inputs, IReadOnlyList<UaArgument> Outputs, bool Executable);
+public sealed record UaMethodInfo(IReadOnlyList<UaArgument> Inputs, IReadOnlyList<UaArgument> Outputs, bool Executable)
+{
+    /// <summary>The method's DisplayName, for the write log.</summary>
+    public string DisplayName { get; init; } = "";
+}
 
 /// <summary>The server's answer to a call, with the output arguments as text.</summary>
 public sealed record UaCallResult(bool Good, string Status, IReadOnlyList<(string Name, string? Value)> Outputs);
 
+public sealed partial class UaConnectOptions
+{
+    /// <summary>Where the client logs what it writes, calls and acknowledges; <see cref="WriteAudit.DefaultFolder"/> when null.</summary>
+    public string? AuditFolder { get; init; }
+
+    /// <summary>What the administrator allows; the policy of this computer by default.</summary>
+    public AdminPolicy Policy { get; init; } = AdminPolicy.Machine;
+}
+
 public sealed partial class UaClient
 {
+    /// <summary>What the administrator allows this client: writes, calls and acknowledgements it locked are refused.</summary>
+    public AdminPolicy Policy { get; private init; } = AdminPolicy.Machine;
+
+    /// <summary>The write log every write, call and acknowledgement of this client goes into.</summary>
+    public WriteAudit Audit { get; private init; } = new(WriteAudit.DefaultFolder);
+
+    /// <summary>Where this client's writes go, for the write log.</summary>
+    internal AuditTarget AuditTarget => new(EndpointUrl, ServerUri, ChannelMode, SecurityPolicy, UserName);
+
+    /// <summary>
+    /// Sends <paramref name="send"/> between a row of the write log before and one with its answer after.
+    /// No row before, nothing sent (<see cref="WriteAuditException"/>); an exception while waiting for the
+    /// answer is logged as an unknown outcome and thrown on.
+    /// </summary>
+    private async Task<T> Logged<T>(string action, string nodeId, string displayName, string? oldValue, string? newValue, string? onObject,
+        Func<Task<T>> send, Func<T, string> status)
+    {
+        var entry = Audit.Before(AuditTarget, action, nodeId, displayName, oldValue, newValue, onObject);
+        T result;
+        try { result = await send().ConfigureAwait(false); }
+        catch (Exception ex)
+        {
+            Audit.After(entry, WriteAudit.Unanswered(ex));
+            throw;
+        }
+        Audit.After(entry, status(result));
+        return result;
+    }
+
     /// <summary>The data type (its name and built-in type), value rank and write access of a variable.</summary>
-    public async Task<UaVariableInfo> DescribeVariableAsync(UaNodeAddress variable, CancellationToken ct = default)
+    public async Task<UaVariableInfo> DescribeVariableAsync(UaNodeAddress variable, CancellationToken ct = default) =>
+        (await DescribeForWriteAsync(variable, ct).ConfigureAwait(false)).Info;
+
+    /// <summary>
+    /// What <see cref="DescribeVariableAsync"/> says, with the DisplayName and the value now, in the same
+    /// request: the write log keeps the value a write replaced.
+    /// </summary>
+    private async Task<(UaVariableInfo Info, string DisplayName, DataValue Now)> DescribeForWriteAsync(UaNodeAddress variable, CancellationToken ct)
     {
         var id = ToNodeId(variable);
         var read = new ReadValueIdCollection
@@ -35,6 +84,8 @@ public sealed partial class UaClient
             new ReadValueId { NodeId = id, AttributeId = Attributes.ValueRank },
             new ReadValueId { NodeId = id, AttributeId = Attributes.AccessLevel },
             new ReadValueId { NodeId = id, AttributeId = Attributes.UserAccessLevel },
+            new ReadValueId { NodeId = id, AttributeId = Attributes.DisplayName },
+            new ReadValueId { NodeId = id, AttributeId = Attributes.Value },
         };
         var r = (await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
         if (!StatusCode.IsGood(r[0].StatusCode) || r[0].Value is not NodeId dataType)
@@ -44,8 +95,9 @@ public sealed partial class UaClient
         var user = r[3].Value is byte u ? u : access;
         var builtIn = await TypeInfo.GetBuiltInTypeAsync(dataType, _session.TypeTree, ct).ConfigureAwait(false);
         var name = (await DataTypeNamesAsync([dataType], ct).ConfigureAwait(false))[0];
-        return new UaVariableInfo(name, builtIn.ToString(), rank,
+        var info = new UaVariableInfo(name, builtIn.ToString(), rank,
             (access & AccessLevels.CurrentWrite) != 0 && (user & AccessLevels.CurrentWrite) != 0);
+        return (info, r[4].Value is LocalizedText shown ? shown.Text ?? "" : "", r[5]);
     }
 
     /// <summary>
@@ -55,16 +107,24 @@ public sealed partial class UaClient
     /// </summary>
     public async Task<UaWriteResult> WriteValueAsync(UaNodeAddress variable, string text, CancellationToken ct = default)
     {
-        var info = await DescribeVariableAsync(variable, ct).ConfigureAwait(false);
+        Policy.Demand(PolicyAction.Write);
+        var (info, displayName, now) = await DescribeForWriteAsync(variable, ct).ConfigureAwait(false);
         if (!info.Writable) return new UaWriteResult(false, "BadNotWritable");
-        var value = ValueEntry.ToVariant(info.BuiltInType, info.ValueRank, ValueEntry.Parse(info.BuiltInType, info.ValueRank, text));
+        var parsed = ValueEntry.Parse(info.BuiltInType, info.ValueRank, text);
+        var value = ValueEntry.ToVariant(info.BuiltInType, info.ValueRank, parsed);
         var write = new WriteValueCollection
         {
             new WriteValue { NodeId = ToNodeId(variable), AttributeId = Attributes.Value, Value = new DataValue(value) },
         };
-        var response = await _session.WriteAsync(null, write, ct).ConfigureAwait(false);
-        var status = response.Results[0];
-        return new UaWriteResult(StatusCode.IsGood(status), Symbol(status));
+        // The value before as typed for the variable; none when the server gave no good one.
+        var before = StatusCode.IsGood(now.StatusCode) ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, Portable(now.Value, _session.NamespaceUris)) : null;
+        return await Logged("Write", variable.ToString(), displayName, before, ValueEntry.ToText(info.BuiltInType, info.ValueRank, parsed), null,
+            async () =>
+            {
+                var response = await _session.WriteAsync(null, write, ct).ConfigureAwait(false);
+                var status = response.Results[0];
+                return new UaWriteResult(StatusCode.IsGood(status), Symbol(status));
+            }, r => r.Status).ConfigureAwait(false);
     }
 
     /// <summary>The input and output arguments of a method (its properties InputArguments and OutputArguments) and whether it may be called.</summary>
@@ -89,6 +149,7 @@ public sealed partial class UaClient
         {
             new ReadValueId { NodeId = id, AttributeId = Attributes.Executable },
             new ReadValueId { NodeId = id, AttributeId = Attributes.UserExecutable },
+            new ReadValueId { NodeId = id, AttributeId = Attributes.DisplayName },
         };
         var lists = new List<int>();
         for (var k = 0; k < found.Results.Count; k++)
@@ -102,7 +163,7 @@ public sealed partial class UaClient
 
         var arguments = new List<Argument>[] { [], [] };
         for (var j = 0; j < lists.Count; j++)
-            if (values[2 + j].Value is ExtensionObject[] list)
+            if (values[3 + j].Value is ExtensionObject[] list)
                 arguments[lists[j]].AddRange(list.Select(e => e.Body).OfType<Argument>());
         var types = arguments.SelectMany(a => a).Select(a => a.DataType).Distinct().ToList();
         var names = await DataTypeNamesAsync(types, ct).ConfigureAwait(false);
@@ -110,7 +171,10 @@ public sealed partial class UaClient
         for (var t = 0; t < types.Count; t++)
             builtIns[types[t]] = (await TypeInfo.GetBuiltInTypeAsync(types[t], _session.TypeTree, ct).ConfigureAwait(false)).ToString();
         UaArgument Of(Argument a) => new(a.Name ?? "", names[types.IndexOf(a.DataType)], builtIns[a.DataType], a.ValueRank, a.Description?.Text ?? "");
-        return new UaMethodInfo(arguments[0].Select(Of).ToList(), arguments[1].Select(Of).ToList(), executable);
+        return new UaMethodInfo(arguments[0].Select(Of).ToList(), arguments[1].Select(Of).ToList(), executable)
+        {
+            DisplayName = values[2].Value is LocalizedText shown ? shown.Text ?? "" : "",
+        };
     }
 
     /// <summary>
@@ -121,6 +185,7 @@ public sealed partial class UaClient
     /// </summary>
     public async Task<UaCallResult> CallAsync(UaNodeAddress target, UaNodeAddress method, IReadOnlyList<string> inputs, CancellationToken ct = default)
     {
+        Policy.Demand(PolicyAction.Call);
         var info = await DescribeMethodAsync(method, ct).ConfigureAwait(false);
         if (inputs.Count != info.Inputs.Count)
             throw new ArgumentException($"{method} takes {info.Inputs.Count} input argument(s), not {inputs.Count}.", nameof(inputs));
@@ -138,15 +203,19 @@ public sealed partial class UaClient
         {
             new CallMethodRequest { ObjectId = ToNodeId(target), MethodId = ToNodeId(method), InputArguments = arguments },
         };
-        var result = (await _session.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
-        var status = Symbol(result.StatusCode);
-        for (var k = 0; k < result.InputArgumentResults.Count && k < info.Inputs.Count; k++)
-            if (StatusCode.IsBad(result.InputArgumentResults[k]))
-                status += $"; {info.Inputs[k].Name}: {Symbol(result.InputArgumentResults[k])}";
-        var outputs = result.OutputArguments
-            .Select((v, k) => (k < info.Outputs.Count ? info.Outputs[k].Name : $"#{k + 1}", ValueFormatting.ToAml(Portable(v.Value, _session.NamespaceUris))))
-            .ToList();
-        return new UaCallResult(StatusCode.IsGood(result.StatusCode), status, outputs);
+        var typed = string.Join("; ", info.Inputs.Select((a, i) => $"{a.Name}={inputs[i]}"));
+        return await Logged("Call", method.ToString(), info.DisplayName, null, typed, target.ToString(), async () =>
+        {
+            var result = (await _session.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
+            var status = Symbol(result.StatusCode);
+            for (var k = 0; k < result.InputArgumentResults.Count && k < info.Inputs.Count; k++)
+                if (StatusCode.IsBad(result.InputArgumentResults[k]))
+                    status += $"; {info.Inputs[k].Name}: {Symbol(result.InputArgumentResults[k])}";
+            var outputs = result.OutputArguments
+                .Select((v, k) => (k < info.Outputs.Count ? info.Outputs[k].Name : $"#{k + 1}", ValueFormatting.ToAml(Portable(v.Value, _session.NamespaceUris))))
+                .ToList();
+            return new UaCallResult(StatusCode.IsGood(result.StatusCode), status, outputs);
+        }, r => r.Status).ConfigureAwait(false);
     }
 
     /// <summary>The names of data types (their BrowseNames), in the order given.</summary>

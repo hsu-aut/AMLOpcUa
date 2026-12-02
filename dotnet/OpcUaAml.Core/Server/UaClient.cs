@@ -12,7 +12,7 @@ using OpcUaAml.Addressing;
 
 namespace OpcUaAml.Server;
 
-public sealed class UaConnectOptions
+public sealed partial class UaConnectOptions
 {
     public required string EndpointUrl { get; init; }
 
@@ -189,6 +189,8 @@ public sealed partial class UaClient : IAsyncDisposable
                 Secured = endpoint.SecurityMode != MessageSecurityMode.None,
                 ChannelMode = endpoint.SecurityMode.ToString(),
                 SecurityPolicy = SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri) ?? "",
+                Policy = options.Policy,
+                Audit = new WriteAudit(options.AuditFolder ?? WriteAudit.DefaultFolder),
             };
         }
         catch (ServiceResultException ex) when (ex.StatusCode == StatusCodes.BadCertificateUntrusted
