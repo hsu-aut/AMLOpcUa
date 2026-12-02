@@ -564,6 +564,8 @@ NodeSet again does.
 | **Language** | The plugin's language: as Windows, English or Deutsch; from the next start of the editor. |
 | **Forget earlier conversions** | Empty the cache of conversions; the next import converts again. |
 | **Forget fetched NodeSets…** | Delete the NodeSets fetched from servers, the OPC Foundation and the Cloud Library. They are fetched again when needed. Models applied from the modeler stay, and the document does not change. The plugin asks first and says how many files and megabytes it deletes. |
+| **Save diagnostics…** | One zip for support: the log files, the settings with every user name replaced by `(set)` (a password is never stored), the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security (no user, no password). Nothing is sent; you decide whom to give it. |
+| **AMLOpcUa version …** | The version of the plugin installed (greyed; not a command). The log names it at the start too, with the editor, Windows, .NET and the OPC UA stack. |
 
 ## Instances of UA types
 
@@ -2283,7 +2285,7 @@ plugin's language. In German, **Manual** in the status bar opens the
 | `%LOCALAPPDATA%\AMLOpcUa\pki-nodeset-server` | The same for the NodeSet server of `uaaml serve --nodeset` |
 | `%LOCALAPPDATA%\AMLOpcUa\WebView2` | The modeler's browser profile |
 | `%LOCALAPPDATA%\AMLOpcUa\descriptors` | The keys you sign UAFX Descriptors with (`signers`) and the certificates you trusted for them (`trusted`) |
-| `%TEMP%\opcua-plugin` | The log files |
+| `%LOCALAPPDATA%\AMLOpcUa\logs` | The log files: `opcua-plugin-debug.log`, archived at 5 MB; archives older than 30 days are deleted at the start, and at most ten are kept. Until version 0.5.3 the log lay in `%TEMP%\opcua-plugin`, which the plugin leaves as it is; delete it when you like. |
 
 The settings file keeps the ModelCompiler of **Settings ▾ › ModelCompiler…**
 as `ModelCompilerPath`. A settings file that cannot be
@@ -2300,9 +2302,12 @@ missing, why a connection failed. Click **Log** in the status bar to see it.
 - For more detail, switch on **Settings ▾** › **Debug log** and repeat the
   step. The setting is kept.
 - **Log file** beside the log opens the file. It is
-  `%TEMP%\opcua-plugin\opcua-plugin-debug.log`; a second editor running at the
-  same time writes `opcua-plugin-debug.<process id>.log`. Beyond 5 MB the file
-  is archived with a time stamp in its name and a new one begun.
+  `%LOCALAPPDATA%\AMLOpcUa\logs\opcua-plugin-debug.log`; a second editor
+  running at the same time writes `opcua-plugin-debug.<process id>.log`. Beyond
+  5 MB the file is archived with a time stamp in its name and a new one begun.
+- For a question to support, **Settings ▾** › **Save diagnostics…** puts the
+  logs, the settings without user names, the versions and the servers
+  connected into one zip.
 - An error the plugin catches is written to the log with its details and
   shown in the status line as "Something went wrong: … The log has the
   details."; the editor goes on.

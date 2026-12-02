@@ -91,7 +91,11 @@ minor versions.
 - **The practice plant's speeds can be written**: the variables `Speed` of
   its drives; a written speed stays, where the measured values move on.
 
+- **Save diagnostics…** (Settings ▾): one zip for support with the log files, the settings without user names, the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security. The Settings menu names the plugin's version, and the log names the versions at the start.
+
 ### Changed
+
+- The log lies in `%LOCALAPPDATA%\AMLOpcUa\logs` now, beside the plugin's other files, not in `%TEMP%\opcua-plugin`; archives older than 30 days are deleted, at most ten kept. A task of the plugin that failed without anyone waiting for it is logged.
 
 - **The edition line** names "AutomationML Edition 2.1" for every document of
   that edition, without the SuperiorStandardVersion in parentheses; the other

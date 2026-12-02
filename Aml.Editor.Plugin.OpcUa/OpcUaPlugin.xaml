@@ -310,6 +310,10 @@
                                               ToolTip="{l:T 'A NodeSet converted before is taken from a cache instead of being converted again (seconds instead of a quarter minute). This empties the cache.'}"/>
                                     <MenuItem Header="{l:T 'Forget fetched NodeSets…'}" Click="ForgetFetched_Click"
                                               ToolTip="{l:T 'Removes the NodeSets taken from servers, the OPC Foundation and the Cloud Library; they are fetched again when needed. Models applied from the modeler stay.'}"/>
+                                    <Separator/>
+                                    <MenuItem x:Name="DiagnosticsButton" Header="{l:T 'Save diagnostics…'}" Click="DiagnosticsButton_Click"
+                                              ToolTip="{l:T 'One zip for support: the logs, the settings without user names, the versions and the servers connected. Nothing is sent; you decide whom to give it.'}"/>
+                                    <MenuItem x:Name="VersionItem" IsEnabled="False"/>
                                 </ContextMenu>
                             </Button.ContextMenu>
                         </Button>

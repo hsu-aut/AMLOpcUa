@@ -76,7 +76,7 @@ public sealed class PluginSettings
     internal static string Folder { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AMLOpcUa");
 
-    private static string FilePath => Path.Combine(Folder, "settings.json");
+    internal static string FilePath => Path.Combine(Folder, "settings.json");
 
     /// <summary>
     /// The saved settings, or the defaults with <paramref name="problem"/> saying
