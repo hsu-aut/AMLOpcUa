@@ -84,5 +84,7 @@ public class AcceptPinCliTests(TestServer server) : IClassFixture<TestServer>
         var run = await uaaml.RunAsync("help");
 
         Assert.Contains("--accept=<sha256>", run.Out);
+        // Review 2026-12-02 (M9): the pin forgives only that the certificate is unknown, not a revocation unknown.
+        Assert.Contains("revocation", run.Out);
     }
 }

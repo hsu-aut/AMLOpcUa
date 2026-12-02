@@ -108,7 +108,9 @@ public static class Program
             server certificate with that SHA-256 fingerprint for this run, the
             one the error of a first try (or the plugin's trust dialog) shows,
             colons optional; compare it with the one the server's administrator
-            gives. --accept alone trusts any certificate the server shows, and
+            gives. It forgives only that the certificate is unknown (or its
+            issuer missing): one that is expired, names another host, or whose
+            revocation cannot be checked is still refused. --accept alone trusts any certificate the server shows, and
             is refused together with --user. --user logs in as that user (every
             command that connects takes it); the password comes from the
             environment variable AMLOPCUA_PASSWORD or is asked for, never from
