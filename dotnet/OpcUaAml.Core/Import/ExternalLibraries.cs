@@ -24,17 +24,24 @@ public static class ExternalLibraries
     };
 
     /// <summary>Library name to where it comes from; the first reference that provides a name wins.</summary>
-    public static IReadOnlyDictionary<string, Library> Read(CAEXDocument document, string? folder)
+    public static IReadOnlyDictionary<string, Library> Read(CAEXDocument document, string? folder, Action<string>? warn = null)
     {
         var libraries = new Dictionary<string, Library>(StringComparer.Ordinal);
         foreach (var reference in document.CAEXFile.ExternalReference)
         {
+            // A library on another computer (a share, file://host/…) is not opened: reading the document
+            // would reach out to wherever it names (review 2026-12-02).
+            if (Remote(reference.Path))
+            {
+                warn?.Invoke($"The external library '{reference.Path}' lies on another computer and is not read; copy it beside the document.");
+                continue;
+            }
             var file = Locate(reference.Path, folder);
             if (file == null || string.IsNullOrEmpty(reference.Alias)) continue;
             XElement root;
             try
             {
-                root = XDocument.Load(file).Root!;
+                root = SafeXml.Load(file).Root!;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException)
             {
@@ -49,6 +56,14 @@ public static class ExternalLibraries
             }
         }
         return libraries;
+    }
+
+    /// <summary>Whether <paramref name="path"/> names a file on another computer: a UNC path or a file URI with a host.</summary>
+    internal static bool Remote(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal)) return true;
+        return Uri.TryCreate(path, UriKind.Absolute, out var uri) && (uri.IsUnc || (uri.IsFile && !string.IsNullOrEmpty(uri.Host)));
     }
 
     /// <summary>The file a reference names, relative to the document's folder unless absolute.</summary>

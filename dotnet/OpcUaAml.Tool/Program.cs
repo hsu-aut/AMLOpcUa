@@ -439,7 +439,7 @@ public static class Program
             target = CaexUpgrade.ToCaex3(target);
         }
         var result = OpcUaImport.ImportInto(target, file, catalog,
-            new MergeOptions { ReplaceGeneratedLibraries = !options.Has("--keep"), DocumentFolder = FolderOf(into) });
+            new MergeOptions { ReplaceGeneratedLibraries = !options.Has("--keep"), DocumentFolder = FolderOf(into), Warn = w => Console.Error.WriteLine($"warning: {w}") });
 
         foreach (var w in result.Warnings) Console.Error.WriteLine($"warning: {w}");
         foreach (var c in result.Merge.Changes) Console.WriteLine($"{c.Action,-8} {c.Kind,-18} {c.Name}" + (c.Note != null ? $"  ({c.Note})" : ""));
@@ -1085,7 +1085,7 @@ public static class Program
                 Console.Error.WriteLine($"note: {into} is CAEX {doc.CAEXFile.SchemaVersion}; converted to CAEX 3.0 for the OPC UA libraries.");
                 doc = CaexUpgrade.ToCaex3(doc);
             }
-            var result = OpcUaImport.ImportInto(doc, files.Paths[0], catalog, new MergeOptions { DocumentFolder = FolderOf(into) });
+            var result = OpcUaImport.ImportInto(doc, files.Paths[0], catalog, new MergeOptions { DocumentFolder = FolderOf(into), Warn = w => Console.Error.WriteLine($"warning: {w}") });
             foreach (var w in result.Warnings) Console.Error.WriteLine($"warning: {w}");
             Documents.Save(doc, output ?? into);
             Console.WriteLine(result.Summary);
@@ -1504,7 +1504,7 @@ public static class Program
                     var target = into != null ? Documents.Load(into) : CAEXDocument.New_CAEXDocument();
                     if (CaexUpgrade.IsNeeded(target)) target = CaexUpgrade.ToCaex3(target);
                     var imported = OpcUaImport.ImportInto(target, result.NodeSetPath, catalog,
-                        new MergeOptions { ReplaceGeneratedLibraries = !o.Has("--keep"), DocumentFolder = FolderOf(into) });
+                        new MergeOptions { ReplaceGeneratedLibraries = !o.Has("--keep"), DocumentFolder = FolderOf(into), Warn = w => Console.Error.WriteLine($"warning: {w}") });
                     foreach (var w in imported.Warnings) Console.Error.WriteLine($"warning: {w}");
                     Documents.Save(target, output);
                     Console.WriteLine(imported.Summary);

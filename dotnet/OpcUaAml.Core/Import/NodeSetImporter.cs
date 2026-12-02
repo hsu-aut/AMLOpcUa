@@ -147,14 +147,20 @@ public static class NodeSetImporter
         lock (EngineGate) return CAEXDocument.LoadFromFile(amlPath);
     }
 
+    /// <summary>A part of an .amlx unpacked (the root is read into memory), and the whole.</summary>
+    private const long MaxContainerPart = 1024L * 1024 * 1024, MaxContainer = 4L * 1024 * 1024 * 1024;
+
     /// <summary>Reads the root CAEX document of an .amlx container.</summary>
     public static CAEXDocument ReadContainer(string amlxPath)
     {
+        // A container that unpacks to far more than it holds is not opened (review 2026-12-02).
+        try { SafeZip.Check(amlxPath, MaxContainerPart, MaxContainer); }
+        catch (InvalidDataException ex) { throw new ImportException($"'{amlxPath}': {ex.Message}", ex); }
         using var container = new AutomationMLContainer(amlxPath, FileMode.Open, FileAccess.Read);
         var root = container.RootDocumentStream()
             ?? throw new ImportException($"'{amlxPath}' has no root AML document.");
         using var copy = new MemoryStream();
-        root.CopyTo(copy);
+        using (var limited = SafeZip.Limit(root, MaxContainerPart, "root AML document")) limited.CopyTo(copy);
         copy.Position = 0;
         lock (EngineGate) return CAEXDocument.LoadFromStream(copy);
     }

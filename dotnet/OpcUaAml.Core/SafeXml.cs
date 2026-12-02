@@ -19,4 +19,11 @@ public static class SafeXml
         using var stream = File.OpenRead(path);
         return Load(stream, options);
     }
+
+    /// <summary>An element from text, without a DTD.</summary>
+    public static XElement Parse(string text, LoadOptions options = LoadOptions.None)
+    {
+        using var reader = XmlReader.Create(new StringReader(text), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        return XElement.Load(reader, options);
+    }
 }

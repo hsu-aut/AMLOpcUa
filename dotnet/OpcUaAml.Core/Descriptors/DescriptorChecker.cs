@@ -129,6 +129,9 @@ public static class DescriptorChecker
     /// <summary>How deep Descriptors embedded in Descriptors are checked.</summary>
     private const int MaxDepth = 4;
 
+    /// <summary>A part of a Descriptor unpacked, and the whole (an AMLX with geometry in it may be large).</summary>
+    private const long MaxPart = 512L * 1024 * 1024, MaxPackage = 1024L * 1024 * 1024;
+
     /// <summary>Checks the Descriptor in <paramref name="path"/>; <paramref name="now"/> is the time the certificates are measured at.</summary>
     public static DescriptorReport Check(string path, DescriptorTrust? trust = null, DateTimeOffset? now = null)
     {
@@ -183,6 +186,8 @@ public static class DescriptorChecker
         Package package;
         try
         {
+            // Parts are read whole, nested Descriptors too: no part may unpack to far more than it holds (review 2026-12-02).
+            SafeZip.Check(bytes, MaxPart, MaxPackage);
             package = Package.Open(new MemoryStream(bytes, writable: false), FileMode.Open, FileAccess.Read);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or XmlException or ArgumentException

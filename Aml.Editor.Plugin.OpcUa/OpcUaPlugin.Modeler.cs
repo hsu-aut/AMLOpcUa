@@ -319,7 +319,7 @@ public partial class OpcUaPlugin
         InstanceDestination destination = choice == InstancesChoice.BelowSelection && below != null
             ? new InstanceDestination.Below(below)
             : new InstanceDestination.OwnHierarchy(hierarchy);
-        var options = new MergeOptions { DocumentFolder = _documentPath != null ? Path.GetDirectoryName(_documentPath) : null };
+        var options = new MergeOptions { DocumentFolder = _documentPath != null ? Path.GetDirectoryName(_documentPath) : null, Warn = message => PluginLog.Warn(message) };
         var result = InstanceTransfer.Take(document, conversion.Document, modelUri, destination, options);
         PluginLog.Info("Modeler: " + result);
         return new AfterMerge(Summaries.Transfer(result), InstancesTaken: true);

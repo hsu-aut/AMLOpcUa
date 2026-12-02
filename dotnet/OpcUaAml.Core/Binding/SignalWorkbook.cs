@@ -166,17 +166,27 @@ public sealed record SignalWorkbook(IReadOnlyList<SignalTable> Sheets)
         }
     }
 
+    /// <summary>A part of a workbook unpacked, and the whole: a signal list of 100 000 rows is a few ten megabytes.</summary>
+    private const long MaxPart = 256L * 1024 * 1024, MaxWorkbook = 512L * 1024 * 1024;
+
     private static SignalWorkbook ReadZip(byte[] bytes)
     {
         using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        // No DTD, no part that unpacks to far more than it holds (review 2026-12-02).
+        SafeZip.Check(zip, MaxPart, MaxWorkbook);
+        static XDocument Load(ZipArchiveEntry entry)
+        {
+            using var stream = SafeZip.Open(entry, MaxPart);
+            return SafeXml.Load(stream);
+        }
         XDocument Part(string name) =>
-            zip.GetEntry(name) is { } entry ? XDocument.Load(entry.Open()) : throw new InvalidDataException($"The workbook has no part '{name}'.");
+            zip.GetEntry(name) is { } entry ? Load(entry) : throw new InvalidDataException($"The workbook has no part '{name}'.");
         var workbook = Part("xl/workbook.xml");
         var targets = zip.GetEntry("xl/_rels/workbook.xml.rels") is { } r
-            ? XDocument.Load(r.Open()).Root!.Elements(PackageRel + "Relationship").ToDictionary(e => (string)e.Attribute("Id")!, e => (string)e.Attribute("Target")!)
+            ? Load(r).Root!.Elements(PackageRel + "Relationship").ToDictionary(e => (string)e.Attribute("Id")!, e => (string)e.Attribute("Target")!)
             : new Dictionary<string, string>();
         var shared = zip.GetEntry("xl/sharedStrings.xml") is { } s
-            ? XDocument.Load(s.Open()).Root!.Elements(Main + "si").Select(Text).ToList()
+            ? Load(s).Root!.Elements(Main + "si").Select(Text).ToList()
             : new List<string>();
 
         var sheets = new List<SignalTable>();
@@ -186,7 +196,7 @@ public sealed record SignalWorkbook(IReadOnlyList<SignalTable> Sheets)
             if (id == null || !targets.TryGetValue(id, out var target)) continue;
             var path = target.StartsWith('/') ? target.TrimStart('/') : "xl/" + target;
             if (zip.GetEntry(path) is not { } entry) continue;
-            sheets.Add(new SignalTable((string?)sheet.Attribute("name") ?? path, Rows(XDocument.Load(entry.Open()), shared)));
+            sheets.Add(new SignalTable((string?)sheet.Attribute("name") ?? path, Rows(Load(entry), shared)));
         }
         if (sheets.Count == 0) throw new InvalidDataException("The workbook has no sheet.");
         return new SignalWorkbook(sheets);

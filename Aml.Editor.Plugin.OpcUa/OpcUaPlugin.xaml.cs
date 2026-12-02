@@ -585,6 +585,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             ReplaceGeneratedLibraries = _settings.ReplaceExistingLibraries,
             // Where the document's ExternalReferences lie, so a base library it references is not added twice.
             DocumentFolder = _documentPath != null ? Path.GetDirectoryName(_documentPath) : null,
+            Warn = message => PluginLog.Warn(message),
         };
 
         // Logged before the work starts, so an import that never ends still leaves a trace.
