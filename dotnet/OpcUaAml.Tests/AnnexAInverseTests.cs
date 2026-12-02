@@ -396,4 +396,62 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Equal(["Name", "Speed"], body.Elements().Select(f => f.Name.LocalName));
         Assert.Equal(["M1", "1500"], body.Elements().Select(f => f.Value));
     }
+
+    [Fact]
+    public void The_items_of_an_array_field_are_in_the_namespace_of_their_type()
+    {
+        // The field is an element of the structure's namespace, its items those
+        // of ListOfString, which OPC 10000-6 defines in the UA Types namespace.
+        // The inverse wrote the items into the model's namespace, and Opc2Aml
+        // could not read its own result back (PlasticsRubber.GeneralTypes in
+        // the fixed point of the round trip).
+        var nodeSet = Back("http://example.org/Recipe/", """
+            <UADataType NodeId="ns=1;i=3000" BrowseName="1:Recipe">
+              <DisplayName>Recipe</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=22</Reference>
+                <Reference ReferenceType="i=38">ns=1;i=5001</Reference>
+              </References>
+              <Definition Name="1:Recipe"><Field Name="Steps" DataType="i=12" ValueRank="1" /><Field Name="Speed" DataType="i=11" /></Definition>
+            </UADataType>
+            <UAObject NodeId="ns=1;i=5001" BrowseName="Default XML" SymbolicName="DefaultXml">
+              <DisplayName>Default XML</DisplayName>
+              <References>
+                <Reference ReferenceType="i=38" IsForward="false">ns=1;i=3000</Reference>
+                <Reference ReferenceType="i=40">i=76</Reference>
+              </References>
+            </UAObject>
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:MixerType">
+              <DisplayName>MixerType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=1001</Reference>
+              </References>
+            </UAObjectType>
+            <UAVariable NodeId="ns=1;i=1001" BrowseName="1:CurrentRecipe" ParentNodeId="ns=1;i=1000" DataType="ns=1;i=3000">
+              <DisplayName>CurrentRecipe</DisplayName>
+              <References>
+                <Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">i=68</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+              <Value>
+                <ExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                  <TypeId><Identifier>ns=1;i=5001</Identifier></TypeId>
+                  <Body><Recipe xmlns="http://example.org/Recipe/Types.xsd"><Steps><String xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">Fill</String><String xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">Stir</String></Steps><Speed>12.5</Speed></Recipe></Body>
+                </ExtensionObject>
+              </Value>
+            </UAVariable>
+            """);
+
+        XNamespace types = NodeSetExporter.UaTypesNamespace;
+        var body = ByBrowseName(nodeSet, "1:CurrentRecipe").Element(Ua + "Value")?.Element(types + "ExtensionObject")?.Element(types + "Body")?.Elements().Single();
+        Assert.NotNull(body);
+        XNamespace model = "http://example.org/Recipe/Types.xsd";
+        var steps = body!.Element(model + "Steps");
+        Assert.NotNull(steps);
+        Assert.Equal(new[] { types + "String", types + "String" }, steps!.Elements().Select(e => e.Name));
+        Assert.Equal(new[] { "Fill", "Stir" }, steps.Elements().Select(e => e.Value));
+        Assert.Equal(model + "Speed", body.Elements().Last().Name);
+    }
 }

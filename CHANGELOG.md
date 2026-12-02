@@ -111,6 +111,13 @@ minor versions.
 
 ### Fixed
 
+- The export by the inverse of Annex A wrote the items of an array field of a
+  structure value (a `ListOfString` field, say) in the model's own Types
+  namespace instead of the namespace of the item type, which OPC 10000-6 fixes
+  for `ListOf` items; Opc2Aml could not read the written value back
+  (PlasticsRubber.GeneralTypes in the fixed point of chain C). The field stays
+  in the structure's namespace, its items take the UA Types namespace for
+  built-in and base types and `<model URI>Types.xsd` for a model's own.
 - The export by the inverse of Annex A dropped the declarations of two types
   that hold each other (Robotics: AxisType holds a PowerTrainType,
   PowerTrainType an AxisType): it took the copy of a declaration that Opc2Aml

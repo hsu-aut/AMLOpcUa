@@ -157,10 +157,15 @@ public static partial class AnnexAInverse
                 if (field.Elements(_caex + "Attribute").Any() && AllowsSubTypes(type, Name(field))) return null;
                 if (isList)
                 {
+                    // The field is an element of the structure's namespace; its items are
+                    // those of ListOf<type>, which the namespace of the item type defines:
+                    // built-in types and the base model's in the UA Types namespace.
                     var list = new XElement(ns + XmlName(Name(field)));
+                    var itemNamespace = BuiltIn.Contains(element) || fieldType == null || NodeIdOf(fieldType)?.NamespaceUri is not { } itemUri || itemUri == UaUri
+                        ? Types : XNamespace.Get(itemUri + "Types.xsd");
                     foreach (var i in field.Elements(_caex + "Attribute"))
                     {
-                        if (FieldValue(i, element, fieldType, ns + XmlName(element)) is not { } encoded) return null;
+                        if (FieldValue(i, element, fieldType, itemNamespace + XmlName(element)) is not { } encoded) return null;
                         list.Add(encoded);
                     }
                     body.Add(list);
