@@ -121,7 +121,8 @@ minor versions.
   onto an object or a variable in the address space (Server tab) is bound to
   it, as with **Bind to element…**: the node's address as its NodeId attribute
   and, for a variable, a Value attribute; asking first when the element is
-  bound to another node. The node is marked while the element is dragged over it.
+  bound to another node. The node is marked while the element is dragged over
+  it (Rainer Drath).
 - **Bind to element…** chooses the element selected in the editor, also when
   one of its attributes is selected: its name is in the search field, and Bind
   or Enter binds it (Rainer Drath).
@@ -142,7 +143,7 @@ minor versions.
   references by ID, is left alone: the line warns, no command reads or
   changes it, and the commands for a server go on. `uaaml` refuses such a
   document with exit code 1, and importing into one is refused. How it is
-  done: [docs/aml-editions.md](docs/aml-editions.md).
+  done: [docs/aml-editions.md](docs/aml-editions.md) (Rainer Drath).
 
 ## [0.5.1] - 2026-11-20
 
@@ -416,8 +417,8 @@ minor versions.
   element…** meanwhile, got no values until live was switched off and on
   again (a mirror did, as it shows its master's attributes). It now looks
   every two seconds whether the bindings changed, follows what was bound,
-  copied or rebound, drops what was deleted, and names it in the status line.
-  Library: `LiveValues.FollowChangesAsync`, `BindingSet`.
+  copied or rebound, drops what was deleted, and names it in the status line
+  (Rainer Drath). Library: `LiveValues.FollowChangesAsync`, `BindingSet`.
 - **While values were kept live**, each value took the status line within a
   second, so what another command said ("The watch has received no value
   yet", a variable that can only be read) was gone before it could be read.
@@ -435,7 +436,7 @@ minor versions.
   stack (1.5.378) takes its message types from the first Opc.Ua.Core in the
   process, also from one another plugin loaded in a load context of its own.
   Connecting and serving now put the plugin's own message types in place
-  first (`OpcUaStack.UseOwnTypes`); other plugins keep theirs.
+  first (`OpcUaStack.UseOwnTypes`); other plugins keep theirs (Rainer Drath).
 
 ## [0.4.1] - 2026-11-16
 
