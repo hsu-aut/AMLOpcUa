@@ -381,7 +381,7 @@ public partial class OpcUaPlugin
             {
                 if (load != _rootLoads) return false;
                 PluginLog.Error($"Browsing the Objects folder of {connection.Url} failed", ex);
-                SetStatus(L.T("The server did not answer: {0} Disconnect and connect again if it restarted.", ex.Message));
+                SetStatus(L.T("The server did not answer: {0} Disconnect and connect again if it restarted.", Why(ex)));
                 all = false;
                 continue;
             }
@@ -541,7 +541,7 @@ public partial class OpcUaPlugin
                 item.Items.Clear();
                 item.Items.Add(Pending);
                 item.IsExpanded = false;
-                SetStatus(L.T("The server did not answer: {0} Disconnect and connect again if it restarted.", ex.Message));
+                SetStatus(L.T("The server did not answer: {0} Disconnect and connect again if it restarted.", Why(ex)));
             }
         };
         return item;
@@ -695,7 +695,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Counting failed", ex);
-            SetStatus(L.T("Counting failed: {0}", ex.Message));
+            SetStatus(L.T("Counting failed: {0}", Why(ex)));
         }
         finally
         {
@@ -804,7 +804,7 @@ public partial class OpcUaPlugin
             else PluginLog.Error("Taking into the document failed", ex);
             // A hierarchy made for this and left empty goes again.
             if (made && !ih.InternalElement.Any()) document.CAEXFile.InstanceHierarchy.RemoveElement(ih);
-            SetStatus(cancelled ? L.T("Taking into the document cancelled.") : L.T("Taking into the document failed: {0}", ex.Message));
+            SetStatus(cancelled ? L.T("Taking into the document cancelled.") : L.T("Taking into the document failed: {0}", Why(ex)));
         }
         finally
         {

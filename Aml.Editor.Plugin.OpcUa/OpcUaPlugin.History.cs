@@ -37,7 +37,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Warn($"Asking {node.Address} for its history failed: {ex.Message}");
-            SetStatus(L.T("Reading the history failed: {0}", ex.Message));
+            SetStatus(L.T("Reading the history failed: {0}", Why(ex)));
             return;
         }
         if (_released || !Connected(client)) return;

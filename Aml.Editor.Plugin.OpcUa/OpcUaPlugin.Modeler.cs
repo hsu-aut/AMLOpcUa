@@ -97,7 +97,7 @@ public partial class OpcUaPlugin
     private void ModelerFailed(string what, Exception ex)
     {
         PluginLog.Error($"{what} failed", ex);
-        ModelerStatus.Text = L.T("{0} failed: {1}", what, ex.Message);
+        ModelerStatus.Text = L.T("{0} failed: {1}", what, Why(ex));
     }
 
     /// <summary>
@@ -136,7 +136,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error($"Saving {dialog.FileName} failed", ex);
-            _modeler?.Reply("saved", false, L.T("Saving failed: {0}", ex.Message));
+            _modeler?.Reply("saved", false, L.T("Saving failed: {0}", Why(ex)));
         }
     }
 

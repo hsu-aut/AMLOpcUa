@@ -204,13 +204,13 @@ public sealed class StationProfileWindow : Window
                 var page = Path.ChangeExtension(path, ".html");
                 File.WriteAllText(page, html, new System.Text.UTF8Encoding(true));
                 PluginLog.Info($"Station profile: no PDF ({ex.Message}); saved as {page}.");
-                DialogKit.ShowError(_message, L.T("No PDF: WebView2 could not print ({0}). Saved as a web page to {1}; print it from a browser.", ex.Message, Path.GetFileName(page)));
+                DialogKit.ShowError(_message, L.T("No PDF: WebView2 could not print ({0}). Saved as a web page to {1}; print it from a browser.", OpcUaPlugin.Why(ex), Path.GetFileName(page)));
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             PluginLog.Error("Station profile", ex);
-            DialogKit.ShowError(_message, L.T("Saving failed: {0}", ex.Message));
+            DialogKit.ShowError(_message, L.T("Saving failed: {0}", OpcUaPlugin.Why(ex)));
         }
         finally
         {

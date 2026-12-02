@@ -187,7 +187,7 @@ public sealed class BeforeAfterWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            DialogKit.ShowError(_message, L.T("The state could not be kept: {0}", ex.Message));
+            DialogKit.ShowError(_message, L.T("The state could not be kept: {0}", OpcUaPlugin.Why(ex)));
         }
     }
 
@@ -203,7 +203,7 @@ public sealed class BeforeAfterWindow : Window
         try { (before, beforeDocument) = ValueComparison.LoadWithDocument(path); }
         catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
         {
-            DialogKit.ShowError(_message, ex is FormatException ? L.T("{0} is no state of bound values.", Path.GetFileName(path)) : ex.Message);
+            DialogKit.ShowError(_message, ex is FormatException ? L.T("{0} is no state of bound values.", Path.GetFileName(path)) : OpcUaPlugin.Why(ex));
             PluginLog.Info($"Before and after: {ex.Message}");
             return;
         }
@@ -250,7 +250,7 @@ public sealed class BeforeAfterWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            DialogKit.ShowError(_message, L.T("Saving failed: {0}", ex.Message));
+            DialogKit.ShowError(_message, L.T("Saving failed: {0}", OpcUaPlugin.Why(ex)));
         }
     }
 

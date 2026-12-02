@@ -69,7 +69,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("The presentation failed", ex);
-            SetStatus(L.T("The presentation stopped: {0}", ex.Message));
+            SetStatus(L.T("The presentation stopped: {0}", Why(ex)));
         }
     }
 

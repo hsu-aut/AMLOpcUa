@@ -71,7 +71,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Saving the Descriptor failed", ex);
-            SetStatus(L.T("Saving the Descriptor failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the Descriptor failed: {0}", Why(ex)));
         }
         finally
         {
@@ -103,7 +103,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Checking the Descriptor failed", ex);
-            SetStatus(L.T("Checking the Descriptor failed: {0}", ex.Message));
+            SetStatus(L.T("Checking the Descriptor failed: {0}", Why(ex)));
         }
         finally
         {

@@ -57,7 +57,7 @@ public partial class OpcUaPlugin
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException)
         {
             PluginLog.Warn($"Reading the signal list {path} failed: {ex.Message}");
-            SetStatus(L.T("The signal list cannot be read: {0}", ex.Message));
+            SetStatus(L.T("The signal list cannot be read: {0}", Why(ex)));
             return;
         }
         if (book.Sheets.All(s => s.Rows.Count == 0))
@@ -93,7 +93,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Reading the server's variables failed", ex);
-            SetStatus(L.T("Reading the server's variables failed: {0}", ex.Message));
+            SetStatus(L.T("Reading the server's variables failed: {0}", Why(ex)));
             return;
         }
         finally
@@ -116,7 +116,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Binding from the signal list failed", ex);
-            SetStatus(L.T("Binding from the signal list failed: {0}", ex.Message));
+            SetStatus(L.T("Binding from the signal list failed: {0}", Why(ex)));
             return;
         }
         foreach (var r in window.Rows.Where(r => r.Bind && r.Bindable))
@@ -185,7 +185,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Reading the bindings failed", ex);
-            SetStatus(L.T("Reading the bindings failed: {0}", ex.Message));
+            SetStatus(L.T("Reading the bindings failed: {0}", Why(ex)));
             return;
         }
         finally { SetBusy(false, null); }
@@ -207,7 +207,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error($"Saving the bindings to {path} failed", ex);
-            SetStatus(L.T("Saving the bindings failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the bindings failed: {0}", Why(ex)));
         }
     }
 

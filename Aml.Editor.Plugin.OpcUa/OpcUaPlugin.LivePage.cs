@@ -145,7 +145,7 @@ public sealed class LivePageWindow : Window
         {
             // What runs stays shown: a taken port does not stop it.
             Show(_plugin.LivePage);
-            DialogKit.ShowError(_message, L.T("The page could not start at port {0}: {1}", port, ex.Message)
+            DialogKit.ShowError(_message, L.T("The page could not start at port {0}: {1}", port, OpcUaPlugin.Why(ex))
                 + (ex.SocketErrorCode is System.Net.Sockets.SocketError.AddressAlreadyInUse or System.Net.Sockets.SocketError.AccessDenied ? " " + L.T("Try another port.") : ""));
         }
     }

@@ -74,7 +74,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         PluginErrors.Install(Dispatcher, ex =>
         {
             PluginLog.Error("Unexpected error", ex);
-            SetStatus(L.T("Something went wrong: {0} The log has the details.", ex.Message));
+            SetStatus(L.T("Something went wrong: {0} The log has the details.", Why(ex)));
         });
 
         // Setting a toggle raises Setting_Changed, which saves every toggle:
@@ -576,7 +576,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 PluginLog.Error($"Reading {file} failed", ex);
-                SetStatus(L.T("{0} cannot be read: {1}", Path.GetFileName(file), ex.Message));
+                SetStatus(L.T("{0} cannot be read: {1}", Path.GetFileName(file), Why(ex)));
                 return false;
             }
         }
@@ -658,13 +658,13 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         catch (ImportException ex)
         {
             PluginLog.Error(ex.Message);
-            SetStatus(L.T("Import failed: {0}", ex.Message));
+            SetStatus(L.T("Import failed: {0}", Why(ex)));
             return false;
         }
         catch (Exception ex)
         {
             PluginLog.Error("Import failed", ex);
-            SetStatus(L.T("Import failed: {0}", ex.Message));
+            SetStatus(L.T("Import failed: {0}", Why(ex)));
             return false;
         }
         finally
@@ -727,12 +727,12 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         catch (InstantiationException ex)
         {
             PluginLog.Error(ex.Message);
-            SetStatus(ex.Message);
+            SetStatus(Why(ex));
         }
         catch (Exception ex)
         {
             PluginLog.Error("Creating the instance failed", ex);
-            SetStatus(L.T("Creating the instance failed: {0}", ex.Message));
+            SetStatus(L.T("Creating the instance failed: {0}", Why(ex)));
         }
     }
 
@@ -759,7 +759,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         catch (Exception ex)
         {
             PluginLog.Error("Check failed", ex);
-            SetStatus(L.T("Check failed: {0}", ex.Message));
+            SetStatus(L.T("Check failed: {0}", Why(ex)));
         }
     }
 
@@ -842,7 +842,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         catch (Exception ex)
         {
             PluginLog.Error("Export failed", ex);
-            SetStatus(L.T("Export failed: {0}", ex.Message));
+            SetStatus(L.T("Export failed: {0}", Why(ex)));
         }
         finally
         {
@@ -958,7 +958,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         catch (Exception ex)
         {
             PluginLog.Error("Converting to CAEX 3.0 failed", ex);
-            SetStatus(L.T("Converting to CAEX 3.0 failed: {0}", ex.Message));
+            SetStatus(L.T("Converting to CAEX 3.0 failed: {0}", Why(ex)));
         }
     }
 
@@ -1250,7 +1250,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         catch (Exception ex)
         {
             PluginLog.Error($"{what} failed", ex);
-            SetStatus(L.T("{0} failed: {1}", what, ex.Message));
+            SetStatus(L.T("{0} failed: {1}", what, Why(ex)));
         }
     }
 
@@ -1258,7 +1258,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
     private void CopyText(string text)
     {
         try { Clipboard.SetText(text); }
-        catch (System.Runtime.InteropServices.ExternalException ex) { SetStatus(L.T("The clipboard is held by another program: {0}", ex.Message)); }
+        catch (System.Runtime.InteropServices.ExternalException ex) { SetStatus(L.T("The clipboard is held by another program: {0}", Why(ex))); }
     }
 
     /// <summary>A log line as the list shows it: time, level, message.</summary>
@@ -1335,7 +1335,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         }
         catch (Exception ex)
         {
-            SetStatus(L.T("The log file could not be opened: {0}", ex.Message));
+            SetStatus(L.T("The log file could not be opened: {0}", Why(ex)));
         }
     }
 }

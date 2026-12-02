@@ -179,7 +179,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error($"Publishing {uri} failed", ex);
-            SetStatus(L.T("Publishing {0} failed: {1}", uri, ex.Message));
+            SetStatus(L.T("Publishing {0} failed: {1}", uri, Why(ex)));
         }
         finally
         {
@@ -300,7 +300,7 @@ public partial class OpcUaPlugin
         catch (ModelCompilerException ex)
         {
             PluginLog.Error($"Compiling {design} failed", ex);
-            SetStatus(L.T("The ModelCompiler could not compile {0}: {1}", Path.GetFileName(design), FirstLine(ex.Message)));
+            SetStatus(L.T("The ModelCompiler could not compile {0}: {1}", Path.GetFileName(design), FirstLine(Why(ex))));
             DeleteFolder(folder);
             return null;
         }
@@ -565,7 +565,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Downloading from the OPC Foundation failed", ex);
-            SetStatus(L.T("Downloading from the OPC Foundation failed: {0}", ex.Message));
+            SetStatus(L.T("Downloading from the OPC Foundation failed: {0}", Why(ex)));
             return null;
         }
         finally
@@ -602,7 +602,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Fetching from the OPC Foundation failed", ex);
-            return L.T("Fetching from the OPC Foundation failed: {0}", ex.Message);
+            return L.T("Fetching from the OPC Foundation failed: {0}", Why(ex));
         }
         finally
         {
@@ -683,13 +683,13 @@ public partial class OpcUaPlugin
         catch (CloudLibraryException ex)
         {
             PluginLog.Error(ex.Message);
-            SetStatus(ex.Message);
+            SetStatus(Why(ex));
             return new CloudDownload(null, ex.Message);
         }
         catch (Exception ex)
         {
             PluginLog.Error("Downloading from the Cloud Library failed", ex);
-            var problem = L.T("Downloading from the Cloud Library failed: {0}", ex.Message);
+            var problem = L.T("Downloading from the Cloud Library failed: {0}", Why(ex));
             SetStatus(problem);
             return new CloudDownload(null, problem);
         }

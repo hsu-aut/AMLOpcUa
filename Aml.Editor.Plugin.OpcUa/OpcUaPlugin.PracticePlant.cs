@@ -97,7 +97,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Starting the practice plant failed", ex);
-            SetStatus(L.T("Starting the practice plant failed: {0}", ex.Message));
+            SetStatus(L.T("Starting the practice plant failed: {0}", Why(ex)));
         }
         finally
         {

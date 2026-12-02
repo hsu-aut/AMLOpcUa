@@ -97,7 +97,7 @@ public partial class OpcUaPlugin
         catch (Exception ex) when (ex is ExerciseFormatException or IOException or UnauthorizedAccessException)
         {
             PluginLog.Error($"The exercise {path} cannot be used", ex);
-            SetStatus(L.T("{0} is no exercise the plugin can use: {1}", Path.GetFileName(path), ex.Message));
+            SetStatus(L.T("{0} is no exercise the plugin can use: {1}", Path.GetFileName(path), Why(ex)));
         }
         return Task.CompletedTask;
     }
@@ -130,7 +130,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error($"Checking the exercise '{exercise.Title}' failed", ex);
-            SetStatus(L.T("Checking the exercise failed: {0}", ex.Message));
+            SetStatus(L.T("Checking the exercise failed: {0}", Why(ex)));
         }
         finally
         {
@@ -187,7 +187,7 @@ public partial class OpcUaPlugin
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             PluginLog.Error($"Saving the result to {path} failed", ex);
-            SetStatus(L.T("Saving the result failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the result failed: {0}", Why(ex)));
         }
     }
 

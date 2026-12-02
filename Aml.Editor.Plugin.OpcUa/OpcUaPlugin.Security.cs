@@ -74,7 +74,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Checking the security failed", ex);
-            SetStatus(L.T("Checking the security failed: {0}", ex.Message));
+            SetStatus(L.T("Checking the security failed: {0}", Why(ex)));
         }
         finally
         {
@@ -126,7 +126,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error($"Saving the security report to {path} failed", ex);
-            SetStatus(L.T("Saving the security report failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the security report failed: {0}", Why(ex)));
         }
     }
 }

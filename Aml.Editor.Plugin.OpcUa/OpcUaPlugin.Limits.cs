@@ -274,7 +274,7 @@ public partial class OpcUaPlugin
             _limitDefinitions = definitions;
             _limitPaths = LimitPaths();
             PluginLog.Error("Watching the limits failed", ex);
-            SetStatus(L.T("Watching the limits failed: {0}", ex.Message));
+            SetStatus(L.T("Watching the limits failed: {0}", Why(ex)));
             return false;
         }
         finally
@@ -397,7 +397,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error($"Saving the limits to {dialog.FileName} failed", ex);
-            SetStatus(L.T("Saving the limits failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the limits failed: {0}", Why(ex)));
         }
     }
 }

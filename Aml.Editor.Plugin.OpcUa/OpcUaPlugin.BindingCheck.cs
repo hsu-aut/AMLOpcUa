@@ -246,7 +246,7 @@ public partial class OpcUaPlugin
             // Not tried again every two seconds; Start again tries again.
             if (bindings != null) _checkBindings = bindings;
             PluginLog.Error("Checking the bindings failed", ex);
-            SetStatus(L.T("Checking the bindings failed: {0}", ex.Message));
+            SetStatus(L.T("Checking the bindings failed: {0}", Why(ex)));
             return false;
         }
         finally
@@ -376,7 +376,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error($"Saving the binding check to {dialog.FileName} failed", ex);
-            SetStatus(L.T("Saving the binding check failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the binding check failed: {0}", Why(ex)));
         }
     }
 }

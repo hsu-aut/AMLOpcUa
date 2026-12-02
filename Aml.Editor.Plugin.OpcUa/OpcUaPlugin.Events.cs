@@ -303,7 +303,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         catch (Exception ex)
         {
             PluginLog.Error($"Receiving events of {server} failed", ex);
-            SetStatus(L.T("Receiving events failed: {0}", ex.Message));
+            SetStatus(L.T("Receiving events failed: {0}", Why(ex)));
         }
     }
 
@@ -371,7 +371,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         catch (Exception ex)
         {
             PluginLog.Error("Acknowledging failed", ex);
-            SetStatus(L.T("Acknowledging failed: {0}", ex.Message));
+            SetStatus(L.T("Acknowledging failed: {0}", Why(ex)));
         }
     }
 
@@ -436,7 +436,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             PluginLog.Error("Saving the events failed", ex);
-            SetStatus(L.T("Saving the events failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the events failed: {0}", Why(ex)));
             return;
         }
         try
@@ -455,7 +455,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             PluginLog.Error($"Saving the events to {file} failed", ex);
-            SetStatus(L.T("Saving the events failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the events failed: {0}", Why(ex)));
         }
     }
 
@@ -480,7 +480,7 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             PluginLog.Error($"Saving the events to {dialog.FileName} failed", ex);
-            SetStatus(L.T("Saving the events failed: {0}", ex.Message));
+            SetStatus(L.T("Saving the events failed: {0}", Why(ex)));
         }
     }
 

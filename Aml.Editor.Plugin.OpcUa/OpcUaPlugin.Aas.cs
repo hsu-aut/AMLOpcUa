@@ -243,7 +243,7 @@ public sealed class AasWindow : Window
         }
         catch (System.Net.Sockets.SocketException ex)
         {
-            DialogKit.ShowError(_message, L.T("Serving could not start at port {0}: {1}", port, ex.Message));
+            DialogKit.ShowError(_message, L.T("Serving could not start at port {0}: {1}", port, OpcUaPlugin.Why(ex)));
         }
         ShowServing();
     }
@@ -307,7 +307,7 @@ public sealed class AasWindow : Window
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             PluginLog.Error("AAS export", ex);
-            DialogKit.ShowError(_message, L.T("Saving failed: {0}", ex.Message));
+            DialogKit.ShowError(_message, L.T("Saving failed: {0}", OpcUaPlugin.Why(ex)));
         }
         finally
         {

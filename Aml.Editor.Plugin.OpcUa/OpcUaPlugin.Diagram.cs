@@ -79,7 +79,7 @@ public partial class OpcUaPlugin
         catch (Exception ex)
         {
             PluginLog.Error("Drawing the diagram failed", ex);
-            DiagramInfo.Text = L.T("Drawing failed: {0}", ex.Message);
+            DiagramInfo.Text = L.T("Drawing failed: {0}", Why(ex));
         }
     }
 
