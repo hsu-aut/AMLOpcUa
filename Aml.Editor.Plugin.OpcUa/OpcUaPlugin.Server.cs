@@ -59,7 +59,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         public required string Node { get; init; }
 
         /// <summary>The server the value is watched on, and its name for the list.</summary>
-        public UaClient? Client { get; init; }
+        public UaClient? Client { get; set; }
         public string Server { get; init; } = "";
         public string Where => Address.ToString();
         public string Value { get; private set; } = "";
@@ -265,6 +265,12 @@ public partial class OpcUaPlugin : ISupportsSelection
         // A server connected already is not connected twice: its values would come twice.
         if (_connections.FirstOrDefault(c => SameServer(c.Client, c.Url, client, url)) is { } existing)
         {
+            // One whose connection is being restored is replaced: connecting again is what the user asks for.
+            if (!existing.Client.Reachable)
+            {
+                await ReplaceConnectionAsync(existing, client, url);
+                return;
+            }
             await client.DisposeAsync();
             PluginLog.Info($"Already connected to {existing.Name} at {existing.Url}; {url} not connected again.");
             SetStatus(L.T("Already connected to {0} ({1}).", existing.Name, existing.Url));
@@ -274,15 +280,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         _connections.Add(new ServerConnection(client, url, NameOf(client, url)));
         _boundValueReads++;
         ShareUnnamedBindings();
-        client.ReachableChanged += reachable => Dispatcher.BeginInvoke(() =>
-        {
-            if (!Connected(client)) return;
-            if (reachable) PluginLog.Info($"{url} answers again.");
-            else PluginLog.Warn($"{url} does not answer any more.");
-            SetStatus(reachable ? L.T("{0} answers again.", url) : L.T("{0} does not answer any more. Disconnect, and connect again once it is back.", url));
-            RefreshConnectionsBar();
-            UpdateServerState();
-        });
+        FollowConnection(client);
         PluginLog.Info($"Connected to {url} ({client.SecurityMode}); {client.NamespaceTable.Count} namespaces.");
         SetStatus(first ? L.T("Connected to {0}.", url) : L.T("Connected to {0} as well; {1} servers now.", url, _connections.Count));
         RememberEndpoint(url, show: first);
@@ -1735,13 +1733,15 @@ public partial class OpcUaPlugin : ISupportsSelection
         var lostCount = _connections.Count(c => !c.Client.Reachable);
         var lost = connected && lostCount > 0;
         var state = !connected ? L.T("Not connected")
-            : _connections.Count > 1 ? (lost ? L.T("Connected to {0} servers  ·  {1} not answering", _connections.Count, lostCount) : L.T("Connected to {0} servers", _connections.Count))
-            : lost ? L.T("Connection lost") : L.T("Connected  ·  {0}", SecurityText(_client!.SecurityMode));
+            : _connections.Count > 1 ? (lost ? L.T("Connected to {0} servers  ·  {1} reconnecting", _connections.Count, lostCount) : L.T("Connected to {0} servers", _connections.Count))
+            : lost ? ConnectionTip(_connections[0].Client.ConnectionState)! : L.T("Connected  ·  {0}", SecurityText(_client!.SecurityMode));
         ServerStateText.Text = state + (_host != null ? L.T("  ·  serving at {0}", _host.EndpointUrl) : "");
-        ConnectionDot.Fill = new SolidColorBrush(lost ? Color.FromRgb(0xD1, 0x34, 0x38) : connected ? Color.FromRgb(0x2E, 0x9E, 0x4F) : Color.FromRgb(0x9A, 0xA0, 0xA6));
+        ConnectionDot.Fill = new SolidColorBrush(lost ? ReconnectingColor : connected ? AnsweringColor : Color.FromRgb(0x9A, 0xA0, 0xA6));
         var palette = ThemePalette.Current(this);
         ConnectionPill.Background = connected ? palette.PillOn : palette.PillIdle;
-        ConnectionPill.ToolTip = connected ? string.Join("\n", _connections.Select(c => c.Url)) : null;
+        ConnectionPill.ToolTip = connected
+            ? string.Join("\n", _connections.Select(c => ConnectionTip(c.Client.ConnectionState) is { } tip ? $"{c.Url}  ·  {tip}" : c.Url))
+            : null;
     }
 
     /// <summary>

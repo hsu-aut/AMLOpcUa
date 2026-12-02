@@ -242,17 +242,18 @@ public partial class OpcUaPlugin
         var palette = ThemePalette.Current(this);
         foreach (var c in _connections)
         {
-            var reachable = c.Client.Reachable;
+            var state = c.Client.ConnectionState;
+            var reachable = state.Reachable;
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(new Ellipse
             {
                 Width = 8, Height = 8, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center,
-                Fill = new SolidColorBrush(reachable ? Color.FromRgb(0x2E, 0x9E, 0x4F) : Color.FromRgb(0xD1, 0x34, 0x38)),
+                Fill = new SolidColorBrush(DotColor(state)), ToolTip = ConnectionTip(state),
             });
             row.Children.Add(new TextBlock { Text = c.Name, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(new TextBlock
             {
-                Text = reachable ? c.Url : L.T("{0} (not answering)", c.Url), FontSize = 11, Margin = new Thickness(6, 0, 0, 0),
+                Text = reachable ? c.Url : L.T("{0} (reconnecting)", c.Url), FontSize = 11, Margin = new Thickness(6, 0, 0, 0),
                 Foreground = DialogKit.Muted, VerticalAlignment = VerticalAlignment.Center,
             });
             var close = new Button
@@ -267,7 +268,8 @@ public partial class OpcUaPlugin
             var chip = new Border
             {
                 Child = row, CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 4, 2), Margin = new Thickness(0, 4, 6, 0),
-                Background = palette.PillOn, ToolTip = $"{c.Name}\n{c.Url}\n{c.Client.ServerUri}\n{SecurityText(c.Client.SecurityMode)}",
+                Background = palette.PillOn,
+                ToolTip = $"{c.Name}\n{c.Url}\n{c.Client.ServerUri}\n{SecurityText(c.Client.SecurityMode)}" + (ConnectionTip(state) is { } tip ? "\n" + tip : ""),
             };
             System.Windows.Automation.AutomationProperties.SetName(chip, c.Name);
             // A click on the dot selects the server in the address space.
@@ -279,6 +281,103 @@ public partial class OpcUaPlugin
         }
     }
 
+    /// <summary>The dot of a server that answers.</summary>
+    internal static readonly Color AnsweringColor = Color.FromRgb(0x2E, 0x9E, 0x4F);
+
+    /// <summary>The dot of a server whose connection is lost and being restored.</summary>
+    internal static readonly Color ReconnectingColor = Color.FromRgb(0xE0, 0x8A, 0x00);
+
+    internal static Color DotColor(UaConnectionState state) => state.Reachable ? AnsweringColor : ReconnectingColor;
+
+    /// <summary>What the dot of a connection being restored says; null while it answers.</summary>
+    internal static string? ConnectionTip(UaConnectionState state) => state.Kind == UaConnectionKind.Reconnecting
+        ? L.T("Reconnecting since {0} (attempt {1})",
+            state.SinceUtc.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), Math.Max(1, state.Attempt))
+        : null;
+
+    /// <summary>What the status line says when a connection is lost and when it is back; null for the attempts between.</summary>
+    internal static string? ConnectionStateText(string server, UaConnectionState state) => state.Kind switch
+    {
+        UaConnectionKind.Reconnecting when state.Attempt <= 1 =>
+            L.T("Connection to {0} lost; it is being restored. Nothing has to be set up again.", server),
+        UaConnectionKind.Restored =>
+            L.T("Connection to {0} restored after {1} s; values go on.", server, Math.Max(1, (int)Math.Round(state.Outage.TotalSeconds))),
+        _ => null,
+    };
+
+    /// <summary>Whether a connection is being restored: changed bindings are followed once it is back.</summary>
+    private bool AnyReconnecting => _connections.Any(c => !c.Client.Reachable);
+
+    /// <summary>
+    /// Follows a client's connection: when it is lost and when it is back, the dots, the status
+    /// line and the log say so. Live values, watching, the check, the limits and events go on by
+    /// themselves; the client restores its subscriptions.
+    /// </summary>
+    private void FollowConnection(UaClient client)
+    {
+        client.Diagnostic += message => PluginLog.Info(message);
+        client.ConnectionStateChanged += state => Dispatcher.BeginInvoke(() => ShowConnectionState(client, state));
+    }
+
+    internal void ShowConnectionState(UaClient client, UaConnectionState state)
+    {
+        if (!Connected(client)) return;
+        var name = NameOfServer(client);
+        if (ConnectionStateText(name, state) is { } text)
+        {
+            if (state.Kind == UaConnectionKind.Restored)
+                PluginLog.Info($"Connection to {name} ({client.EndpointUrl}) restored after {state.Outage.TotalSeconds:0} s, " +
+                               $"{(state.NewSession ? "with a new session" : "the session kept")}, {state.Attempt} attempt(s); values go on.");
+            else PluginLog.Warn($"Connection to {name} ({client.EndpointUrl}) lost ({state.Reason}); reconnecting.");
+            SetStatus(text);
+        }
+        RefreshConnectionsBar();
+        RefreshServerDots();
+        UpdateServerState();
+    }
+
+    /// <summary>The dots of the servers' nodes in the address space, as their connections are now.</summary>
+    private void RefreshServerDots()
+    {
+        foreach (var item in AddressTree.Items.OfType<TreeViewItem>())
+            if (item is { Tag: ServerConnection c, Header: StackPanel header } && header.Children.OfType<Ellipse>().FirstOrDefault() is { } dot)
+            {
+                dot.Fill = new SolidColorBrush(DotColor(c.Client.ConnectionState));
+                dot.ToolTip = ConnectionTip(c.Client.ConnectionState);
+            }
+    }
+
+    /// <summary>
+    /// Connecting again to a server whose connection is being restored: the new connection takes
+    /// the old one's place, its watched values and its share of live values, check, limits and
+    /// events; the old one ends and stops trying.
+    /// </summary>
+    private async Task ReplaceConnectionAsync(ServerConnection existing, UaClient client, string url)
+    {
+        var old = existing.Client;
+        var index = _connections.IndexOf(existing);
+        var replacement = new ServerConnection(client, url, existing.Name);
+        _connections[index] = replacement;
+        _boundValueReads++;
+        ShareUnnamedBindings();
+        if (ReferenceEquals(_checkedOn, existing)) LetCheckedGo();
+        FollowConnection(client);
+        foreach (var row in _watchRows.Where(r => ReferenceEquals(r.Client, old))) row.Client = client;
+        await StopEventsAsync(old);
+        await old.DisposeAsync();
+        PluginLog.Info($"Connected to {url} ({client.SecurityMode}) in place of the connection to {existing.Name} that was being restored.");
+        SetStatus(L.T("The connection to {0} was being restored; the new one replaces it.", existing.Name));
+        RememberEndpoint(url, show: index == 0);
+        RememberServer(client, url);
+        RefreshConnectionsBar();
+        UpdateServerState();
+        await LoadRootAsync();
+        AddConnectedRow(client);
+        await RestartWatchAsync();
+        await FollowConnectionsAsync();
+        RefreshDocumentServers();
+    }
+
     /// <summary>The node of a server in the address space, from the second connection on.</summary>
     private TreeViewItem ServerItem(ServerConnection c)
     {
@@ -286,7 +385,7 @@ public partial class OpcUaPlugin
         header.Children.Add(new Ellipse
         {
             Width = 8, Height = 8, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
-            Fill = new SolidColorBrush(c.Client.Reachable ? Color.FromRgb(0x2E, 0x9E, 0x4F) : Color.FromRgb(0xD1, 0x34, 0x38)),
+            Fill = new SolidColorBrush(DotColor(c.Client.ConnectionState)), ToolTip = ConnectionTip(c.Client.ConnectionState),
         });
         header.Children.Add(new TextBlock { Text = c.Name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         header.Children.Add(new TextBlock { Text = c.Url, Foreground = DialogKit.Muted, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });

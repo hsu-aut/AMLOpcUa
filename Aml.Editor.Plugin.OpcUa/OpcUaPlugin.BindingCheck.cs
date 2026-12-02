@@ -321,7 +321,9 @@ public partial class OpcUaPlugin
     /// <summary>Bindings changed while checking (bound in the plugin or edited in the editor): the list follows.</summary>
     internal async Task FollowCheckBindingsAsync()
     {
-        if (_checkFollowing || _checkDocument is not { } document || _checkBindings is not { } bindings) return;
+        // A connection being restored would fail the check's new subscriptions, and a failed one is not tried again:
+        // the change is followed once every server is back.
+        if (_checkFollowing || _checkDocument is not { } document || _checkBindings is not { } bindings || AnyReconnecting) return;
         try
         {
             if (BindingSet.Of(document).SameAs(bindings)) return;

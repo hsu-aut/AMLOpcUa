@@ -134,7 +134,7 @@ public class AddressTreeServerTests
         Assert.True(collapsed);
         // Either the failed browse says so, or the connection watch, which may come first under
         // load: both tell the server stopped answering instead of leaving the node empty unsaid.
-        Assert.Matches(@"^(The server did not answer|opc\.tcp://\S+ does not answer any more)", status);
+        Assert.Matches(@"^(The server did not answer|Connection to .+ lost; it is being restored)", status);
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public class AddressTreeServerTests
 
         // Receiving events, the client learns sooner that the server is gone: that
         // message may come after the failure's, which the log keeps all the same.
-        Assert.True(status!.StartsWith("Taking into the document failed", StringComparison.Ordinal) || status.Contains("does not answer any more", StringComparison.Ordinal), status);
+        Assert.True(status!.StartsWith("Taking into the document failed", StringComparison.Ordinal) || status.Contains("lost; it is being restored", StringComparison.Ordinal), status);
         Assert.Empty(hierarchies!);
     }
 

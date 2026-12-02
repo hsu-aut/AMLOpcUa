@@ -339,7 +339,8 @@ public partial class OpcUaPlugin
     /// <summary>Limits or bindings changed while watching (in the plugin or in the editor): the watch follows.</summary>
     internal async Task FollowLimitsAsync()
     {
-        if (_limitFollowing || _limitDocument is not { } document || _limitClient == null) return;
+        // Not while a connection is being restored: the change is followed once every server is back.
+        if (_limitFollowing || _limitDocument is not { } document || _limitClient == null || AnyReconnecting) return;
         // Unchanged, or only values written: nothing to compare.
         if (!_limitDirty && _limitBindings != null) return;
         _limitDirty = false;
