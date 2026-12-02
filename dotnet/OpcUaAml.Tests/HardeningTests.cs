@@ -98,17 +98,31 @@ public class HardeningTests
         finally { Directory.Delete(folder, recursive: true); }
     }
 
+    // Second review 2026-12-02: libraries on a share of the company (\\fileserver\AML\Libs) are what many
+    // plants reference; skipped, the import added them again. They are read as the editor reads them;
+    // only an address that is no file (http and the like) is left out.
     [Theory]
-    [InlineData(@"\\fileserver.example\share\lib.aml")]
-    [InlineData("file://fileserver.example/share/lib.aml")]
-    public void An_external_library_on_another_computer_is_not_opened(string path)
+    [InlineData(@"\\fileserver.example\AML\Libs\lib.aml", false)]
+    [InlineData("file://fileserver.example/AML/Libs/lib.aml", false)]
+    [InlineData("file://localhost/C:/Libs/lib.aml", false)]
+    [InlineData("lib.aml", false)]
+    [InlineData(@"C:\Libs\lib.aml", false)]
+    [InlineData("http://example.org/lib.aml", true)]
+    [InlineData("https://example.org/lib.aml", true)]
+    public void Only_an_external_library_that_is_no_file_is_left_out(string path, bool left)
+    {
+        Assert.Equal(left, ExternalLibraries.NoFile(path));
+    }
+
+    [Fact]
+    public void An_external_library_at_a_web_address_is_left_out_with_a_note()
     {
         var notes = new List<string>();
 
-        var libraries = ExternalLibraries.Read(Referencing(path), null, notes.Add);
+        var libraries = ExternalLibraries.Read(Referencing("https://example.org/lib.aml"), null, notes.Add);
 
         Assert.Empty(libraries);
-        Assert.Contains(notes, n => n.Contains("fileserver.example", StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.Contains("example.org", StringComparison.Ordinal));
     }
 
     [Fact]

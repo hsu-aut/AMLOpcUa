@@ -102,8 +102,9 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
 - XML is read without DTDs (NodeSets, documents, signal lists, external libraries, Descriptors).
 - Archives (`.xlsx` signal lists, `.amlx` containers, UAFX Descriptors) that would unpack to far
   more than they hold are refused.
-- An external library a document references on another computer (`\\server\share`, `file://host/`)
-  is not opened.
+- External libraries a document references are opened as given, as the AutomationML Editor opens
+  them, on a share (`\\server\AML\Libs`) too, and read without a DTD. An address that is no file
+  (`http://…`) is not fetched.
 - User and password are sent only over a secured channel; the CLI refuses `--user` with an
   unsecured endpoint.
 - Passwords are never stored, neither in the settings nor in the log.

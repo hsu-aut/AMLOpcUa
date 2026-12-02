@@ -29,11 +29,11 @@ public static class ExternalLibraries
         var libraries = new Dictionary<string, Library>(StringComparer.Ordinal);
         foreach (var reference in document.CAEXFile.ExternalReference)
         {
-            // A library on another computer (a share, file://host/…) is not opened: reading the document
-            // would reach out to wherever it names (review 2026-12-02).
-            if (Remote(reference.Path))
+            // A library on a share (\\server\AML\Libs) is read as the AutomationML Editor reads it, without a DTD and
+            // within the limits of every file; one at an address that is no file (http …) is not fetched (second review 2026-12-02).
+            if (NoFile(reference.Path))
             {
-                warn?.Invoke($"The external library '{reference.Path}' lies on another computer and is not read; copy it beside the document.");
+                warn?.Invoke($"The external library '{reference.Path}' is no file and is not read; reference it by a path.");
                 continue;
             }
             var file = Locate(reference.Path, folder);
@@ -58,13 +58,9 @@ public static class ExternalLibraries
         return libraries;
     }
 
-    /// <summary>Whether <paramref name="path"/> names a file on another computer: a UNC path or a file URI with a host.</summary>
-    internal static bool Remote(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return false;
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal)) return true;
-        return Uri.TryCreate(path, UriKind.Absolute, out var uri) && (uri.IsUnc || (uri.IsFile && !string.IsNullOrEmpty(uri.Host)));
-    }
+    /// <summary>Whether <paramref name="path"/> is an address that is no file (http, ftp …); paths, shares and file URIs are files.</summary>
+    internal static bool NoFile(string? path) =>
+        !string.IsNullOrWhiteSpace(path) && Uri.TryCreate(path, UriKind.Absolute, out var uri) && !uri.IsFile && !uri.IsUnc;
 
     /// <summary>The file a reference names, relative to the document's folder unless absolute.</summary>
     private static string? Locate(string? path, string? folder)

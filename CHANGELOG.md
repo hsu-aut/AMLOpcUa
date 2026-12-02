@@ -194,8 +194,9 @@ What changes for you after the update, beyond the new commands:
 - An .xlsx signal list, an .amlx container and a UAFX Descriptor that would
   unpack to far more than they hold (more than 200 times their packed size for a
   part above 1 MB, or beyond a size limit) are refused with a sentence.
-- An external library a document references on another computer (`\\server\share`,
-  `file://host/`) is not opened; the log says so.
+- An external library a document references is opened as given, as the AutomationML Editor
+  opens it, a share (`\\server\AML\Libs`) too, without a DTD; one at an address that is no file
+  (`http://…`) is not fetched, and the log says so.
 - The live values page and the AAS served live answer a failure with a plain
   "The answer failed" and write the reason into the plugin's log, not to the
   client; one computer may hold at most 16 of their 64 connections at once.
