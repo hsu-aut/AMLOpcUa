@@ -1,0 +1,54 @@
+# Servers: what was tested, and known limits
+
+Which OPC UA servers and AAS runtimes AMLOpcUa (plugin and `uaaml`) was tried against, how, and
+what it does not do yet. As of version 0.5.3 and the changes listed under Unreleased in the
+[changelog](../CHANGELOG.md). If you connect it to a server not listed here, a short note of what
+worked and what did not (with **Settings ▾ › Save diagnostics…** attached) helps everyone.
+
+## Tested
+
+| Server | How | What was tried |
+|---|---|---|
+| The practice plant (MPS 500 learning factory, served by the plugin or `uaaml serve --nodeset … --simulate`, OPC UA .NET Standard stack 1.5.378) | The automated tests of every build (about 1700 tests, many of them against the running plant), and by hand in the AutomationML Editor 6.4.3.8 | Connect secured and unsecured, trust prompt, browse, import types, take nodes, bind, live values, watch, check bindings, limits, history, events and alarms (acknowledge, comment, confirm), write values, call methods, write model values, several servers at once, disconnect and reconnect by hand |
+| The practice plant with the profile `--like s7` (limits and behaviour after a Siemens S7-1500: at most 10 sessions, few browse continuation points, small messages, operation limits, structures, sensor faults; on the branch `feature/industry-plant`, to be merged into this version) | Automated tests | Limits of the server, values with bad or uncertain status, a namespace added at runtime, two plants with the same ApplicationUri, the line cut through a relay |
+| The document server (`uaaml serve <doc.aml>`, **Serve**) | Automated tests; UaExpert by hand | Served instances, types, simulation, network mode with trusted clients only |
+| FA³ST Service 1.4.0-SNAPSHOT (AAS runtime) | By hand with Docker Desktop, against the practice plant (2026-11-30) | Shells exported with AIMC 1.0: connected by the Asset Interfaces Description alone and kept the value live |
+| AAS-Camel-DMP (Aalborg University, commit 67d26f8, on Eclipse BaSyx) | By hand with Docker Desktop, against the practice plant (2026-11-30) | Shells exported with AIMC 2.0, endpoint without security |
+| `uaaml` on Linux (Debian 12 container, .NET SDK 8.0) | By hand (2026-12-01) and the Linux job of CI | Build, `uaaml roundtrip` on the DI NodeSet, `uaaml serve --nodeset` with the practice plant, `uaaml aas` with AIMC 1.0 and 2.0 |
+
+Details of the AAS runs: [aas.md](aas.md).
+
+## Not tested yet
+
+- **A real PLC.** No Siemens S7-1500, Beckhoff, B&R, CODESYS or other controller has been connected
+  in a test so far. The profile `--like s7` of the practice plant imitates the limits Siemens
+  documents for the S7-1500 server; it is not the real thing.
+- Other server stacks (open62541, Unified Automation, Prosys, Softing, KEPServerEX and the like).
+- Historians that keep the history of a PLC's values under NodeIds of their own.
+- The plugin in another AutomationML Editor than 6.4.x on .NET 8 or 10, and `uaaml` on ARM or macOS.
+
+## Known limits
+
+- **Reconnecting.** A connection that drops (the PLC restarts, the line is cut) is not taken up again
+  by itself in this version: the server's dot turns red, and you disconnect and connect again. Automatic
+  reconnection with subscriptions carried over is being built (package P1 of the industry round).
+- **Structures.** Values of a structured DataType (an UDT of a PLC) are shown as the stack prints them,
+  not field by field, and cannot be written.
+- **Server limits.** Live values, the binding check, limits and the watch each subscribe on their own;
+  against a server that allows few monitored items (a PLC), several of them at once may be refused.
+  The message names the server's status code.
+- **Browsing.** A server that drops its continuation points while a large folder is read may give a
+  shorter list without saying so; take the folder again.
+- **Same ApplicationUri.** Two machines of a series that give their servers the same ApplicationUri
+  cannot be told apart by the bindings; give the PLCs different application names.
+- **Clocks.** History "last N minutes" is counted with the clock of this computer; a server whose
+  clock differs gives other values than expected.
+- **Time stamps.** Watch and CSV files carry the time the value arrived at this computer, not the
+  server's source time stamp.
+- **Writing.** Writing checks the DataType, not the EURange of the variable; there is no
+  administrator lock and no permanent write log yet (see [security.md](security.md)).
+- **Large plants.** The address tree has no paging; folders with many thousand nodes are slow to open.
+  The binding check and the limits walk the whole document every two seconds.
+- **HTTP.** The live page and the AAS server speak HTTP without TLS.
+
+What is planned for these is listed in the changelog when it is done.

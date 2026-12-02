@@ -55,6 +55,9 @@ AMLPetriNet.
 - New to OPC UA: [OPC UA for AutomationML users](docs/opcua-for-aml-users.md).
   New to AutomationML: [AutomationML for OPC UA developers](docs/aml-for-opcua-developers.md).
 - Auf Deutsch: [Kurzanleitung](docs/kurzanleitung.md).
+- For administrators: [security and hardening](docs/security.md) (ports, connections,
+  files, defaults) and [servers tested and known limits](docs/servers.md).
+  Vulnerabilities: [SECURITY.md](SECURITY.md).
 - Free and open source under the [MIT License](LICENSE); third-party parts in
   [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
@@ -70,7 +73,7 @@ AMLPetriNet.
 | `third_party/Opc2Aml/` | Opc2Aml source, with the patches in `third_party/patches/` |
 | `nodesets/` | UA base model, DI and the two AML NodeSets that loading an export needs, shipped with tool and plugin |
 | `libraries/` | AutomationML object reference attribute types (embedded, for VDI 3682 links) |
-| `docs/` | [user manual](docs/manual.md), [Kurzanleitung](docs/kurzanleitung.md), [OPC UA for AutomationML users](docs/opcua-for-aml-users.md), [AutomationML for OPC UA developers](docs/aml-for-opcua-developers.md), [import](docs/import.md), [instances and checks](docs/instances.md), [export](docs/export.md), [round trip](docs/roundtrip.md), [servers](docs/server.md), [diagram](docs/diagram.md), [modeler](docs/modeler.md), [ModelDesign](docs/modeldesign.md), [VDI 3682](docs/vdi3682.md), [demo](docs/demo.md) |
+| `docs/` | [user manual](docs/manual.md), [Kurzanleitung](docs/kurzanleitung.md), [OPC UA for AutomationML users](docs/opcua-for-aml-users.md), [AutomationML for OPC UA developers](docs/aml-for-opcua-developers.md), [import](docs/import.md), [instances and checks](docs/instances.md), [export](docs/export.md), [round trip](docs/roundtrip.md), [servers](docs/server.md), [security and hardening](docs/security.md), [servers tested and known limits](docs/servers.md), [diagram](docs/diagram.md), [modeler](docs/modeler.md), [ModelDesign](docs/modeldesign.md), [VDI 3682](docs/vdi3682.md), [demo](docs/demo.md) |
 
 ## Build
 

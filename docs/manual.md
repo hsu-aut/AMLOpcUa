@@ -83,6 +83,10 @@ between versions.
 18. [Where the plugin keeps its files](#where-the-plugin-keeps-its-files)
 19. [Troubleshooting](#troubleshooting)
 
+For administrators: [security and hardening](security.md) (the ports the plugin
+opens, where it connects to, proxy, keys and defaults) and
+[servers tested and known limits](servers.md).
+
 ## Installing
 
 ### Requirements
