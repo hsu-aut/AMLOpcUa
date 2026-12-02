@@ -32,7 +32,9 @@ public static class ServerChecker
 
     private sealed class Run(UaClient client, int limit, CancellationToken ct)
     {
-        private readonly Opc.Ua.Client.ISession _s = client.Session;
+        // The session now, at each request: a check running while the connection is restored with a
+        // new session goes on with that one, and fails at once while it is being restored.
+        private Opc.Ua.Client.ISession _s => client.OnlineSession;
         private readonly List<Finding> _findings = new();
         private readonly Dictionary<NodeId, IReadOnlyList<Declaration>> _ofType = new();
         private readonly Dictionary<NodeId, IReadOnlyList<Declaration>> _below = new();

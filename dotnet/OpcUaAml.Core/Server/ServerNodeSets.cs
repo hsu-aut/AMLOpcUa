@@ -69,7 +69,7 @@ public static class ServerNodeSets
     /// <summary>The namespaces of the server, with version, publication date and file where it publishes them.</summary>
     public static async Task<IReadOnlyList<ServerNamespace>> ListAsync(UaClient client, CancellationToken ct = default)
     {
-        var session = client.Session;
+        var session = client.OnlineSession;
         var metadata = await ReadMetadataAsync(session, ct).ConfigureAwait(false);
         var result = new List<ServerNamespace>();
         for (var i = 0; i < session.NamespaceUris.Count; i++)
@@ -86,7 +86,7 @@ public static class ServerNodeSets
         CancellationToken ct = default)
     {
         options ??= new ServerNodeSetOptions();
-        var session = client.Session;
+        var session = client.OnlineSession;
         var index = session.NamespaceUris.GetIndex(namespaceUri);
         if (index < 0) throw new UaConnectionException($"The server has no namespace '{namespaceUri}'.");
         if (index == 0) throw new UaConnectionException("The base namespace of OPC UA comes with the stack; it is not fetched from a server.");
