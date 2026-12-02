@@ -112,6 +112,16 @@ minor versions.
   patch 0004, which keeps type nodes below Objects from being taken for
   instances, skipped them before it asked whether the reference makes a child.
   It now skips only children.
+- The import gave a declaration held through `HasAddIn` (or
+  `HasOrderedComponent`, or a subtype of `HasComponent` a model defines) the
+  children of another declaration with the same name: Opc2Aml names the class
+  of a declaration after the BrowseNames up to its type, but followed only
+  `HasComponent` and `HasProperty`, so the second `Monitoring` AddIn of
+  Machinery.Examples found the class made for the first and was written with
+  its children and their NodeIds; its own were lost, and so were the non
+  hierarchical references inside it (413 nodes in 8 of the 34 companion
+  specifications measured). Opc2Aml patch 0012 follows every subtype of
+  `Aggregates` and lets a node take only a class made for it.
 
 ## [0.5.3] - 2026-11-21
 
