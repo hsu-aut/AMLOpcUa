@@ -122,6 +122,17 @@ minor versions.
   hierarchical references inside it (413 nodes in 8 of the 34 companion
   specifications measured). Opc2Aml patch 0012 follows every subtype of
   `Aggregates` and lets a node take only a class made for it.
+- The import left out a declaration that its type holds through `Organizes`
+  or another hierarchical reference that is not a kind of `Aggregates`, such
+  as the `<ImageName>` a folder of the AutoID reader types organizes, and
+  everything below it: Opc2Aml built a class from `Aggregates` references
+  only. Opc2Aml patch 0013 takes such a declaration (a node with a
+  ModellingRule, placeholders included) through the reference that holds it;
+  the export by Annex A writes that reference and the ParentNodeId back. The
+  models whose AML library the OPC Foundation publishes (UA, DI, Safety and
+  the three UAFX models) are left as published, so documents keep the class
+  paths and IDs every other tool uses; elsewhere the import follows Annex A,
+  A.1.
 
 ## [0.5.3] - 2026-11-21
 

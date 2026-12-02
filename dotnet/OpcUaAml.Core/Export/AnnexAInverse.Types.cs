@@ -213,9 +213,10 @@ public static partial class AnnexAInverse
             var node = Node(nodeClass, id, Name(e), BrowseNamespace(e));
 
             // ParentNodeId names the node that holds this one: one of the file, or a node of the base
-            // model (Objects, Server) an instance hangs below. A folder organizes, it holds nothing.
+            // model (Objects, Server) an instance hangs below. A folder organizes, it holds nothing;
+            // a declaration a folder of its type organizes (with a ModellingRule) is held by it.
             var organizes = reference.NamespaceUri == UaUri && reference.Identifier == "35";
-            if ((parent != null || parentId.NamespaceUri == UaUri) && !organizes) node.Add(new XAttribute("ParentNodeId", Text(parentId)));
+            if ((parent != null || parentId.NamespaceUri == UaUri) && (!organizes || rule != null)) node.Add(new XAttribute("ParentNodeId", Text(parentId)));
             if (isMethod && MethodDeclaration(Name(e), parentType) is { } declaration && declaration.ToString() != id.ToString())
                 node.Add(new XAttribute("MethodDeclarationId", Text(declaration)));
             ListedReferences(e, id, renewed);

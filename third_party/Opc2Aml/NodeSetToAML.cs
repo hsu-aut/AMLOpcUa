@@ -120,6 +120,19 @@ namespace MarkdownProcessor
         // references must not recurse without end).
         private Dictionary<System.Xml.Linq.XElement, string> SucOwners = new Dictionary<System.Xml.Linq.XElement, string>();
         private HashSet<string> PathsInProgress = new HashSet<string>();
+        // AMLOpcUa patch 0013: the models whose AML library the OPC Foundation
+        // publishes (signed, with UAFX 1.00.04). Their classes stay as published,
+        // so documents keep the class paths and IDs every other tool uses; patch
+        // 0013 applies to all other models.
+        private static readonly HashSet<string> PublishedLibraryUris = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "http://opcfoundation.org/UA/",
+            "http://opcfoundation.org/UA/DI/",
+            "http://opcfoundation.org/UA/Safety",
+            "http://opcfoundation.org/UA/FX/Data/",
+            "http://opcfoundation.org/UA/FX/AC/",
+            "http://opcfoundation.org/UA/FX/CM/",
+        };
         private HashSet<string> ExtensionObjectExclusions = null;
 
         private Dictionary<string, Dictionary<string, DataTypeField>> ReferenceAttributeMap = 
@@ -2514,12 +2527,31 @@ namespace MarkdownProcessor
         /// </summary>
         private UANode FindAggregatingParent(UANode node)
         {
+            bool organized;
+            return FindHoldingParent(node, out organized);
+        }
+
+        /// <summary>
+        /// AMLOpcUa patch 0013: as patch 0012, and for a declaration (a node
+        /// with a ModellingRule, of a model not in <see cref="PublishedLibraryUris"/>)
+        /// that no Aggregates reference holds, the first
+        /// other hierarchical reference that does (Organizes from a folder of
+        /// its type, as in AutoID). <paramref name="organized"/> tells that the
+        /// parent was found that way; only then is the node a child of the
+        /// parent's class through that reference, so a node also held through
+        /// HasComponent is not written twice.
+        /// </summary>
+        private UANode FindHoldingParent(UANode node, out bool organized)
+        {
+            organized = false;
             if (!(node is UAInstance))
             {
                 return null;
             }
 
             UANode fallback = null;
+            UANode organizer = null;
+            bool? isDeclaration = null;
             foreach (var reference in m_modelManager.FindReferences(node.DecodedNodeId))
             {
                 if (reference.IsForward)
@@ -2528,10 +2560,34 @@ namespace MarkdownProcessor
                 }
                 bool exact = reference.ReferenceTypeId.Equals(HasPropertyNodeId) ||
                     reference.ReferenceTypeId.Equals(Opc.Ua.ReferenceTypeIds.HasComponent);
-                if (!exact && (fallback != null ||
-                    !m_modelManager.IsTypeOf(reference.ReferenceTypeId, AggregatesNodeId)))
+                bool aggregates = exact;
+                if (!exact)
                 {
-                    continue;
+                    if (fallback != null)
+                    {
+                        continue;
+                    }
+                    aggregates = m_modelManager.IsTypeOf(reference.ReferenceTypeId, AggregatesNodeId);
+                    if (!aggregates)
+                    {
+                        // AMLOpcUa patch 0013
+                        if (organizer != null || reference.ReferenceTypeId.Equals(HasSubTypeNodeId) ||
+                            !m_modelManager.IsTypeOf(reference.ReferenceTypeId, HierarchicalNodeId))
+                        {
+                            continue;
+                        }
+                        if (isDeclaration == null)
+                        {
+                            // Placeholders included (A.1 names every declaration); not in
+                            // a model whose library the OPC Foundation publishes.
+                            isDeclaration = m_modelManager.FindFirstTarget(node.DecodedNodeId, HasModellingRuleNodeId, true) != null &&
+                                !PublishedLibraryUris.Contains(m_modelManager.FindModelUri(node.DecodedNodeId) ?? "");
+                        }
+                        if (isDeclaration != true)
+                        {
+                            continue;
+                        }
+                    }
                 }
                 UANode parentNode = m_modelManager.FindNode<UANode>(reference.TargetId);
                 if (parentNode == null || PathsInProgress.Contains(parentNode.DecodedNodeId.ToString()))
@@ -2542,9 +2598,58 @@ namespace MarkdownProcessor
                 {
                     return parentNode;
                 }
-                fallback = parentNode;
+                if (aggregates)
+                {
+                    fallback = parentNode;
+                }
+                else
+                {
+                    organizer = parentNode;
+                }
             }
-            return fallback;
+            if (fallback != null)
+            {
+                return fallback;
+            }
+            organized = organizer != null;
+            return organizer;
+        }
+
+        /// <summary>
+        /// AMLOpcUa patch 0013: whether a forward reference that is not an
+        /// Aggregates subtype holds an instance declaration of the class being
+        /// built. Opc2Aml took the children of a class from Aggregates
+        /// references only; a declaration a folder of the type organizes (AutoID
+        /// <c>&lt;ImageName&gt;</c>) was left out with everything below it, while
+        /// Annex A, A.1, maps every Object, Variable and Method of an instance
+        /// declaration to an InternalElement of the class. Taken: a hierarchical
+        /// reference to an Object, Variable or Method with a ModellingRule that
+        /// no Aggregates reference holds and whose first such reference comes
+        /// from this node. A node without a ModellingRule (an instance a folder
+        /// of the type also organizes) is not a declaration and stays out.
+        /// Neither end may belong to a model whose library the OPC Foundation
+        /// publishes (<see cref="PublishedLibraryUris"/>): those classes stay as
+        /// published, elsewhere A.1 is followed.
+        /// </summary>
+        private bool HoldsOrganizedDeclaration(NodeId sourceId, ReferenceInfo reference)
+        {
+            if (reference.ReferenceTypeId.Equals(HasSubTypeNodeId) ||
+                !m_modelManager.IsTypeOf(reference.ReferenceTypeId, HierarchicalNodeId))
+            {
+                return false;
+            }
+            UANode target = m_modelManager.FindNode<UANode>(reference.TargetId);
+            if (target == null || (target.NodeClass != NodeClass.Object &&
+                target.NodeClass != NodeClass.Variable && target.NodeClass != NodeClass.Method))
+            {
+                return false;
+            }
+            bool organized;
+            UANode parent = FindHoldingParent(target, out organized);
+            UANode source = m_modelManager.FindNode<UANode>(sourceId);
+            return organized && parent != null && source != null &&
+                parent.DecodedNodeId.Equals(source.DecodedNodeId) &&
+                !PublishedLibraryUris.Contains(m_modelManager.FindModelUri(source.DecodedNodeId) ?? "");
         }
 
         private string GetCreatedPathName(UANode node)
@@ -2724,7 +2829,10 @@ namespace MarkdownProcessor
                 {
                     if (reference.IsForward == true)
                     {
-                        if (m_modelManager.IsTypeOf(reference.ReferenceTypeId, AggregatesNodeId) == true)
+                        // AMLOpcUa patch 0013: also a declaration held only through
+                        // Organizes or another hierarchical reference.
+                        if (m_modelManager.IsTypeOf(reference.ReferenceTypeId, AggregatesNodeId) == true ||
+                            HoldsOrganizedDeclaration(nodeId, reference))
                         {
                             string refURI = m_modelManager.FindModelUri(reference.ReferenceTypeId);
                             var ReferenceTypeNode = FindNode<UANode>(reference.ReferenceTypeId);

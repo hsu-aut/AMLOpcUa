@@ -1,3 +1,4 @@
+using Aml.Engine.CAEX.Extensions;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using OpcUaAml.Export;
@@ -152,6 +153,97 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
 
     private static XElement ByBrowseName(XDocument nodeSet, string browseName) =>
         nodeSet.Root!.Elements().Single(e => (string?)e.Attribute("BrowseName") == browseName);
+
+    [Fact]
+    public void A_declaration_a_folder_of_the_type_organizes_is_part_of_the_class_and_comes_back()
+    {
+        // AutoID: a folder of a type organizes a placeholder (<ImageName>, with a
+        // ModellingRule); GDS organizes Mandatory declarations. Opc2Aml took the
+        // children of a class from Aggregates references only and left them out
+        // with everything below them (patch 0013). A node the folder organizes
+        // without a ModellingRule is no declaration and stays out. The classes of
+        // the libraries the OPC Foundation publishes stay as published: the base
+        // model's AlarmGroupType organizes <AlarmConditionInstance> and is not
+        // expanded.
+        Aml.Engine.CAEX.InternalElementType? images = null;
+        Aml.Engine.CAEX.SystemUnitFamilyType? alarmGroup = null;
+        var nodeSet = Back("urn:test:organized", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:ArchiveType">
+              <DisplayName>ArchiveType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5000</Reference>
+              </References>
+            </UAObjectType>
+            <UAObject NodeId="ns=1;i=5000" BrowseName="1:Images" ParentNodeId="ns=1;i=1000">
+              <DisplayName>Images</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">i=61</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+                <Reference ReferenceType="i=35">ns=1;i=5001</Reference>
+                <Reference ReferenceType="i=35">ns=1;i=5002</Reference>
+                <Reference ReferenceType="i=35">ns=1;i=5003</Reference>
+              </References>
+            </UAObject>
+            <UAObject NodeId="ns=1;i=5003" BrowseName="1:Index" ParentNodeId="ns=1;i=5000">
+              <DisplayName>Index</DisplayName>
+              <References>
+                <Reference ReferenceType="i=35" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=61</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+            </UAObject>
+            <UAObject NodeId="ns=1;i=5001" BrowseName="1:&lt;ImageName&gt;" ParentNodeId="ns=1;i=5000">
+              <DisplayName>&lt;ImageName&gt;</DisplayName>
+              <References>
+                <Reference ReferenceType="i=35" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+                <Reference ReferenceType="i=37">i=11508</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6001</Reference>
+              </References>
+            </UAObject>
+            <UAVariable NodeId="ns=1;i=6001" BrowseName="1:Size" ParentNodeId="ns=1;i=5001" DataType="i=9">
+              <DisplayName>Size</DisplayName>
+              <References>
+                <Reference ReferenceType="i=46" IsForward="false">ns=1;i=5001</Reference>
+                <Reference ReferenceType="i=40">i=68</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+            </UAVariable>
+            <UAObject NodeId="ns=1;i=5002" BrowseName="1:Loose">
+              <DisplayName>Loose</DisplayName>
+              <References>
+                <Reference ReferenceType="i=35" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+              </References>
+            </UAObject>
+            """,
+            document =>
+            {
+                images = (Aml.Engine.CAEX.InternalElementType?)((Aml.Engine.CAEX.SystemUnitFamilyType?)document
+                    .FindByPath("[SUC_urn:test:organized]/[ArchiveType]"))?.InternalElement["Images"];
+                alarmGroup = (Aml.Engine.CAEX.SystemUnitFamilyType?)document.FindByPath("[SUC_http://opcfoundation.org/UA/]/[AlarmGroupType]");
+            });
+
+        Assert.NotNull(images);
+        Assert.Equal(new[] { "<ImageName>", "Index" }, images!.InternalElement.Select(e => e.Name).OrderBy(n => n, StringComparer.Ordinal));
+        var placeholder = images.InternalElement["<ImageName>"]!;
+        Assert.EndsWith("i%3D5001", placeholder.ID);
+        Assert.Equal("Size", Assert.Single(placeholder.InternalElement).Name);
+        Assert.EndsWith("i%3D5003", images.InternalElement["Index"]!.ID);
+        Assert.NotNull(alarmGroup);
+        Assert.DoesNotContain(alarmGroup!.InternalElement, e => e.Name == "<AlarmConditionInstance>");
+
+        var back = ByBrowseName(nodeSet, "1:<ImageName>");
+        Assert.Equal("ns=1;i=5000", (string?)back.Attribute("ParentNodeId"));
+        var references = back.Element(Ua + "References")!.Elements()
+            .Select(r => ((string?)r.Attribute("ReferenceType"), (string?)r.Attribute("IsForward"), r.Value)).ToList();
+        Assert.Contains(references, r => r.Item1 is "Organizes" or "i=35" && r.Item2 == "false" && r.Value == "ns=1;i=5000");
+        Assert.Contains(references, r => r.Item1 is "HasModellingRule" or "i=37" && r.Value == "i=11508");
+        Assert.Contains(nodeSet.Root!.Elements(), e => (string?)e.Attribute("BrowseName") == "1:Size");
+        Assert.Equal("ns=1;i=5000", (string?)ByBrowseName(nodeSet, "1:Index").Attribute("ParentNodeId"));
+    }
 
     [Fact]
     public void A_time_keeps_its_fractions_of_a_second()
