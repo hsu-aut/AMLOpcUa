@@ -61,6 +61,7 @@ public class ReconnectTests
     private static UaConnectOptions Options(string endpoint, string pki, int subscriptionLifetimeMs, bool secure = false, bool accept = true,
         int refusedRecheckMs = 30000, int operationTimeoutMs = 2500) => new()
     {
+        AuditFolder = Path.Combine(pki, "audit"),
         EndpointUrl = endpoint, UseSecurity = secure, AcceptUntrustedServerCertificates = accept,
         PkiRoot = Path.Combine(pki, "client"), OperationTimeoutMs = operationTimeoutMs,
         KeepAliveIntervalMs = 1000, SessionTimeoutMs = SessionTimeoutMs,
@@ -482,5 +483,58 @@ public class ReconnectTests
         Assert.Equal("10:42:13  connection not restored (OtherServer: urn:other:plc); connect again", OpcUaAml.Tool.Program.ConnectionLine(
             new UaConnectionState(UaConnectionKind.Refused, at) { Refusal = UaRefusal.OtherServer, Reason = "urn:other:plc" }));
         Assert.Null(OpcUaAml.Tool.Program.ConnectionLine(new UaConnectionState(UaConnectionKind.Connected, at)));
+    }
+
+    private static string[] AuditRows(Line line)
+    {
+        var folder = Path.Combine(line.Pki, "audit");
+        return Directory.Exists(folder) ? Directory.GetFiles(folder, "writes-*.csv").SelectMany(File.ReadAllLines).ToArray() : [];
+    }
+
+    // P4 merged with P1a: a write, a call or an acknowledgement while reconnecting fails at once and the write log says so.
+    [Fact]
+    public async Task Writing_calling_and_acknowledging_while_reconnecting_fail_at_once_and_are_logged_not_sent()
+    {
+        await using var line = await OpenAsync();
+        line.Relay.Drop();
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
+
+        var watch = Stopwatch.StartNew();
+        var write = await Assert.ThrowsAsync<UaConnectionException>(() => line.Client.WriteValueAsync(Speed, "3.25"));
+        var many = await Assert.ThrowsAsync<UaConnectionException>(() => line.Client.WriteValuesAsync([(Speed, "4.25"), (Speed, "5.25")]));
+        var call = await Assert.ThrowsAsync<UaConnectionException>(() =>
+            line.Client.CallAsync(new UaNodeAddress(Ns, UaIdType.Numeric, "1000"), new UaNodeAddress(Ns, UaIdType.Numeric, "2001"), []));
+        var ack = await Assert.ThrowsAsync<UaConnectionException>(() =>
+            line.Client.AcknowledgeAsync(new UaNodeAddress(Ns, UaIdType.Numeric, "1000"), [1, 2], "checked"));
+        watch.Stop();
+        line.Relay.Restore();
+
+        Assert.True(write.Reconnecting && many.Reconnecting && call.Reconnecting && ack.Reconnecting);
+        Assert.True(watch.ElapsedMilliseconds < 2000, $"{watch.ElapsedMilliseconds} ms");
+        var notSent = AuditRows(line).Where(r => r.Contains("Not sent (the connection is being restored)", StringComparison.Ordinal)).ToList();
+        Assert.Equal(5, notSent.Count);
+        Assert.Contains(notSent, r => r.Contains(",Write,", StringComparison.Ordinal) && r.Contains("3.25", StringComparison.Ordinal));
+        Assert.Contains(notSent, r => r.Contains(",Call,", StringComparison.Ordinal));
+        Assert.Contains(notSent, r => r.Contains(",Acknowledge,", StringComparison.Ordinal));
+    }
+
+    // P4 merged with P1a: a session made anew obeys the administrator's policy as the first did.
+    [Fact]
+    public void A_session_made_anew_is_judged_by_server_certificate_and_policy()
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-policy-").FullName;
+        File.WriteAllText(Path.Combine(folder, "policy.json"), """{ "allowInsecure": false }""");
+        var locked = AdminPolicy.Load(Path.Combine(folder, "policy.json"));
+        const string plc = "opc.tcp://10.0.0.5:4840";
+        (UaRefusal, string)? Judge(string? serverUri, Opc.Ua.MessageSecurityMode mode, string? certificate, AdminPolicy policy, string url = plc) =>
+            UaClient.Judge("urn:plc", "urn:plc", "AB", serverUri, "urn:plc", mode, certificate, url, url, policy);
+
+        Assert.Null(Judge("urn:plc", Opc.Ua.MessageSecurityMode.SignAndEncrypt, "AB", locked));
+        Assert.Equal(UaRefusal.OtherServer, Judge("urn:other", Opc.Ua.MessageSecurityMode.SignAndEncrypt, "AB", AdminPolicy.Open)?.Item1);
+        Assert.Equal(UaRefusal.CertificateChanged, Judge("urn:plc", Opc.Ua.MessageSecurityMode.Sign, "CD", AdminPolicy.Open)?.Item1);
+        // Unsecured to another computer: locked by the administrator, also for a session made anew.
+        Assert.Equal(UaRefusal.Locked, Judge("urn:plc", Opc.Ua.MessageSecurityMode.None, null, locked)?.Item1);
+        Assert.Null(Judge("urn:plc", Opc.Ua.MessageSecurityMode.None, null, AdminPolicy.Open));
+        Assert.Null(Judge("urn:plc", Opc.Ua.MessageSecurityMode.None, null, locked, "opc.tcp://127.0.0.1:4840"));
     }
 }

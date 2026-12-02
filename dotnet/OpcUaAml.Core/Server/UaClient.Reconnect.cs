@@ -58,6 +58,9 @@ public enum UaRefusal
 
     /// <summary>The server's certificate is not trusted (any more).</summary>
     CertificateNotTrusted,
+
+    /// <summary>The administrator's policy does not allow this connection (one without security to another computer).</summary>
+    Locked,
 }
 
 /// <summary>The state of a connection, as <see cref="UaClient.ConnectionStateChanged"/> reports it.</summary>
@@ -206,6 +209,7 @@ public sealed partial class UaClient
     {
         UaRefusal.OtherServer => $"Another server answers at {EndpointUrl} ({state.Reason}); the connection was not restored. Connect again to use it.",
         UaRefusal.CertificateChanged => $"The certificate of the server at {EndpointUrl} changed; the connection was not restored. Connect again to check the new one.",
+        UaRefusal.Locked => $"Connections without security to {EndpointUrl} are locked by your administrator; the connection was not restored.",
         _ => $"The certificate of the server at {EndpointUrl} is not trusted ({state.Reason}); the connection was not restored. Connect again to check it.",
     };
 
@@ -322,19 +326,33 @@ public sealed partial class UaClient
     /// anything is read or received through it.
     /// </summary>
     /// <returns>Null when it may be used; else why not and what was found.</returns>
-    private Task<(UaRefusal Refusal, string Found)?> CheckRecreatedSessionAsync(ISession fresh)
+    // The safety of P4 holds for a session made anew as for the first: the administrator's policy is asked
+    // again (a connection without security to another computer may have been locked meanwhile), and the
+    // pinned certificate (AcceptCertificateSha256) is the configuration's validator's, which the stack's new
+    // session uses too; a certificate other than the one connected with is refused here in any case. The
+    // user is not asked again whether to connect without security (ConfirmUnsecured): the new session uses
+    // the endpoint and security mode the user agreed to when connecting.
+    private Task<(UaRefusal Refusal, string Found)?> CheckRecreatedSessionAsync(ISession fresh) =>
+        Task.FromResult(Judge(_serverUriAtConnect, _applicationUriAtConnect, _certificateAtConnect,
+            fresh.ServerUris.Count > 0 ? fresh.ServerUris.GetString(0) : null, fresh.Endpoint?.Server?.ApplicationUri,
+            fresh.Endpoint?.SecurityMode ?? MessageSecurityMode.None, Thumbprint(fresh.Endpoint?.ServerCertificate),
+            fresh.Endpoint?.EndpointUrl ?? EndpointUrl, EndpointUrl, AdminPolicy.Effective(_options.Policy)));
+
+    /// <summary>What <see cref="CheckRecreatedSessionAsync"/> decides, from what was found at connect time and now.</summary>
+    internal static (UaRefusal Refusal, string Found)? Judge(string? serverUriAtConnect, string? applicationUriAtConnect, string? certificateAtConnect,
+        string? serverUri, string? applicationUri, MessageSecurityMode mode, string? certificate, string endpointUrlNow, string endpointUrl,
+        AdminPolicy policy)
     {
-        var serverUri = fresh.ServerUris.Count > 0 ? fresh.ServerUris.GetString(0) : null;
-        var applicationUri = fresh.Endpoint?.Server?.ApplicationUri;
-        (UaRefusal, string)? refusal = null;
-        if (_serverUriAtConnect != null && serverUri != null && !OwnApplicationUris.Same(_serverUriAtConnect, serverUri))
-            refusal = (UaRefusal.OtherServer, serverUri);
-        else if (_applicationUriAtConnect != null && applicationUri != null && !OwnApplicationUris.Same(_applicationUriAtConnect, applicationUri))
-            refusal = (UaRefusal.OtherServer, applicationUri);
-        else if (fresh.Endpoint?.SecurityMode is MessageSecurityMode.Sign or MessageSecurityMode.SignAndEncrypt
-                 && _certificateAtConnect != null && Thumbprint(fresh.Endpoint.ServerCertificate) is { } now && now != _certificateAtConnect)
-            refusal = (UaRefusal.CertificateChanged, now);
-        return Task.FromResult(refusal);
+        if (serverUriAtConnect != null && serverUri != null && !OwnApplicationUris.Same(serverUriAtConnect, serverUri))
+            return (UaRefusal.OtherServer, serverUri);
+        if (applicationUriAtConnect != null && applicationUri != null && !OwnApplicationUris.Same(applicationUriAtConnect, applicationUri))
+            return (UaRefusal.OtherServer, applicationUri);
+        if (mode is MessageSecurityMode.Sign or MessageSecurityMode.SignAndEncrypt
+            && certificateAtConnect != null && certificate != null && certificate != certificateAtConnect)
+            return (UaRefusal.CertificateChanged, certificate);
+        if (mode == MessageSecurityMode.None && (!policy.AllowsUnsecured(endpointUrl) || !policy.AllowsUnsecured(endpointUrlNow)))
+            return (UaRefusal.Locked, AdminPolicy.Reason);
+        return null;
     }
 
     /// <summary>The connection is not restored, for good: the handler stops, requests fail saying why.</summary>

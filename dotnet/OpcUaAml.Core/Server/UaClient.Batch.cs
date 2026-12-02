@@ -202,6 +202,12 @@ public sealed partial class UaClient
         Policy.Demand(PolicyAction.Write);
         var results = new UaWriteResult?[values.Count];
         if (values.Count == 0) return results;
+        // While the connection is being restored (or was refused) none is sent; each has its row, "Not sent".
+        if (!ConnectionState.Reachable)
+        {
+            foreach (var (variable, text) in values.Take(values.Count - 1)) NotSentWhileLost("Write", variable.ToString(), text, null, throwAfter: false);
+            NotSentWhileLost("Write", values[^1].Variable.ToString(), values[^1].Text, null);
+        }
         var described = await DescribeForWriteManyAsync(values.Select(v => v.Variable).ToList(), ct).ConfigureAwait(false);
         var send = new List<(int Index, WriteValue Write, string DisplayName, string? Before, string After)>();
         for (var i = 0; i < values.Count; i++)
@@ -238,6 +244,11 @@ public sealed partial class UaClient
         catch (ObjectDisposedException)
         {
             foreach (var e in entries) Audit.After(e, "Not sent (the session was closed)");
+            throw;
+        }
+        catch (UaConnectionException ex) when (ex.Reconnecting || ex.Refusal != UaRefusal.None)
+        {
+            foreach (var e in entries) Audit.After(e, NotSent(ex));
             throw;
         }
         catch (Exception ex) when (LostAnswer(ex) is { } lost)

@@ -65,6 +65,12 @@ public sealed partial class UaClient
             Audit.After(entry, "Not sent (the session was closed)");
             throw;
         }
+        // Lost before sending (Online fails at once while the connection is being restored, or once it was refused).
+        catch (UaConnectionException ex) when (ex.Reconnecting || ex.Refusal != UaRefusal.None)
+        {
+            Audit.After(entry, NotSent(ex));
+            throw;
+        }
         catch (Exception ex) when (LostAnswer(ex) is { } lost)
         {
             Audit.After(entry, UnknownStatus(lost));
@@ -79,6 +85,24 @@ public sealed partial class UaClient
         // An answer that is itself a lost connection (Acknowledge turns the exception into its status).
         Audit.After(entry, LostCodes.Contains(answer) ? UnknownStatus(answer) : answer);
         return result;
+    }
+
+    private static string NotSent(UaConnectionException ex) =>
+        ex.Reconnecting ? "Not sent (the connection is being restored)" : "Not sent (the connection was not restored)";
+
+    /// <summary>
+    /// A write, call or acknowledgement asked for while the connection is being restored or was refused:
+    /// it fails at once, as every request does then, and the write log has its row, "Not sent".
+    /// </summary>
+    private void NotSentWhileLost(string action, string nodeId, string? newValue, string? onObject, bool throwAfter = true)
+    {
+        if (ConnectionState.Reachable) return;
+        UaConnectionException lost;
+        try { _ = Online; return; }
+        catch (UaConnectionException ex) { lost = ex; }
+        var entry = Audit.Before(AuditTarget, action, nodeId, "", null, newValue, onObject);
+        Audit.After(entry, NotSent(lost));
+        if (throwAfter) throw lost;
     }
 
     /// <summary>The codes that say the answer was lost, not that the server refused (review 2026-12-02).</summary>
@@ -142,6 +166,7 @@ public sealed partial class UaClient
     public async Task<UaWriteResult> WriteValueAsync(UaNodeAddress variable, string text, CancellationToken ct = default)
     {
         Policy.Demand(PolicyAction.Write);
+        NotSentWhileLost("Write", variable.ToString(), text, null);
         var (info, displayName, now) = await DescribeForWriteAsync(variable, ct).ConfigureAwait(false);
         if (!info.Writable) return new UaWriteResult(false, "BadNotWritable");
         var parsed = ValueEntry.Parse(info.BuiltInType, info.ValueRank, text);
@@ -220,6 +245,7 @@ public sealed partial class UaClient
     public async Task<UaCallResult> CallAsync(UaNodeAddress target, UaNodeAddress method, IReadOnlyList<string> inputs, CancellationToken ct = default)
     {
         Policy.Demand(PolicyAction.Call);
+        NotSentWhileLost("Call", method.ToString(), string.Join("; ", inputs), target.ToString());
         var info = await DescribeMethodAsync(method, ct).ConfigureAwait(false);
         if (inputs.Count != info.Inputs.Count)
             throw new ArgumentException($"{method} takes {info.Inputs.Count} input argument(s), not {inputs.Count}.", nameof(inputs));
