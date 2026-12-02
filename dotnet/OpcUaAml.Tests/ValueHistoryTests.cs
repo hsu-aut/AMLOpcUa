@@ -151,3 +151,29 @@ public class ValueHistoryTests
         }
     }
 }
+
+/// <summary>A page of a history as the client takes it (review 2026-11-27).</summary>
+public class ValueHistoryPageTests
+{
+    // A value without a source or a server timestamp was drawn in the year 1.
+    [Fact]
+    public void A_value_without_any_time_is_left_out_and_counted()
+    {
+        var at = new DateTime(2026, 11, 27, 14, 0, 0, DateTimeKind.Utc);
+        var data = new Opc.Ua.HistoryData
+        {
+            DataValues =
+            [
+                new Opc.Ua.DataValue(new Opc.Ua.Variant(1.0), Opc.Ua.StatusCodes.Good, at),
+                new Opc.Ua.DataValue(new Opc.Ua.Variant(2.0), Opc.Ua.StatusCodes.Good, DateTime.MinValue, at.AddSeconds(1)),
+                new Opc.Ua.DataValue(new Opc.Ua.Variant(3.0), Opc.Ua.StatusCodes.Good, DateTime.MinValue, DateTime.MinValue),
+            ],
+        };
+        var values = new List<UaHistoryValue>();
+
+        var untimed = UaClient.Collect(data, new Opc.Ua.NamespaceTable(), values);
+
+        Assert.Equal(1, untimed);
+        Assert.Equal([at, at.AddSeconds(1)], values.Select(v => v.Time));
+    }
+}

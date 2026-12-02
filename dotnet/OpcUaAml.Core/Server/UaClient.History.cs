@@ -20,11 +20,18 @@ public sealed record UaHistoryValue(DateTime Time, object? Value, bool Good, str
 
 /// <summary>
 /// What a history read gave: the values, whether the limit cut it off, and the
-/// server's status (Good, or why it gave none, such as BadHistoryOperationUnsupported).
+/// server's status (Good, or why it gave none, such as BadHistoryOperationUnsupported;
+/// with values, why it stopped partway).
 /// </summary>
 public sealed record UaHistory(IReadOnlyList<UaHistoryValue> Values, bool Truncated, string Status)
 {
     public bool Good => Status == "Good";
+
+    /// <summary>A bad status after values: the server stopped partway, the values are those it gave before.</summary>
+    public bool Stopped => !Good && Values.Count > 0;
+
+    /// <summary>How many values the server gave without any time, left out.</summary>
+    public int Untimed { get; init; }
 
     /// <summary>The values as CSV for <paramref name="culture"/>'s spreadsheet: time in ISO 8601 UTC, value, status.</summary>
     public string ToCsv(CultureInfo? culture = null)
@@ -80,6 +87,7 @@ public sealed partial class UaClient
         // A server may give pages without values (a historian reads by time slices); so many rounds and no more.
         var rounds = Math.Max(10, 4 * max / Math.Max(1, pageSize));
         var cut = false;
+        var untimed = 0;
         try
         {
             while (true)
@@ -88,13 +96,12 @@ public sealed partial class UaClient
                 var result = response.Results[0];
                 if (StatusCode.IsBad(result.StatusCode))
                 {
+                    // Partway (an expired continuation point, say): the values read before stay, with the status that cut them off.
                     point = null;
-                    return new UaHistory(values, false, Symbol(result.StatusCode));
+                    return new UaHistory(values.Count > max ? values.GetRange(0, max) : values, false, Symbol(result.StatusCode)) { Untimed = untimed };
                 }
                 if (ExtensionObject.ToEncodeable(result.HistoryData) is HistoryData data)
-                    foreach (var dv in data.DataValues)
-                        values.Add(new UaHistoryValue(dv.SourceTimestamp != DateTime.MinValue ? dv.SourceTimestamp : dv.ServerTimestamp,
-                            Portable(dv.Value, _session.NamespaceUris), StatusCode.IsGood(dv.StatusCode), Symbol(dv.StatusCode)));
+                    untimed += Collect(data, _session.NamespaceUris, values);
                 point = result.ContinuationPoint is { Length: > 0 } next ? next : null;
                 if (values.Count >= max || point == null) break;
                 if (--rounds == 0) { cut = true; break; }
@@ -110,6 +117,23 @@ public sealed partial class UaClient
             }
         }
         var truncated = cut || values.Count > max || (values.Count >= max && point != null);
-        return new UaHistory(values.Count > max ? values.GetRange(0, max) : values, truncated, "Good");
+        return new UaHistory(values.Count > max ? values.GetRange(0, max) : values, truncated, "Good") { Untimed = untimed };
+    }
+
+    /// <summary>
+    /// The values of a page of history into <paramref name="values"/>, at their source's time, else the
+    /// server's; one with neither has no place in a history (it was drawn in the year 1, review 2026-11-27)
+    /// and is left out. How many were left out.
+    /// </summary>
+    internal static int Collect(HistoryData data, NamespaceTable namespaces, List<UaHistoryValue> values)
+    {
+        var untimed = 0;
+        foreach (var dv in data.DataValues)
+        {
+            var time = dv.SourceTimestamp != DateTime.MinValue ? dv.SourceTimestamp : dv.ServerTimestamp;
+            if (time == DateTime.MinValue) { untimed++; continue; }
+            values.Add(new UaHistoryValue(time, Portable(dv.Value, namespaces), StatusCode.IsGood(dv.StatusCode), Symbol(dv.StatusCode)));
+        }
+        return untimed;
     }
 }
