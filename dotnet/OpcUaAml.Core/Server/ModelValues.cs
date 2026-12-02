@@ -190,6 +190,8 @@ public static class ModelValues
                 try { result = await client.WriteValueAsync(row.Address, text, CancellationToken.None); }
                 catch (WriteAuditException ex) { return Stopped(i, ModelValueStop.LogUnavailable, ex.Message); }
                 catch (PolicyLockedException ex) { return Stopped(i, ModelValueStop.Locked, ex.Message); }
+                // No answer: the value may be on the plant; the row says so, comparing again reads it back.
+                catch (WriteOutcomeUnknownException ex) { result = new UaWriteResult(false, UaClient.UnknownStatus(ex.Status)) { Unknown = true }; }
                 catch (ValueEntryException) { result = new UaWriteResult(false, "BadTypeMismatch"); }
                 catch (Exception ex) { result = new UaWriteResult(false, StatusOf(ex)); }
                 written[(row.Address, text)] = result;

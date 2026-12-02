@@ -13,7 +13,11 @@ namespace OpcUaAml.Server;
 public sealed record UaVariableInfo(string DataType, string BuiltInType, int ValueRank, bool Writable);
 
 /// <summary>The server's answer to a write.</summary>
-public sealed record UaWriteResult(bool Good, string Status);
+public sealed record UaWriteResult(bool Good, string Status)
+{
+    /// <summary>No answer came: the value may have reached the plant (review 2026-12-02); read it back.</summary>
+    public bool Unknown { get; init; }
+}
 
 /// <summary>An argument of a method (OPC 10000-3, Argument).</summary>
 public sealed record UaArgument(string Name, string DataType, string BuiltInType, int ValueRank, string Description);
@@ -41,23 +45,61 @@ public sealed partial class UaClient
 
     /// <summary>
     /// Sends <paramref name="send"/> between a row of the write log before and one with its answer after.
-    /// No row before, nothing sent (<see cref="WriteAuditException"/>); an exception while waiting for the
-    /// answer is logged as an unknown outcome and thrown on.
+    /// Cancelled before: nothing sent, no row. No row before: nothing sent (<see cref="WriteAuditException"/>).
+    /// A lost answer (the request timed out, the channel or connection closed) may have reached the plant:
+    /// logged as "Unknown (code): may have reached the plant" and thrown as <see cref="WriteOutcomeUnknownException"/>.
+    /// A session gone before sending is "Not sent"; a refusal keeps the server's code.
     /// </summary>
-    private async Task<T> Logged<T>(string action, string nodeId, string displayName, string? oldValue, string? newValue, string? onObject,
-        Func<Task<T>> send, Func<T, string> status)
+    // P1a (reconnect) note: Policy and Audit belong to this UaClient, not to a session, so a session the
+    // reconnect handler creates anew keeps them. A new session made other than by the stack's reactivation
+    // must go through CheckUnsecuredAsync and Pin (UaConnectOptions.Safety.cs) as ConnectAsync's does.
+    internal async Task<T> LoggedAsync<T>(string action, string nodeId, string displayName, string? oldValue, string? newValue, string? onObject,
+        Func<Task<T>> send, Func<T, string> status, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var entry = Audit.Before(AuditTarget, action, nodeId, displayName, oldValue, newValue, onObject);
         T result;
         try { result = await send().ConfigureAwait(false); }
-        catch (Exception ex)
+        catch (ObjectDisposedException)
         {
-            Audit.After(entry, WriteAudit.Unanswered(ex));
+            Audit.After(entry, "Not sent (the session was closed)");
             throw;
         }
-        Audit.After(entry, status(result));
+        catch (Exception ex) when (LostAnswer(ex) is { } lost)
+        {
+            Audit.After(entry, UnknownStatus(lost));
+            throw new WriteOutcomeUnknownException(lost, ex);
+        }
+        catch (Exception ex)
+        {
+            Audit.After(entry, ex is ServiceResultException s ? Symbol(s.StatusCode) : "Failed: " + ex.Message);
+            throw;
+        }
+        var answer = status(result);
+        // An answer that is itself a lost connection (Acknowledge turns the exception into its status).
+        Audit.After(entry, LostCodes.Contains(answer) ? UnknownStatus(answer) : answer);
         return result;
     }
+
+    /// <summary>The codes that say the answer was lost, not that the server refused (review 2026-12-02).</summary>
+    internal static readonly IReadOnlySet<string> LostCodes = new HashSet<string>
+    {
+        "BadRequestTimeout", "BadTimeout", "BadSecureChannelClosed", "BadConnectionClosed", "BadServerNotConnected",
+        "BadCommunicationError", "BadNoCommunication", "BadSessionClosed", "BadRequestInterrupted", "BadDisconnect",
+    };
+
+    /// <summary>The status of a write that may have reached the plant, for the log and the user.</summary>
+    internal static string UnknownStatus(string code) => $"Unknown ({code}): may have reached the plant";
+
+    /// <summary>The code of a lost answer; null for anything else.</summary>
+    private static string? LostAnswer(Exception ex) => ex switch
+    {
+        ServiceResultException s when LostCodes.Contains(Symbol(s.StatusCode)) => Symbol(s.StatusCode),
+        TimeoutException => "Timeout",
+        OperationCanceledException => "Cancelled while waiting",
+        System.Net.Sockets.SocketException or IOException => "Connection lost",
+        _ => null,
+    };
 
     /// <summary>The data type (its name and built-in type), value rank and write access of a variable.</summary>
     public async Task<UaVariableInfo> DescribeVariableAsync(UaNodeAddress variable, CancellationToken ct = default) =>
@@ -110,13 +152,13 @@ public sealed partial class UaClient
         };
         // The value before as typed for the variable; none when the server gave no good one.
         var before = StatusCode.IsGood(now.StatusCode) ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, Portable(now.Value, _session.NamespaceUris)) : null;
-        return await Logged("Write", variable.ToString(), displayName, before, ValueEntry.ToText(info.BuiltInType, info.ValueRank, parsed), null,
+        return await LoggedAsync("Write", variable.ToString(), displayName, before, ValueEntry.ToText(info.BuiltInType, info.ValueRank, parsed), null,
             async () =>
             {
                 var response = await _session.WriteAsync(null, write, ct).ConfigureAwait(false);
                 var status = response.Results[0];
                 return new UaWriteResult(StatusCode.IsGood(status), Symbol(status));
-            }, r => r.Status).ConfigureAwait(false);
+            }, r => r.Status, ct).ConfigureAwait(false);
     }
 
     /// <summary>The input and output arguments of a method (its properties InputArguments and OutputArguments) and whether it may be called.</summary>
@@ -196,7 +238,7 @@ public sealed partial class UaClient
             new CallMethodRequest { ObjectId = ToNodeId(target), MethodId = ToNodeId(method), InputArguments = arguments },
         };
         var typed = string.Join("; ", info.Inputs.Select((a, i) => $"{a.Name}={inputs[i]}"));
-        return await Logged("Call", method.ToString(), info.DisplayName, null, typed, target.ToString(), async () =>
+        return await LoggedAsync("Call", method.ToString(), info.DisplayName, null, typed, target.ToString(), async () =>
         {
             var result = (await _session.CallAsync(null, request, ct).ConfigureAwait(false)).Results[0];
             var status = Symbol(result.StatusCode);
@@ -207,7 +249,7 @@ public sealed partial class UaClient
                 .Select((v, k) => (k < info.Outputs.Count ? info.Outputs[k].Name : $"#{k + 1}", ValueFormatting.ToAml(Portable(v.Value, _session.NamespaceUris))))
                 .ToList();
             return new UaCallResult(StatusCode.IsGood(result.StatusCode), status, outputs);
-        }, r => r.Status).ConfigureAwait(false);
+        }, r => r.Status, ct).ConfigureAwait(false);
     }
 
     /// <summary>The names of data types (their BrowseNames), in the order given.</summary>

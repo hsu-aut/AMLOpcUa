@@ -1,4 +1,4 @@
-// Events and alarms of a server (OPC 10000-4 Events, OPC 10000-9 Alarms and
+﻿// Events and alarms of a server (OPC 10000-4 Events, OPC 10000-9 Alarms and
 // Conditions): one subscription with an event item at the Server object,
 // which every event of the server reaches through its notifiers. The filter
 // selects the fields of BaseEventType and, for conditions, those of
@@ -158,7 +158,7 @@ public sealed partial class UaClient
                 InputArguments = new VariantCollection { new Variant(eventId), new Variant(new LocalizedText(comment)) },
             },
         };
-        return await Logged("Acknowledge", condition.ToString(), displayName ?? "", null, "comment: " + comment, null, async () =>
+        return await LoggedAsync("Acknowledge", condition.ToString(), displayName ?? "", null, "comment: " + comment, null, async () =>
         {
             try
             {
@@ -169,7 +169,7 @@ public sealed partial class UaClient
             {
                 return new UaWriteResult(false, Symbol(ex.StatusCode));
             }
-        }, r => r.Status).ConfigureAwait(false);
+        }, r => r.Status, ct).ConfigureAwait(false);
     }
 
     /// <summary>
