@@ -332,13 +332,12 @@ public class SignalListTests
     [Fact]
     public void Full_paths_match_variables_read_below_a_selected_object()
     {
-        IReadOnlyList<ServerVariable> below = [new(Node(1074), ["Swivel", "Speed"], "Double")];
+        // Read below ST10, a variable's path still begins below the Objects folder (ServerVariables.CollectAsync).
+        IReadOnlyList<ServerVariable> below = [new(Node(1074), ["MPS500", "ST10", "Swivel", "Speed"], "Double")];
 
-        var rooted = SignalList.Rooted(below, ["MPS500", "ST10"]);
-        var rows = SignalList.Propose(Plant(), Table(["Element", "Variable"], ["Swivel/Speed", "Objects/MPS500/ST10/Swivel/Speed"]), Columns, rooted, Namespaces);
+        var rows = SignalList.Propose(Plant(), Table(["Element", "Variable"], ["Swivel/Speed", "Objects/MPS500/ST10/Swivel/Speed"]), Columns, below, Namespaces);
 
         Assert.Equal(SignalRowState.Found, rows[0].State);
-        Assert.Equal(["MPS500", "ST10", "Swivel", "Speed"], rooted[0].Path);
     }
 
     [Fact]

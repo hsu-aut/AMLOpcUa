@@ -212,13 +212,6 @@ public static class SignalList
     private static readonly HashSet<string> NoVariable = ["BadNodeIdUnknown", "BadNodeIdInvalid", "BadAttributeIdInvalid"];
 
     /// <summary>
-    /// Variables read below a node, with the path of that node (from below the Objects folder)
-    /// put before theirs, so a full path in the list finds them as well.
-    /// </summary>
-    public static IReadOnlyList<ServerVariable> Rooted(IReadOnlyList<ServerVariable> variables, IReadOnlyList<string> prefix) =>
-        prefix.Count == 0 ? variables : variables.Select(v => v with { Path = [.. prefix, .. v.Path] }).ToList();
-
-    /// <summary>
     /// How an element is bound: its address where known, whether at all, whether by another kind of binding,
     /// and whether to the server the list is bound to.
     /// </summary>

@@ -230,6 +230,9 @@ public class BeforeAfterTests
             {
                 w.ChooseStateToSave = () => state;
                 w.ChooseStateToCompare = () => state;
+                // The simulation moves the measured speed until a client writes it; written, it stays,
+                // so the value compared is the value kept (it moved in between under load, 2026-12-02).
+                await client!.WriteValueAsync(Speed, "1300");
                 await w.SaveStateAsync();
                 await w.CompareAsync();
                 line = w.Lines.Single();
