@@ -1654,6 +1654,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             Interval = TimeSpan.FromSeconds(2),
         };
         _liveCheck.Tick += LiveCheck_Tick;
+        _liveSeen = -1;
         _liveCheck.Start();
     }
 
@@ -1661,10 +1662,13 @@ public partial class OpcUaPlugin : ISupportsSelection
     {
         var live = _live;
         if (live == null || _liveStarting || _liveChecking || _busy || _document == null) return;
+        // Nothing but values written since the last look: no element to read (industry round P3).
+        if (!BindingsMayHaveChanged(_liveSeen, out var seen)) return;
         _liveChecking = true;
         try
         {
             var change = await live.FollowChangesAsync();
+            _liveSeen = seen;
             if (change is not { } c) return;
             if (!ReferenceEquals(_live, live))
             {

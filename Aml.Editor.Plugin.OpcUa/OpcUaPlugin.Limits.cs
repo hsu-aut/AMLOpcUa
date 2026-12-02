@@ -166,6 +166,7 @@ public partial class OpcUaPlugin
         _limitItems.Clear();
         _limitAll = new();
         _limitClientOf = new();
+        _limitIndex = null;
         _limitTold.Clear();
         UpdateLiveTabs();
         UpdateLimitSummary();
@@ -225,6 +226,7 @@ public partial class OpcUaPlugin
             _limitPending = version;
             _limitAll = rows;
             _limitClientOf = rowClients;
+            _limitIndex = null;
             IAsyncDisposable? watch = null;
             var parts = new List<IAsyncDisposable>();
             try
@@ -234,7 +236,7 @@ public partial class OpcUaPlugin
                 {
                     var server = group.Key;
                     var addresses = group.Select(r => r.Limit.Address).Distinct().ToList();
-                    parts.Add(await server.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeLimitValue(version, server, r))));
+                    parts.Add(await server.WatchAsync(addresses, r => QueueLimitValue(version, server, r)));
                 }
                 watch = parts.Count == 0 ? null : new Subscriptions(parts);
             }
@@ -291,6 +293,7 @@ public partial class OpcUaPlugin
     private void ShowLimits(List<LimitRow> rows)
     {
         _limitAll = rows;
+        _limitIndex = null;
         var keep = rows.ToHashSet();
         foreach (var item in _limitItems.Where(i => !keep.Contains(i.Row)).ToList())
         {
@@ -303,12 +306,51 @@ public partial class OpcUaPlugin
     }
 
     /// <summary>A value the watch received: a limit it went out of comes first and is named in the status line.</summary>
+    // The values the watch receives, gathered and taken in one call on the UI thread, in order (industry round P3).
+    private readonly List<(int Version, UaClient Server, UaReadResult Read)> _limitQueue = new();
+    private int _limitFlushQueued;
+
+    /// <summary>The limits of each variable, built when first asked after the limits or their servers changed.</summary>
+    private Dictionary<OpcUaAml.Addressing.UaNodeAddress, List<LimitRow>>? _limitIndex;
+    private object? _limitIndexOf;
+
+    private void QueueLimitValue(int version, UaClient server, UaReadResult read)
+    {
+        lock (_limitQueue) _limitQueue.Add((version, server, read));
+        if (Interlocked.Exchange(ref _limitFlushQueued, 1) == 0) Dispatcher.BeginInvoke(FlushLimitValues);
+    }
+
+    private void FlushLimitValues()
+    {
+        Interlocked.Exchange(ref _limitFlushQueued, 0);
+        List<(int Version, UaClient Server, UaReadResult Read)> batch;
+        lock (_limitQueue)
+        {
+            batch = _limitQueue.ToList();
+            _limitQueue.Clear();
+        }
+        foreach (var (version, server, read) in batch) TakeLimitValue(version, server, read);
+    }
+
+    private List<LimitRow> LimitRowsOf(UaClient server, OpcUaAml.Addressing.UaNodeAddress address)
+    {
+        // The rows and their servers change together (LoadLimitsAsync, StopLimitWatchAsync): the map of servers tells.
+        if (_limitIndex == null || !ReferenceEquals(_limitIndexOf, _limitClientOf))
+        {
+            _limitIndex = _limitAll.GroupBy(r => r.Limit.Address).ToDictionary(g => g.Key, g => g.ToList());
+            _limitIndexOf = _limitClientOf;
+        }
+        return _limitIndex.TryGetValue(address, out var rows)
+            ? rows.Where(r => _limitClientOf.TryGetValue(r, out var c) && ReferenceEquals(c, server)).ToList()
+            : [];
+    }
+
     internal void TakeLimitValue(int version, UaClient server, UaReadResult read)
     {
         if (version == 0 || (version != _limitVersion && version != _limitPending)) return;
         var now = DateTime.Now;
         var changed = false;
-        foreach (var row in _limitAll.Where(r => r.Limit.Address == read.Address && _limitClientOf.TryGetValue(r, out var c) && ReferenceEquals(c, server)).ToList())
+        foreach (var row in LimitRowsOf(server, read.Address))
         {
             var change = row.Take(read, now);
             if (change == LimitChange.None) continue;

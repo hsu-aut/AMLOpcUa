@@ -1,0 +1,163 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Xml.Linq;
+using Aml.Editor.Plugin.OpcUa;
+using Aml.Engine.CAEX;
+using OpcUaAml.Addressing;
+using OpcUaAml.Server;
+using static PluginTests.LessonHarness;
+
+namespace PluginTests;
+
+/// <summary>
+/// Industry round P3: what made large plants slow. Following bindings reads the document only when
+/// something other than a value changed; a folder of thousands of nodes is shown a page at a time.
+/// </summary>
+public class LargePlantPluginTests
+{
+    private static void Run(int stations, int perStation, CAEXDocument document, Func<OpcUaPlugin, UaClient, Task> body)
+    {
+        ProvideConverter();
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-largeplant-plugin-").FullName;
+        try
+        {
+            OnUiThread(async () =>
+            {
+                var nodeSet = LargePlant.WriteNodeSet(folder, stations, perStation);
+                await using var host = await NodeSetServerHost.StartAsync(new[] { nodeSet }, new NodeSetServerOptions
+                {
+                    Port = FreePort(), PkiRoot = Path.Combine(folder, "server"), Simulate = true,
+                });
+                var window = new Window { Width = 1000, Height = 800, ShowInTaskbar = false, Left = -4000 };
+                var plugin = new OpcUaPlugin { ClientPkiRoot = Path.Combine(folder, "client") };
+                window.Content = plugin;
+                try
+                {
+                    window.Show();
+                    plugin.DocumentLoaded(document);
+                    var client = await UaClient.ConnectAsync(new UaConnectOptions
+                    {
+                        EndpointUrl = host.EndpointUrl, UseSecurity = false, PkiRoot = Path.Combine(folder, "client"),
+                    });
+                    await plugin.AttachClientAsync(client, host.EndpointUrl);
+                    await body(plugin, client);
+                }
+                finally
+                {
+                    await plugin.DisconnectAsync();
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static InternalElementType Station(CAEXDocument document, int station) =>
+        document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Line"]!.InternalElement[$"Station{station:000}"]!;
+
+    [Fact]
+    public void A_value_written_is_no_change_of_bindings_but_a_binding_its_name_or_its_value_attribute_are()
+    {
+        var doc = LargePlant.Document(1, 2, bound: 2, limitEvery: 0);
+        var element = Station(doc, 1).InternalElement["Value001"]!;
+        var value = element.Attribute["Value"]!;
+        XObject? last = null;
+        doc.CAEXFile.Node.Document!.Changed += (s, _) => last = s as XObject;
+
+        value.Value = "42";
+        Assert.False(OpcUaPlugin.ChangesBound(last!));
+        value.Unit = "mm";
+        Assert.False(OpcUaPlugin.ChangesBound(last!));
+
+        AnnexANodeId.Write(element, LargePlant.Variable(1, 2, 2));
+        Assert.True(OpcUaPlugin.ChangesBound(last!));
+        element.Name = "Renamed";
+        Assert.True(OpcUaPlugin.ChangesBound(last!));
+        value.Remove();
+        Assert.True(OpcUaPlugin.ChangesBound(last!));
+        element.Attribute.Append("Value");
+        Assert.True(OpcUaPlugin.ChangesBound(last!));
+    }
+
+    // Measured 2026-12-03: with 5000 bindings, following live values read every element every two seconds on the UI thread.
+    [Fact]
+    public void Live_values_read_the_bindings_again_only_when_they_changed_and_follow_a_new_one()
+    {
+        var document = LargePlant.Document(2, 20, bound: 20, limitEvery: 0);
+        Run(2, 20, document, async (plugin, _) =>
+        {
+            var first = Station(document, 1).InternalElement["Value001"]!;
+            Click(plugin.LiveButton);
+            await Until(() => plugin.LiveRunning && !string.IsNullOrEmpty(first.Attribute["Value"]?.Value), 60);
+            // Values keep coming every half second; the document is read once, at the first look.
+            await Task.Delay(5000);
+            var looks = plugin.BindingLooks;
+            Assert.True(looks <= 1, $"{looks} looks while only values came");
+
+            var added = Station(document, 1).InternalElement.Append("Added");
+            AnnexANodeId.Write(added, LargePlant.Variable(2, 5, 20));
+            added.Attribute.Append("Value");
+            await Until(() => !string.IsNullOrEmpty(added.Attribute["Value"]?.Value), 20);
+
+            Assert.False(string.IsNullOrEmpty(added.Attribute["Value"]?.Value), "the new binding was not followed");
+            Assert.True(plugin.BindingLooks > looks);
+            Click(plugin.LiveButton);
+        });
+    }
+
+    [Fact]
+    public void The_binding_check_reads_the_bindings_again_only_when_they_changed()
+    {
+        var document = LargePlant.Document(2, 20, bound: 30, limitEvery: 0);
+        Run(2, 20, document, async (plugin, _) =>
+        {
+            await plugin.StartBindingCheckAsync();
+            await Until(() => plugin.CheckRows.Count == 30 && plugin.CheckRows.All(r => r.Status.Length > 0), 60);
+            await Task.Delay(5000);
+            var looks = plugin.BindingLooks;
+            Assert.True(looks <= 1, $"{looks} looks while only values came");
+
+            var added = Station(document, 2).InternalElement.Append("Added");
+            AnnexANodeId.Write(added, LargePlant.Variable(2, 20, 20));
+            added.Attribute.Append("Value");
+            await Until(() => plugin.CheckRows.Count == 31, 20);
+
+            Assert.Equal(31, plugin.CheckRows.Count);
+            Assert.Contains(plugin.CheckRows, r => r.Variable.EndsWith("Station002_Value020", StringComparison.Ordinal));
+            await plugin.StopBindingCheckAsync();
+        });
+    }
+
+    // Measured 2026-12-03: a folder of 10 000 variables took the editor half a minute to show.
+    [Fact]
+    public void A_folder_of_many_nodes_shows_them_a_page_at_a_time()
+    {
+        Run(3, 400, LargePlant.Document(1, 1, 0), async (plugin, _) =>
+        {
+            await Until(() => plugin.AddressTree.Items.OfType<TreeViewItem>().Any(i => i.Tag is UaBrowseItem { DisplayName: "LargePlant" }), 30);
+            var root = plugin.AddressTree.Items.OfType<TreeViewItem>().First(i => i.Tag is UaBrowseItem { DisplayName: "LargePlant" });
+            var signals = await Child(root, "Signals");
+            signals.IsExpanded = true;
+            await Until(() => signals.Items.Count > 0 && signals.Items[0] is not string, 30);
+
+            List<TreeViewItem> Items() => signals.Items.OfType<TreeViewItem>().ToList();
+            Assert.Equal(OpcUaPlugin.TreePage, Items().Count(i => i.Tag is UaBrowseItem));
+            var more = Items()[^1];
+            Assert.Equal(OpcUaPlugin.MoreTag, more.Tag);
+            Assert.Equal("Show 500 more of 1200 …", System.Windows.Automation.AutomationProperties.GetName(more));
+
+            more.IsSelected = true;
+            await Until(() => Items().Count(i => i.Tag is UaBrowseItem) == 1000, 10);
+            Assert.True(Items()[OpcUaPlugin.TreePage].IsSelected, "the first of the next page is selected");
+            Assert.Equal("Show 200 more of 1200 …", System.Windows.Automation.AutomationProperties.GetName(Items()[^1]));
+
+            Items()[^1].IsSelected = true;
+            await Until(() => Items().Count(i => i.Tag is UaBrowseItem) == 1200, 10);
+            Assert.DoesNotContain(Items(), i => Equals(i.Tag, OpcUaPlugin.MoreTag));
+        });
+    }
+}

@@ -106,6 +106,7 @@ public partial class OpcUaPlugin
         SetStatus(L.T("Checking {0} binding(s), {1}: trigger a signal at the plant and see which element reacts.", _checkRows.Count, scope));
         _checkFollow = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
         _checkFollow.Tick += async (_, _) => await FollowCheckBindingsAsync();
+        _checkSeen = -1;
         _checkFollow.Start();
     }
 
@@ -135,6 +136,7 @@ public partial class OpcUaPlugin
         _checkWatch = null;
         foreach (var row in _checkRows) row.PropertyChanged -= CheckRow_PropertyChanged;
         _checkRows.Clear();
+        _checkIndex = null;
         UpdateLiveTabs();
         UpdateCheckSummary();
         if (watch != null) await watch.DisposeAsync();
@@ -185,9 +187,11 @@ public partial class OpcUaPlugin
             var previousClients = _checkClientOf;
             // A row of the same binding on the same server stays, with its tick and count, even when
             // the servers' names appear or go with a second server.
+            // By variable and element: thousands of rows are matched without comparing each with each (industry round P3).
+            var candidates = before.GroupBy(b => (b.Address, b.Element)).ToDictionary(g => g.Key, g => g.ToList());
             var rows = found.Select(r =>
             {
-                var old = before.FirstOrDefault(b => !kept.Contains(b) && Same(b, r)
+                var old = candidates.GetValueOrDefault((r.Address, r.Element), []).FirstOrDefault(b => !kept.Contains(b) && Same(b, r)
                     && (r.Address == null || (previousClients.TryGetValue(b, out var was) && ReferenceEquals(was, clientOf[r]))));
                 if (old == null) return r;
                 kept.Add(old);
@@ -211,7 +215,7 @@ public partial class OpcUaPlugin
                 {
                     var server = group.Key;
                     var addresses = group.Select(r => r.Address!).Distinct().ToList();
-                    parts.Add(await server.WatchAsync(addresses, r => Dispatcher.BeginInvoke(() => TakeCheckValue(version, server, r))));
+                    parts.Add(await server.WatchAsync(addresses, r => QueueCheckValue(version, server, r)));
                 }
                 watch = parts.Count == 0 ? null : new Subscriptions(parts);
             }
@@ -261,6 +265,7 @@ public partial class OpcUaPlugin
     /// </summary>
     private void ShowCheckRows(IReadOnlyList<BindingCheckRow> rows, bool anew = false)
     {
+        _checkIndex = null;
         var keep = anew ? [] : rows.ToHashSet();
         foreach (var row in _checkRows.Where(r => !keep.Contains(r)).ToList())
         {
@@ -280,12 +285,51 @@ public partial class OpcUaPlugin
     private static bool Same(BindingCheckRow a, BindingCheckRow b) =>
         a.Address == b.Address && a.Element == b.Element && a.Problem == b.Problem && a.Owner?.Node == b.Owner?.Node;
 
+    // The values the check receives, gathered and taken in one call on the UI thread, not one call each (industry
+    // round P3: 5000 bindings sent thousands of calls a second). In order, all of them: each change counts.
+    private readonly List<(int Version, UaClient Server, UaReadResult Read)> _checkQueue = new();
+    private int _checkFlushQueued;
+
+    /// <summary>The rows of each variable, built when first asked after the rows or their servers changed.</summary>
+    private Dictionary<OpcUaAml.Addressing.UaNodeAddress, List<BindingCheckRow>>? _checkIndex;
+    private object? _checkIndexOf;
+
+    private void QueueCheckValue(int version, UaClient server, UaReadResult read)
+    {
+        lock (_checkQueue) _checkQueue.Add((version, server, read));
+        if (Interlocked.Exchange(ref _checkFlushQueued, 1) == 0) Dispatcher.BeginInvoke(FlushCheckValues);
+    }
+
+    private void FlushCheckValues()
+    {
+        Interlocked.Exchange(ref _checkFlushQueued, 0);
+        List<(int Version, UaClient Server, UaReadResult Read)> batch;
+        lock (_checkQueue)
+        {
+            batch = _checkQueue.ToList();
+            _checkQueue.Clear();
+        }
+        foreach (var (version, server, read) in batch) TakeCheckValue(version, server, read);
+    }
+
+    private List<BindingCheckRow> CheckRowsOf(UaClient server, OpcUaAml.Addressing.UaNodeAddress address)
+    {
+        if (_checkIndex == null || !ReferenceEquals(_checkIndexOf, _checkClientOf))
+        {
+            _checkIndex = _checkRows.Where(r => r.Address != null).GroupBy(r => r.Address!).ToDictionary(g => g.Key, g => g.ToList());
+            _checkIndexOf = _checkClientOf;
+        }
+        return _checkIndex.TryGetValue(address, out var rows)
+            ? rows.Where(r => _checkClientOf.TryGetValue(r, out var c) && ReferenceEquals(c, server)).ToList()
+            : [];
+    }
+
     /// <summary>A value the check received: a change lights its row and, unless it changes all the time, puts it first.</summary>
     internal void TakeCheckValue(int version, UaClient server, UaReadResult read)
     {
         if (version == 0 || (version != _checkVersion && version != _checkPending)) return;
         var now = DateTime.Now;
-        foreach (var row in _checkRows.Where(r => r.Address == read.Address && _checkClientOf.TryGetValue(r, out var c) && ReferenceEquals(c, server)).ToList())
+        foreach (var row in CheckRowsOf(server, read.Address))
         {
             if (!row.Take(read, now)) continue;
             row.Lit = true;
@@ -322,9 +366,11 @@ public partial class OpcUaPlugin
     internal async Task FollowCheckBindingsAsync()
     {
         if (_checkFollowing || _checkDocument is not { } document || _checkBindings is not { } bindings) return;
+        // Nothing but values written since the last look: no element to read (industry round P3).
+        if (!BindingsMayHaveChanged(_checkSeen, out var seen)) return;
         try
         {
-            if (BindingSet.Of(document).SameAs(bindings)) return;
+            if (BindingSet.Of(document).SameAs(bindings)) { _checkSeen = seen; return; }
         }
         // Runs from a timer: what fails here must not reach the editor.
         catch (Exception ex)
@@ -333,7 +379,12 @@ public partial class OpcUaPlugin
             return;
         }
         _checkFollowing = true;
-        try { await LoadCheckAsync(restart: false); }
+        try
+        {
+            await LoadCheckAsync(restart: false);
+            // Failed too: the bindings it failed on are kept, and Start again tries again.
+            _checkSeen = seen;
+        }
         finally { _checkFollowing = false; }
     }
 
