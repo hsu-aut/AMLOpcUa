@@ -339,8 +339,12 @@ public static class ModelBinder
             // Bound by a browse path or the like: its variable is not known here, so it reserves none.
             if (signals[i].BoundOtherwise) continue;
             var words = Weighted(signals[i].Path, SignalLevels);
+            // A number of the signal's name or its parent's must be in the variable's path (Score): only those
+            // that have them all are scored (industry round P3: Value001 scored all 10 000 variables of a plant).
+            var numbered = corpus.WithAll(words.Where(w => w.Level <= 1 && IsNumber(w.Word)).Select(w => w.Word).Distinct().ToList());
             foreach (var v in corpus.Near(words.Where(w => w.Level == 0).Select(w => w.Word)))
             {
+                if (numbered != null && !numbered.Contains(v)) continue;
                 var (score, shared) = Score(words, signals[i].DataType, corpus.WordsOf(v), v.DataType, corpus);
                 if (score > 0) raw[i].Add((v, score, shared));
             }
@@ -562,6 +566,7 @@ public static class ModelBinder
     {
         private readonly Dictionary<string, int> _count = new(StringComparer.Ordinal);
         private readonly Dictionary<string, List<ServerVariable>> _near = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<ServerVariable>> _with = new(StringComparer.Ordinal);
         private readonly Dictionary<ServerVariable, List<(string Word, int Level, double Weight)>> _words = new(ReferenceEqualityComparer.Instance);
         private readonly int _n;
 
@@ -575,6 +580,8 @@ public static class ModelBinder
                 foreach (var w in words)
                 {
                     _count[w.Word] = _count.GetValueOrDefault(w.Word) + 1;
+                    if (!_with.TryGetValue(w.Word, out var all)) _with[w.Word] = all = [];
+                    all.Add(v);
                     if (w.Level <= 1)
                     {
                         if (!_near.TryGetValue(w.Word, out var list)) _near[w.Word] = list = [];
@@ -589,6 +596,20 @@ public static class ModelBinder
         /// <summary>ln(1 + n/df): a word few variables carry says more. Null for a word none carries.</summary>
         public double? Rarity(string word) =>
             _count.TryGetValue(word, out var df) ? Math.Log(1 + (double)_n / df) : null;
+
+        /// <summary>The variables that have each of these words somewhere in their path; null for no words (all).</summary>
+        public IReadOnlySet<ServerVariable>? WithAll(IReadOnlyList<string> words)
+        {
+            if (words.Count == 0) return null;
+            HashSet<ServerVariable>? all = null;
+            foreach (var w in words.OrderBy(w => _count.GetValueOrDefault(w)))
+            {
+                if (!_with.TryGetValue(w, out var those)) return new HashSet<ServerVariable>();
+                if (all == null) all = new HashSet<ServerVariable>(those, ReferenceEqualityComparer.Instance);
+                else all.IntersectWith(those);
+            }
+            return all;
+        }
 
         /// <summary>The variables whose own name or parent's name has a word that matches one of these.</summary>
         public IEnumerable<ServerVariable> Near(IEnumerable<string> words)
