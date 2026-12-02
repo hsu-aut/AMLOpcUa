@@ -246,7 +246,7 @@ public sealed class HistoryWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            File.WriteAllText(dialog.FileName, history.ToCsv(), new UTF8Encoding(true));
+            File.WriteAllText(dialog.FileName, history.ToCsv(null, (format, args) => L.T(format, args)), new UTF8Encoding(true));
             DialogKit.ShowInfo(Summary, L.T("Saved the history to {0}.", dialog.FileName));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

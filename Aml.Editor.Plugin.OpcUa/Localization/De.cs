@@ -1359,6 +1359,7 @@ internal static class De
         ["The server gave no history: {0}"] = "Der Server hat keinen Verlauf geliefert: {0}",
         ["The server stopped after {0} value(s): {1}. The values before are shown."] = "Der Server brach nach {0} Wert(en) ab: {1}. Die Werte davor werden gezeigt.",
         ["{0} value(s) without a time left out."] = "{0} Wert(e) ohne Zeit ausgelassen.",
+        ["The server stopped after {0} value(s): {1}."] = "Der Server brach nach {0} Wert(en) ab: {1}.",
         ["The first time must lie before the second."] = "Die erste Zeit muss vor der zweiten liegen.",
         ["The first {0} values; choose a shorter time for the rest."] = "Die ersten {0} Werte; wähle für den Rest eine kürzere Zeit.",
         ["No values in this time."] = "Keine Werte in dieser Zeit.",

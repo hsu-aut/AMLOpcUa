@@ -130,6 +130,12 @@ minor versions.
   its address is found by that address among the servers connected before, and
   a server never connected is asked for, with **Secure** ticked; one without
   secured endpoints was else refused every time.
+- **History…** asked the server for the source's time only, so a value with
+  only the server's time was left out instead of shown at that time; a page
+  that failed as a call after others had come (a timeout, the connection lost)
+  threw away the values read before. Both times are asked for now, and the
+  values before stay, shown as stopped. **Save as CSV…** says in its last
+  lines where the server stopped and how many values had no time.
 - The CSV of **Check bindings** and of **Watch limits** passed each value
   through a floating point number: `0012` became `12`, an integer above 2^53
   lost its last digits. The value is written as the server gave it, with the

@@ -1275,7 +1275,10 @@ more. A server that stops partway with an error leaves the values it gave
 before; the line below says it stopped and names the status code. A value
 the server gives without any time is left out and counted there.
 **Save as CSV…** writes them with the time in ISO 8601 UTC, as
-**Save values…** does.
+**Save values…** does; a history the server stopped partway, or with values
+left out for want of a time, says so in the last lines of the file, after an
+empty line. A read that fails as a whole on a later page (a timeout, the
+connection lost) keeps the pages before and is shown as stopped too.
 
 A history held by another server than the PLC's, a historian with NodeIds
 of its own, is not read yet.

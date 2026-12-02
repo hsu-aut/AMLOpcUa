@@ -33,8 +33,13 @@ public sealed record UaHistory(IReadOnlyList<UaHistoryValue> Values, bool Trunca
     /// <summary>How many values the server gave without any time, left out.</summary>
     public int Untimed { get; init; }
 
-    /// <summary>The values as CSV for <paramref name="culture"/>'s spreadsheet: time in ISO 8601 UTC, value, status.</summary>
-    public string ToCsv(CultureInfo? culture = null)
+    /// <summary>
+    /// The values as CSV for <paramref name="culture"/>'s spreadsheet: time in ISO 8601 UTC, value, status. A history
+    /// the server stopped partway, or with values without a time left out, says so after an empty line at the end,
+    /// where a spreadsheet keeps the columns above as they are (review 2026-12-02); the note through
+    /// <paramref name="t"/> (<see cref="FileTexts"/>).
+    /// </summary>
+    public string ToCsv(CultureInfo? culture = null, Func<string, object?[], string>? t = null)
     {
         culture ??= CultureInfo.CurrentCulture;
         var separator = Csv.Separator(culture);
@@ -46,6 +51,9 @@ public sealed record UaHistory(IReadOnlyList<UaHistoryValue> Values, bool Trunca
             Csv.Line(text, separator, (v.Time.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture), false),
                 (number ?? v.ValueText ?? "", number != null), (v.Status, false));
         }
+        if (Stopped || Untimed > 0) text.Append(Environment.NewLine);
+        if (Stopped) Csv.Line(text, separator, (FileTexts.T(t, FileTexts.HistoryStopped, Values.Count, Status), false));
+        if (Untimed > 0) Csv.Line(text, separator, (FileTexts.T(t, FileTexts.HistoryUntimed, Untimed), false));
         return text.ToString();
     }
 }
@@ -66,6 +74,12 @@ public sealed partial class UaClient
         var user = r[1].Value is byte u ? u : access;
         return (access & AccessLevels.HistoryRead) != 0 && (user & AccessLevels.HistoryRead) != 0;
     }
+
+    /// <summary>The times a history read asks for: the source's, and the server's where the source gives none.</summary>
+    internal const TimestampsToReturn HistoryTimestamps = TimestampsToReturn.Both;
+
+    /// <summary>For tests: called before each page of a history is read (1 the first); throwing there is a failed call.</summary>
+    internal Func<int, Task>? BeforeHistoryPage { get; set; }
 
     /// <summary>
     /// The raw values of the variable's history between <paramref name="fromUtc"/> and
@@ -90,9 +104,22 @@ public sealed partial class UaClient
         var untimed = 0;
         try
         {
+            var page = 0;
             while (true)
             {
-                var response = await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, false, Nodes(), ct).ConfigureAwait(false);
+                HistoryReadResponse response;
+                try
+                {
+                    if (BeforeHistoryPage != null) await BeforeHistoryPage(++page).ConfigureAwait(false);
+                    response = await _session.HistoryReadAsync(null, details, HistoryTimestamps, false, Nodes(), ct).ConfigureAwait(false);
+                }
+                // A later page that fails as a call (a timeout, the connection lost) keeps the pages before, as a bad
+                // status does (review 2026-12-02); the continuation point is the server's to forget then.
+                catch (ServiceResultException ex) when (page > 1 && !ct.IsCancellationRequested)
+                {
+                    point = null;
+                    return new UaHistory(values.Count > max ? values.GetRange(0, max) : values, false, Symbol(ex.StatusCode)) { Untimed = untimed };
+                }
                 var result = response.Results[0];
                 if (StatusCode.IsBad(result.StatusCode))
                 {
@@ -112,7 +139,7 @@ public sealed partial class UaClient
             // Stopped early, cancelled or failed: the server may free what it holds for the rest.
             if (point != null)
             {
-                try { await _session.HistoryReadAsync(null, details, TimestampsToReturn.Source, true, Nodes(), CancellationToken.None).ConfigureAwait(false); }
+                try { await _session.HistoryReadAsync(null, details, HistoryTimestamps, true, Nodes(), CancellationToken.None).ConfigureAwait(false); }
                 catch (Exception) { }
             }
         }
