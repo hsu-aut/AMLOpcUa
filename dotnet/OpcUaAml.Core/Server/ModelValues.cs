@@ -38,6 +38,29 @@ public sealed record ModelValueRow(InternalElementType? Element, string What, Ua
     public IReadOnlyList<RangeViolation> Outside { get; init; } = [];
 }
 
+/// <summary>Why writing model values stopped before the last row.</summary>
+public enum ModelValueStop
+{
+    /// <summary>Every row was attempted.</summary>
+    None,
+    /// <summary>The server refused a row, and writing was to stop at the first refusal.</summary>
+    Refused,
+    /// <summary>The user stopped it.</summary>
+    Cancelled,
+    /// <summary>The write log could not be written: nothing more was sent.</summary>
+    LogUnavailable,
+    /// <summary>The administrator locked writing.</summary>
+    Locked,
+}
+
+/// <summary>What writing model values one after another gave: the rows attempted with the server's answers, the rows not attempted, and why it stopped.</summary>
+public sealed record ModelValueWriteReport(IReadOnlyList<(ModelValueRow Row, UaWriteResult Result)> Results, IReadOnlyList<ModelValueRow> NotAttempted,
+    ModelValueStop Stopped, string? Problem = null)
+{
+    public int Written => Results.Count(r => r.Result.Good);
+    public int Refused => Results.Count - Written;
+}
+
 public static class ModelValues
 {
     /// <summary>
@@ -139,24 +162,43 @@ public static class ModelValues
     /// or whose text is no value of its type, has a result that is not good.
     /// </summary>
     public static async Task<IReadOnlyList<(ModelValueRow Row, UaWriteResult Result)>> WriteAsync(UaClient client, IReadOnlyList<ModelValueRow> rows,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        (await WriteEachAsync(client, rows, stopAtFirstRefusal: false, stop: ct)).Results;
+
+    /// <summary>
+    /// Writes the rows one after another, as <see cref="WriteAsync"/> does, and says what happened to each:
+    /// written, refused, or not attempted. <paramref name="stop"/> is looked at between two values only,
+    /// never while a write waits for its answer, so a write sent is a write answered. With
+    /// <paramref name="stopAtFirstRefusal"/> a refusal leaves the rows after it alone. A write log that
+    /// cannot be written, or writing locked by the administrator, stops at once: nothing more is sent.
+    /// <paramref name="each"/> hears each answer as it comes.
+    /// </summary>
+    public static async Task<ModelValueWriteReport> WriteEachAsync(UaClient client, IReadOnlyList<ModelValueRow> rows, bool stopAtFirstRefusal,
+        Action<ModelValueRow, UaWriteResult>? each = null, CancellationToken stop = default)
     {
         var written = new Dictionary<(UaNodeAddress, string), UaWriteResult>();
         var results = new List<(ModelValueRow, UaWriteResult)>();
-        foreach (var row in rows)
+        ModelValueWriteReport Stopped(int at, ModelValueStop why, string? problem = null) => new(results, rows.Skip(at).ToList(), why, problem);
+        for (var i = 0; i < rows.Count; i++)
         {
+            var row = rows[i];
+            if (stop.IsCancellationRequested) return Stopped(i, ModelValueStop.Cancelled);
             var text = row.ModelText ?? "";
             if (!written.TryGetValue((row.Address, text), out var result))
             {
                 // A row that fails keeps the answers of those written before it: they are on the plant.
-                try { result = await client.WriteValueAsync(row.Address, text, ct); }
+                try { result = await client.WriteValueAsync(row.Address, text, CancellationToken.None); }
+                catch (WriteAuditException ex) { return Stopped(i, ModelValueStop.LogUnavailable, ex.Message); }
+                catch (PolicyLockedException ex) { return Stopped(i, ModelValueStop.Locked, ex.Message); }
                 catch (ValueEntryException) { result = new UaWriteResult(false, "BadTypeMismatch"); }
-                catch (Exception ex) when (!ct.IsCancellationRequested) { result = new UaWriteResult(false, StatusOf(ex)); }
+                catch (Exception ex) { result = new UaWriteResult(false, StatusOf(ex)); }
                 written[(row.Address, text)] = result;
             }
             results.Add((row, result));
+            each?.Invoke(row, result);
+            if (!result.Good && stopAtFirstRefusal && i + 1 < rows.Count) return Stopped(i + 1, ModelValueStop.Refused);
         }
-        return results;
+        return new ModelValueWriteReport(results, [], ModelValueStop.None);
     }
 
     /// <summary>
