@@ -110,7 +110,7 @@ public static class SignalList
     /// </summary>
     public static IReadOnlyList<SignalRow> Propose(CAEXDocument doc, SignalTable table, SignalColumns columns,
         IReadOnlyList<ServerVariable> variables, IReadOnlyList<string> namespaceTable,
-        IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null)
+        IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null, Func<string?, bool>? serves = null)
     {
         var elements = doc.CAEXFile.InstanceHierarchy
             .SelectMany(ih => ih.Descendants<InternalElementType>().Select(e => (Element: e, Path: PathOf(e))))
@@ -130,15 +130,17 @@ public static class SignalList
             }
             rows.Add(new SignalRow(r + 1, e, v, FindElements(elements, e), FindVariables(variables, v, namespaceTable)) { State = SignalRowState.Found });
         }
-        return Judge(rows, resolved);
+        return Judge(rows, resolved, serves);
     }
 
     /// <summary>
     /// What each row gives with the element and variable it takes, against the document's
     /// bindings and the rows before; ticked are the rows found. Called again after a choice.
+    /// <paramref name="serves"/> tells whether a binding naming a server (or none) is one of the server
+    /// the list is bound to, as <see cref="UaClient.Serves"/>; without it the server is not compared.
     /// </summary>
     public static IReadOnlyList<SignalRow> Judge(IReadOnlyList<SignalRow> rows,
-        IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null)
+        IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved = null, Func<string?, bool>? serves = null)
     {
         var taken = new HashSet<System.Xml.Linq.XElement>();
         var judged = new List<SignalRow>(rows.Count);
@@ -154,7 +156,7 @@ public static class SignalList
             else if (row.Variable == null) state = row.Variables.Count == 0 ? SignalRowState.VariableMissing : SignalRowState.VariableAmbiguous;
             else
             {
-                var bound = BoundTo(row.Element, resolved);
+                var bound = BoundTo(row.Element, resolved, serves);
                 state = bound.Same(row.Variable.Address) ? SignalRowState.BoundAlready
                     : taken.Contains(row.Element.Node) ? SignalRowState.Twice
                     : bound.Otherwise ? SignalRowState.BoundOtherwise
@@ -216,27 +218,33 @@ public static class SignalList
     public static IReadOnlyList<ServerVariable> Rooted(IReadOnlyList<ServerVariable> variables, IReadOnlyList<string> prefix) =>
         prefix.Count == 0 ? variables : variables.Select(v => v with { Path = [.. prefix, .. v.Path] }).ToList();
 
-    /// <summary>How an element is bound: its address where known, whether at all, and whether by another kind of binding.</summary>
-    private readonly record struct Bound(UaNodeAddress? Address, bool Any, bool Otherwise = false)
+    /// <summary>
+    /// How an element is bound: its address where known, whether at all, whether by another kind of binding,
+    /// and whether to the server the list is bound to.
+    /// </summary>
+    private readonly record struct Bound(UaNodeAddress? Address, bool Any, bool Otherwise = false, bool Here = true)
     {
-        public bool Same(UaNodeAddress address) => Address is { } a && a with { ServerUri = null } == address with { ServerUri = null };
+        public bool Same(UaNodeAddress address) => Here && Address is { } a && a with { ServerUri = null } == address with { ServerUri = null };
     }
 
     /// <summary>
     /// The element's binding: an Annex A NodeId (a browse path or alias as the server resolved it,
     /// in <paramref name="resolved"/>); an unreadable or unresolved one is bound elsewhere, binding
     /// again puts it right. An aml-opcua-variable or a BPR DataVariable is another kind of binding,
-    /// which binding from a list would double.
+    /// which binding from a list would double. A NodeId of a server <paramref name="serves"/> does not
+    /// take is bound elsewhere: twin plants have the same NodeIds (review 2026-11-27).
     /// </summary>
-    private static Bound BoundTo(InternalElementType element, IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved)
+    private static Bound BoundTo(InternalElementType element, IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>? resolved,
+        Func<string?, bool>? serves)
     {
         static IEnumerable<AttributeType> All(IEnumerable<AttributeType> attributes) => attributes.SelectMany(a => new[] { a }.Concat(All(a.Attribute)));
         var otherwise = All(element.Attribute).Any(LegacyOpcUaVariable.IsBound) || element.Attribute.Any(BprDataVariable.IsDataVariable);
         try
         {
+            // Resolved by the server the list is bound to: its own.
             if (AnnexANodeId.IndirectOf(element) != null)
                 return resolved != null && resolved.TryGetValue(element.Node, out var to) ? new Bound(to, true, otherwise) : new Bound(null, true, otherwise);
-            return AnnexANodeId.Of(element) is { } a ? new Bound(a, true, otherwise) : new Bound(null, otherwise, otherwise);
+            return AnnexANodeId.Of(element) is { } a ? new Bound(a, true, otherwise, serves?.Invoke(a.ServerUri) ?? true) : new Bound(null, otherwise, otherwise);
         }
         catch (AddressingException) { return new Bound(null, true, otherwise); }
     }

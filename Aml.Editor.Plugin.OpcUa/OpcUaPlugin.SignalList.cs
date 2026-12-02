@@ -105,8 +105,8 @@ public partial class OpcUaPlugin
 
         var file = Path.GetFileName(path);
         var window = new SignalListWindow(book, file, client.EndpointUrl, start?.DisplayName ?? WholeServer(client),
-            (table, columns) => SignalList.Propose(document, table, columns, variables, client.NamespaceTable, resolved), RememberedColumns,
-            rows => SignalList.Judge(rows, resolved), note)
+            (table, columns) => SignalList.Propose(document, table, columns, variables, client.NamespaceTable, resolved, client.Serves), RememberedColumns,
+            rows => SignalList.Judge(rows, resolved, client.Serves), note)
         { Owner = Window.GetWindow(this) };
         await (ShowSignalList ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
         if (!window.Accepted || _released || !ReferenceEquals(_document, document)) return;

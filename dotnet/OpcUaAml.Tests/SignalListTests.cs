@@ -312,6 +312,23 @@ public class SignalListTests
         Assert.Equal([SignalRowState.BoundAlready, SignalRowState.Twice], rows.Select(r => r.State));
     }
 
+    // Review 2026-11-27: twin plants have the same NodeIds; an element bound to the other twin read "bound already".
+    [Fact]
+    public void An_element_bound_to_the_same_nodeid_on_another_server_is_bound_elsewhere()
+    {
+        var doc = Plant();
+        AnnexANodeId.Write(Find(doc, "Cooling"), Node(1059) with { ServerUri = "urn:twin-a" });
+        var table = Table(["Element", "Variable"], ["Cooling", "ns=1;i=1059"]);
+
+        var onB = SignalList.Propose(doc, table, Columns, Variables, Namespaces, serves: uri => uri == "urn:twin-b");
+        var onA = SignalList.Propose(doc, table, Columns, Variables, Namespaces, serves: uri => uri == "urn:twin-a");
+
+        Assert.Equal(SignalRowState.BoundElsewhere, onB[0].State);
+        Assert.True(onB[0].Bindable);
+        Assert.Equal(SignalRowState.BoundElsewhere, SignalList.Judge(onB, serves: uri => uri == "urn:twin-b")[0].State);
+        Assert.Equal(SignalRowState.BoundAlready, onA[0].State);
+    }
+
     [Fact]
     public void Full_paths_match_variables_read_below_a_selected_object()
     {
