@@ -81,7 +81,8 @@ jobs:
                         'nodesets/Opc.Ua.NodeSet2.xml', 'nodesets/Opc.Ua.Di.NodeSet2.xml', 'modeler-assets/index.html',
                         'converter/uaaml.exe', 'converter/uaaml.dll', 'converter/uaaml.runtimeconfig.json',
                         'converter/Aml.Engine.dll', 'converter/Opc2Aml.dll', 'converter/nodesets/Opc.Ua.NodeSet2.xml',
-                        'examples/MPS500.NodeSet2.xml')
+                        'examples/MPS500.NodeSet2.xml', 'docs/manual.md', 'docs/kurzanleitung.md', 'docs/security.md',
+                        'docs/servers.md')
           foreach ($package in $packages) {
             $zip = [System.IO.Compression.ZipFile]::OpenRead($package.FullName)
             try {

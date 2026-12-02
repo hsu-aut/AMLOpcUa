@@ -134,6 +134,12 @@
     <!-- The exercises of the tutorial (idea 24); a lecturer adds more as files. -->
     <None Include="..\examples\exercises\*.json" Link="examples\exercises\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
           Pack="true" PackagePath="lib\$(TargetFramework)\examples\exercises\" />
+    <!-- The manual for reading without a network (Guide/Manual.cs): the pages and the stills the
+         manual shows; its animations stay online, they would double the package. -->
+    <None Include="..\docs\manual.md;..\docs\kurzanleitung.md;..\docs\security.md;..\docs\servers.md" Link="docs\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" Visible="false" Pack="true" PackagePath="lib\$(TargetFramework)\docs\" />
+    <None Include="..\docs\manual\*.png" Link="docs\manual\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" Visible="false" Pack="true" PackagePath="lib\$(TargetFramework)\docs\manual\" />
     <None Update="README.md" Pack="true" PackagePath="\" />
     <None Include="..\LICENSE" Pack="true" PackagePath="" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />

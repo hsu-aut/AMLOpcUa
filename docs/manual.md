@@ -215,8 +215,12 @@ Below all tabs runs one status bar:
 - **Tutorial**, which opens the lessons;
 - **Features**, which chooses the commands the plugin shows (see
   [Choose the features](#choose-the-features));
-- **Manual**, which opens this manual in the browser (in German: the
-  Kurzanleitung, which leads here).
+- **Manual**, which opens this manual in the browser, as it stands for the
+  version installed (in German: the Kurzanleitung, which leads here). Without
+  a network it shows the copy the plugin brings in Explorer, `manual.md`
+  selected, to open with any text editor; **Settings ▾ › Manual on this
+  computer** does that at any time. The copy has the pictures of the manual,
+  not its animations.
 
 The log fills the lower part of the **Namespaces** tab. Every line has its
 time, its level (INFO, WARN, ERROR, and DEBUG when the debug log is on) in
@@ -568,6 +572,7 @@ NodeSet again does.
 | **Language** | The plugin's language: as Windows, English or Deutsch; from the next start of the editor. |
 | **Forget earlier conversions** | Empty the cache of conversions; the next import converts again. |
 | **Forget fetched NodeSets…** | Delete the NodeSets fetched from servers, the OPC Foundation and the Cloud Library. They are fetched again when needed. Models applied from the modeler stay, and the document does not change. The plugin asks first and says how many files and megabytes it deletes. |
+| **Manual on this computer** | The manual, the Kurzanleitung and the pages on security and servers of the version installed, as the plugin brings them, shown in Explorer. For reading without a network. |
 | **Save diagnostics…** | One zip for support: the log files, the settings with every user name replaced by `(set)` (a password is never stored), the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security (no user, no password). Nothing is sent; you decide whom to give it. |
 | **AMLOpcUa version …** | The version of the plugin installed (greyed; not a command). The log names it at the start too, with the editor, Windows, .NET and the OPC UA stack. |
 

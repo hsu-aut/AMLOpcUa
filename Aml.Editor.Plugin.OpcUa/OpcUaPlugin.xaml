@@ -313,6 +313,8 @@
                                     <Separator/>
                                     <MenuItem x:Name="DiagnosticsButton" Header="{l:T 'Save diagnostics…'}" Click="DiagnosticsButton_Click"
                                               ToolTip="{l:T 'One zip for support: the logs, the settings without user names, the versions and the servers connected. Nothing is sent; you decide whom to give it.'}"/>
+                                    <MenuItem x:Name="LocalManualButton" Header="{l:T 'Manual on this computer'}" Click="LocalManual_Click"
+                                              ToolTip="{l:T 'The manual of this version as the plugin brings it, for reading without a network: shown in Explorer, opened with any text editor.'}"/>
                                     <MenuItem x:Name="VersionItem" IsEnabled="False"/>
                                 </ContextMenu>
                             </Button.ContextMenu>

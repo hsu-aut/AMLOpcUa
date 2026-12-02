@@ -91,6 +91,7 @@ minor versions.
 - **The practice plant's speeds can be written**: the variables `Speed` of
   its drives; a written speed stays, where the measured values move on.
 
+- The manual comes with the plugin: **Manual** opens the manual of the version installed (its tag on GitHub, not the main branch), and without a network the copy beside the plugin; **Settings ▾ › Manual on this computer** shows that copy at any time.
 - **Save diagnostics…** (Settings ▾): one zip for support with the log files, the settings without user names, the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security. The Settings menu names the plugin's version, and the log names the versions at the start.
 
 ### Changed

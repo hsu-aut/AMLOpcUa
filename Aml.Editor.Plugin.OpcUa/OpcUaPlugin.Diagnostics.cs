@@ -1,5 +1,6 @@
-// Settings › Save diagnostics…: one zip for support (DiagnosticsPackage), and the
-// plugin's version at the end of the Settings menu.
+// Settings › Save diagnostics…: one zip for support (DiagnosticsPackage); Manual on
+// this computer, the copy the package carries; the plugin's version at the end of
+// the Settings menu.
 
 using System.IO;
 using System.Windows;
@@ -21,6 +22,8 @@ public partial class OpcUaPlugin
             : $"{c.Url} (not secured, server {c.Client.ServerUri})").ToList();
 
     private void DiagnosticsButton_Click(object sender, RoutedEventArgs e) => SaveDiagnostics();
+
+    private void LocalManual_Click(object sender, RoutedEventArgs e) => Guide.Manual.OpenLocal(L.German);
 
     internal void SaveDiagnostics()
     {
