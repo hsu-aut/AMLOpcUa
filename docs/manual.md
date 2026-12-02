@@ -2300,7 +2300,7 @@ German, **Manual** in the status bar opens the
 | `%LOCALAPPDATA%\AMLOpcUa\pki-nodeset-server` | The same for the NodeSet server of `uaaml serve --nodeset` |
 | `%LOCALAPPDATA%\AMLOpcUa\WebView2` | The modeler's browser profile |
 | `%LOCALAPPDATA%\AMLOpcUa\descriptors` | The keys you sign UAFX Descriptors with (`signers`) and the certificates you trusted for them (`trusted`) |
-| `%LOCALAPPDATA%\AMLOpcUa\logs` | The log files: `opcua-plugin-debug.log`, archived at 5 MB; archives older than 30 days are deleted at the start, and at most ten are kept. Until version 0.5.3 the log lay in `%TEMP%\opcua-plugin`, which the plugin leaves as it is; delete it when you like. |
+| `%LOCALAPPDATA%\AMLOpcUa\logs` | The log files: `opcua-plugin-debug.log`, archived at 5 MB; archives older than 30 days are deleted at the start, and at most ten are kept; the log a second editor wrote (`opcua-plugin-debug.<process id>.log`) becomes an archive once that editor has ended. Until version 0.5.3 the log lay in `%TEMP%\opcua-plugin`, which the plugin leaves as it is; delete it when you like. |
 
 The settings file keeps the ModelCompiler of **Settings ▾ › ModelCompiler…**
 as `ModelCompilerPath`. A settings file that cannot be

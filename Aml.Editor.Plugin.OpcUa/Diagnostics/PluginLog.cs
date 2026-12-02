@@ -44,10 +44,19 @@ public static class PluginLog
     /// Deletes the archives in <paramref name="folder"/> older than 30 days and all but the ten newest;
     /// the active files (opcua-plugin-debug.log and those of other editors) and other files stay.
     /// </summary>
-    internal static void Cleanup(string folder, DateTime now)
+    internal static void Cleanup(string folder, DateTime now, Func<int, bool>? running = null)
     {
+        running ??= Running;
         try
         {
+            // The log of an editor beside another, once that editor has ended, becomes an archive (second review 2026-12-02).
+            foreach (var file in new DirectoryInfo(folder).GetFiles("opcua-plugin-debug.*.log"))
+            {
+                if (!int.TryParse(file.Name["opcua-plugin-debug.".Length..^".log".Length], out var process) || running(process)) continue;
+                var archive = Path.Combine(folder, $"opcua-plugin-debug.{file.LastWriteTime:yyyyMMdd-HHmmss-fff}-{process}.log");
+                try { file.MoveTo(archive); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* still held: next start */ }
+            }
             var archives = new DirectoryInfo(folder).GetFiles("opcua-plugin-debug.*.log")
                 // An editor beside this one writes opcua-plugin-debug.<process id>.log: active, not an archive.
                 .Where(f => !int.TryParse(f.Name["opcua-plugin-debug.".Length..^".log".Length], out _))
@@ -61,6 +70,17 @@ public static class PluginLog
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* no folder, nothing to clean */ }
+    }
+
+    /// <summary>Whether a process of that id runs (an editor writing its own log beside another).</summary>
+    private static bool Running(int process)
+    {
+        try
+        {
+            using var found = System.Diagnostics.Process.GetProcessById(process);
+            return !found.HasExited;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
     }
 
     public static bool DebugEnabled

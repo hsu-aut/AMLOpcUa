@@ -56,6 +56,37 @@ public class DiagnosticsTests
         finally { Directory.Delete(folder, recursive: true); }
     }
 
+    // Second review 2026-12-02: the log of an editor beside another (opcua-plugin-debug.<process>.log)
+    // stayed for ever once that editor had ended.
+    [Fact]
+    public void The_log_of_an_editor_that_ended_is_archived_and_one_still_running_kept()
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-logs-").FullName;
+        try
+        {
+            var now = new DateTime(2026, 12, 2, 12, 0, 0);
+            string Own(int process, int daysAgo)
+            {
+                var path = Path.Combine(folder, $"opcua-plugin-debug.{process}.log");
+                File.WriteAllText(path, "x");
+                File.SetLastWriteTime(path, now.AddDays(-daysAgo));
+                return path;
+            }
+            var running = Own(111, 1);
+            var ended = Own(222, 1);
+            var endedLongAgo = Own(333, 40);
+
+            PluginLog.Cleanup(folder, now, process => process == 111);
+
+            Assert.True(File.Exists(running));
+            Assert.False(File.Exists(ended));
+            Assert.False(File.Exists(endedLongAgo));
+            // The ended editor's log is kept as an archive, under the archives' rules.
+            Assert.Single(Directory.GetFiles(folder, "opcua-plugin-debug.20261201-*.log"));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
     [Fact]
     public void The_settings_go_into_the_package_without_user_names()
     {
