@@ -58,7 +58,7 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
         switch (Kind)
         {
             case LimitKind.Range:
-                if (Number(value) is not { } n) return null;
+                if (Reported(value) is not { } n) return null;
                 return (Min is { } min && n < min) || (Max is { } max && n > max);
             case LimitKind.Allowed:
                 if (value == null || value is Array || ValueFormatting.ToAml(value) is not { } text) return null;
@@ -66,9 +66,9 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
                 if (value is not (string or bool) && Number(value) != null && !Allowed.Any(a => Number(a) != null)) return null;
                 return !Allowed.Any(a => Same(a, text, value));
             case LimitKind.AlarmHigh:
-                return Number(value) is { } high && Bound is { } over ? high > over : null;
+                return Reported(value) is { } high && Bound is { } over ? high > over : null;
             case LimitKind.AlarmLow:
-                return Number(value) is { } low && Bound is { } under ? low < under : null;
+                return Reported(value) is { } low && Bound is { } under ? low < under : null;
             default:
                 return value is bool b && Normal is { } normal ? b != normal : null;
         }
@@ -102,8 +102,14 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
 
     private static string Text(double d) => d.ToString("R", CultureInfo.InvariantCulture);
 
-    /// <summary>A value as a number: a number of any type, or a text that is one; null otherwise.</summary>
-    internal static double? Number(object? value)
+    /// <summary>A value as a finite number: a number of any type, or a text that is one; null otherwise.</summary>
+    internal static double? Number(object? value) => Reported(value) is { } n && double.IsFinite(n) ? n : null;
+
+    /// <summary>
+    /// A value the server reported as a number, infinity included: an overflowing sensor is
+    /// beyond any finite limit (review 2026-11-27). NaN tells nothing and is null.
+    /// </summary>
+    private static double? Reported(object? value)
     {
         double n;
         switch (value)
@@ -124,7 +130,7 @@ public sealed record Limit(InternalElementType Owner, string Element, UaNodeAddr
             default:
                 return null;
         }
-        return double.IsNaN(n) || double.IsInfinity(n) ? null : n;
+        return double.IsNaN(n) ? null : n;
     }
 
     /// <summary>An allowed value and the value's text: the same text regardless of case, the same number, or a boolean as 1 or 0.</summary>

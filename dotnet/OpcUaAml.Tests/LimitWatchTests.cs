@@ -271,6 +271,26 @@ public class LimitWatchTests(DiDocument di) : IClassFixture<DiDocument>
         Assert.True(Allowed("0", "1").Outside(2));
     }
 
+    // Review 2026-11-27: an overflowing sensor reports infinity, which counted as "cannot tell" and was never out.
+    [Fact]
+    public void Infinity_beyond_a_limit_is_out_and_nan_cannot_tell()
+    {
+        Assert.True(Range(0, 3000).Outside(double.PositiveInfinity));
+        Assert.True(Range(0, 3000).Outside(double.NegativeInfinity));
+        Assert.True(Range(0, 3000).Outside(float.PositiveInfinity));
+        Assert.True(Range(0, null).Outside("-Infinity"));
+        Assert.False(Range(0, null).Outside(double.PositiveInfinity));
+        Assert.False(Range(null, 10).Outside(double.NegativeInfinity));
+        Assert.True(new Limit(null!, "P/S", SwivelSpeed, LimitKind.AlarmHigh) { Bound = 1200 }.Outside(double.PositiveInfinity));
+        Assert.True(new Limit(null!, "P/S", SwivelSpeed, LimitKind.AlarmLow) { Bound = 10 }.Outside(double.NegativeInfinity));
+        Assert.Null(Range(0, 3000).Outside(float.NaN));
+        Assert.False(Allowed("1", "2").Outside(1.0));
+        Assert.True(Allowed("1", "2").Outside(double.PositiveInfinity));
+
+        var row = new LimitRow(Range(0, 3000));
+        Assert.Equal(LimitChange.Out, row.Take(Read(double.PositiveInfinity), DateTime.Now));
+    }
+
     // Review 2026-11-27: a Float widened to a double is a little above or below what it says.
     [Fact]
     public void A_float_at_a_limit_is_inside()

@@ -112,6 +112,9 @@ minor versions.
   patch 0004, which keeps type nodes below Objects from being taken for
   instances, skipped them before it asked whether the reference makes a child.
   It now skips only children.
+- **Watch limits** never reported an overflowing sensor: a value of plus or
+  minus infinity counted as one that cannot tell the limit. Infinity beyond a
+  finite limit is out now; NaN still tells nothing.
 
 ## [0.5.3] - 2026-11-21
 
