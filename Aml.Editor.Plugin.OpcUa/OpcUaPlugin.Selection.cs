@@ -729,7 +729,10 @@ public partial class OpcUaPlugin
 
     // ── into the document ───────────────────────────────────────────────────
 
-    private async void MirrorButton_Click(object sender, RoutedEventArgs e)
+    private async void MirrorButton_Click(object sender, RoutedEventArgs e) => await MirrorAsync();
+
+    /// <summary>Into the document: the nodes selected in the address tree, below the hierarchy named. Tests await it.</summary>
+    internal async Task MirrorAsync()
     {
         var document = _document;
         var client = CheckedClient;
