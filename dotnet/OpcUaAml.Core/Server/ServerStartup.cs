@@ -18,7 +18,7 @@ internal static class ServerStartup
     /// <returns>The application, the endpoint it listens at, and whether the certificate had to be made anew.</returns>
     public static async Task<(ApplicationInstance App, string Url, bool CertificateReplaced)> PrepareAsync(
         string applicationName, string applicationSuffix, string subjectName,
-        int port, bool network, string pkiRoot, CancellationToken ct)
+        int port, bool network, string pkiRoot, CancellationToken ct, string? applicationUri = null)
     {
         OpcUaStack.UseOwnTypes();
         // The stack listens on every address for a host name, on that address alone for an IP address.
@@ -28,7 +28,8 @@ internal static class ServerStartup
         var app = new ApplicationInstance { ApplicationName = applicationName, ApplicationType = Opc.Ua.ApplicationType.Server };
         // No computer's name in it: a document mirrored here names the same server
         // on the next computer (OwnApplicationUris).
-        var builder = app.Build("urn:AMLOpcUa:" + applicationSuffix, "uri:hsu-aut:AMLOpcUa")
+        // A server standing in for a PLC may take the PLC's own ApplicationUri.
+        var builder = app.Build(applicationUri ?? "urn:AMLOpcUa:" + applicationSuffix, "uri:hsu-aut:AMLOpcUa")
             .AsServer(new[] { url });
         var withPolicies = network
             ? builder.AddSignAndEncryptPolicies()

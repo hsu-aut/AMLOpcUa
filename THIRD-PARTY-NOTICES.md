@@ -52,3 +52,4 @@ the OPC Foundation's dual license (RCL for members, GPL 2.0 otherwise); patch
 | [Aml.Engine](https://github.com/AutomationML/AMLEngine2.1), Aml.Engine.Resources, Aml.Engine.Services | MIT |
 | Aml.Editor.Plugin.Contract, Aml.Editor.API, Aml.Skins | MIT |
 | xunit, Microsoft.NET.Test.Sdk (tests only) | Apache-2.0, MIT |
+| OPC UA .NET Standard Opc.Ua.Client.ComplexTypes 1.5.378.196 (tests only, decodes the practice plant's structures) | OPC Foundation MIT License 1.00 |

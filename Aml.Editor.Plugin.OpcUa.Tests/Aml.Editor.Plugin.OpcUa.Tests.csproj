@@ -27,4 +27,8 @@
     <ProjectReference Include="..\Aml.Editor.Plugin.OpcUa\Aml.Editor.Plugin.OpcUa.csproj" />
     <ProjectReference Include="..\dotnet\OpcUaAml.Core\OpcUaAml.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Test tools both test projects use (TcpRelay); linked, so they never ship. -->
+    <Compile Include="..\dotnet\TestSupport\*.cs" Link="TestSupport\%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

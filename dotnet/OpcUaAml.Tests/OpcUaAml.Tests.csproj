@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="AasCore.Aas3_0" Version="1.0.6" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <!-- A client with a complex type system, as structures of a PLC need (PlcProfileTests). -->
+    <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Client.ComplexTypes" Version="1.5.378.196" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
@@ -18,6 +20,10 @@
     <ProjectReference Include="..\OpcUaAml.Core\OpcUaAml.Core.csproj" />
     <!-- The command line, run in the test process (CliTests). -->
     <ProjectReference Include="..\OpcUaAml.Tool\OpcUaAml.Tool.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Test tools both test projects use; linked, so they never ship. -->
+    <Compile Include="..\TestSupport\*.cs" Link="TestSupport\%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />

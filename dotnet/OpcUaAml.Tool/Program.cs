@@ -193,6 +193,15 @@ public static class Program
             the NamespaceFile of its namespace metadata, so a client can fetch
             the NodeSet from the server ('uaaml nodeset'); --no-publish leaves
             that out, and the client rebuilds it by browsing.
+            [--like s7 [--limit <name>=<n>]... [--sensor-faults]] [--application-uri <uri>] [--control <file>]
+            --like s7 behaves as a small S7-1500 does: at most 10 sessions, 1000
+            monitored items, 5 browse continuation points per session and the
+            like (--limit MaxSessions=3 changes one), data blocks with
+            structures (UDT, DTL); --sensor-faults with --simulate breaks a
+            sensor every two minutes. --application-uri takes a PLC's own.
+            --control follows a file: each line appended is done (status <node>
+            bad-sensor|uncertain-last|uncertain-eu|good, namespace <uri>
+            [<variable>], quit).
 
         uaaml serve <doc.aml> [--port <n>] [--network] [--simulate] [--types [--search <dir>]...] [--for <seconds>]
             Serve the document's instance hierarchies as an OPC UA server on port
@@ -1199,8 +1208,8 @@ public static class Program
 
     private static async Task<int> ServeCommand(List<string> args)
     {
-        var o = Options.Parse(args, valued: new[] { "--port", "--nodeset", "--search", "--for" },
-            flags: new[] { "--network", "--simulate", "--no-publish", "--types" });
+        var o = Options.Parse(args, valued: new[] { "--port", "--nodeset", "--search", "--for", "--like", "--limit", "--application-uri", "--control" },
+            flags: new[] { "--network", "--simulate", "--no-publish", "--types", "--sensor-faults" });
         var network = o.Has("--network");
         var nodeSets = o.All("--nodeset");
         // Options that would do nothing are refused, not passed over.
@@ -1208,6 +1217,10 @@ public static class Program
             throw new ArgumentException("--types serves a document with its types; a NodeSet given with --nodeset is served with its types anyway.");
         if (nodeSets.Count == 0 && o.All("--search").Count > 0 && !o.Has("--types"))
             throw new ArgumentException("--search names the folders --types takes NodeSets from; without --types nothing is searched.");
+        foreach (var plcOption in new[] { "--like", "--limit", "--application-uri", "--control", "--sensor-faults" })
+            if (nodeSets.Count == 0 && (o.Has(plcOption) || o.All(plcOption).Count > 0))
+                throw new ArgumentException($"{plcOption} is for the practice plant, a NodeSet served with --nodeset.");
+        var like = Like(o);
         int? givenPort = null;
         if (o.One("--port") is { } portText)
             givenPort = int.TryParse(portText, out var pp) && pp is >= 1 and <= 65535 ? pp
@@ -1232,13 +1245,27 @@ public static class Program
                 PublishNodeSets = !o.Has("--no-publish"),
                 Folders = o.All("--search"),
                 PkiRoot = NodeSetServerPki,
+                Like = like,
+                ApplicationUri = o.One("--application-uri"),
             };
             await using var plant = await OpcUaAml.Server.NodeSetServerHost.StartAsync(nodeSets, options);
+            // Followed before "Serving" is said: a line appended after it is never missed.
+            using var stopFollowing = new CancellationTokenSource();
+            var control = o.One("--control") is { } controlFile
+                ? OpcUaAml.Server.PlantControl.FollowAsync(controlFile, plant, line => Console.WriteLine("control: " + line), ct: stopFollowing.Token)
+                : null;
             Console.WriteLine($"Serving {plant.Nodes} node(s) of {string.Join(", ", plant.Served)} at {plant.EndpointUrl}"
                               + where
                               + (options.PublishNodeSets ? " Each model is offered as its NamespaceFile." : "")
                               + stop);
-            await UntilStoppedAsync(limit);
+            if (like != null)
+                Console.WriteLine($"Behaving like {like.Description}: {like.Limits}"
+                                  + (like.Structures ? $"; data blocks with structures in {OpcUaAml.Server.PlcProfile.NamespaceUri}" : "")
+                                  + (like.SensorFaultEvery is { } every ? $"; a sensor breaks every {every.TotalSeconds:0} s for {like.SensorFaultLasts.TotalSeconds:0} s" : "")
+                                  + ".");
+            if (control != null) Console.WriteLine($"Following the control file {o.One("--control")} (status, namespace, quit).");
+            await UntilStoppedAsync(limit, control);
+            stopFollowing.Cancel();
             return 0;
         }
 
@@ -1256,6 +1283,35 @@ public static class Program
         return 0;
     }
 
+    /// <summary>The PLC the practice plant is to behave as (--like), with the limits --limit changes.</summary>
+    private static OpcUaAml.Server.PlcProfile? Like(Options o)
+    {
+        var name = o.One("--like");
+        if (name == null)
+        {
+            if (o.All("--limit").Count > 0) throw new ArgumentException("--limit changes a limit of a PLC; name the PLC with --like.");
+            if (o.Has("--sensor-faults")) throw new ArgumentException("--sensor-faults breaks sensors of a PLC; name the PLC with --like.");
+            return null;
+        }
+        var like = OpcUaAml.Server.PlcProfile.Named(name) ?? throw new ArgumentException(
+            $"--like knows {string.Join(", ", OpcUaAml.Server.PlcProfile.All.Select(p => p.Name))}, not '{name}'.");
+        var limits = like.Limits;
+        foreach (var limit in o.All("--limit"))
+        {
+            var parts = limit.Split('=', 2);
+            if (parts.Length != 2 || !int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value))
+                throw new ArgumentException($"--limit takes <name>=<number>, as MaxSessions=3, not '{limit}'.");
+            limits = limits.With(parts[0], value);
+        }
+        if (o.Has("--sensor-faults") && !o.Has("--simulate"))
+            throw new ArgumentException("--sensor-faults breaks sensors of the simulation; add --simulate.");
+        return like with
+        {
+            Limits = limits,
+            SensorFaultEvery = o.Has("--sensor-faults") ? TimeSpan.FromMinutes(2) : null,
+        };
+    }
+
     /// <summary>A number of seconds given with an option, or null without it.</summary>
     private static TimeSpan? Seconds(Options o, string option) => o.One(option) is not { } text ? null
         : int.TryParse(text, out var s) && s > 0 ? TimeSpan.FromSeconds(s)
@@ -1266,7 +1322,7 @@ public static class Program
     /// at its end, as a script, a scheduled task or another program leaves it,
     /// stops nothing; it used to stop serve at once.
     /// </summary>
-    private static async Task UntilStoppedAsync(TimeSpan? limit)
+    private static async Task UntilStoppedAsync(TimeSpan? limit, Task? orUntil = null)
     {
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnCancel(object? sender, ConsoleCancelEventArgs e)
@@ -1287,6 +1343,8 @@ public static class Program
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { /* no input to read */ }
             });
+            // The control file's quit; a control file that failed stops nothing.
+            orUntil?.ContinueWith(t => { if (t.IsCompletedSuccessfully) stopped.TrySetResult(); }, TaskScheduler.Default);
             await (limit is { } l ? Task.WhenAny(stopped.Task, Task.Delay(l)) : stopped.Task);
         }
         finally

@@ -81,9 +81,22 @@ public sealed class NodeSetServerOptions
 
     /// <summary>How long the history goes back; older values are dropped.</summary>
     public TimeSpan HistoryKeep { get; init; } = TimeSpan.FromHours(2);
+
+    /// <summary>
+    /// Behave as a PLC does: its limits, its structures (<see cref="PlcProfile"/>).
+    /// Null, the default, leaves the plant as it always was.
+    /// </summary>
+    public PlcProfile? Like { get; init; }
+
+    /// <summary>
+    /// The ApplicationUri, where it is to be a PLC's own rather than "urn:AMLOpcUa:" and
+    /// <see cref="Instance"/>: two plants may then have the same one, as two PLCs of one
+    /// project do that nobody renamed.
+    /// </summary>
+    public string? ApplicationUri { get; init; }
 }
 
-public sealed class NodeSetServerHost : IAsyncDisposable
+public sealed partial class NodeSetServerHost : IAsyncDisposable
 {
     private readonly PlantServer _server;
 
@@ -126,9 +139,10 @@ public sealed class NodeSetServerHost : IAsyncDisposable
         var name = options.ApplicationName ?? (options.Instance == "NodeSetServer" ? "AMLOpcUa NodeSet server" : "AMLOpcUa " + options.Instance);
         var (app, url, replaced) = await ServerStartup.PrepareAsync(
             name, options.Instance, $"CN={name}, O=AMLOpcUa",
-            options.Port, options.Network, options.PkiRoot, ct).ConfigureAwait(false);
+            options.Port, options.Network, options.PkiRoot, ct, options.ApplicationUri).ConfigureAwait(false);
+        options.Like?.Limits.ApplyTo(app.ApplicationConfiguration);
 
-        var server = new PlantServer(files, options.PublishNodeSets, options.Simulate, options.Alarms, options.WatchedPace, options.HistoryEvery, options.HistoryKeep);
+        var server = new PlantServer(files, options.PublishNodeSets, options.Simulate, options.Alarms, options.WatchedPace, options.HistoryEvery, options.HistoryKeep, options.Like);
         try
         {
             await ServerStartup.StartAsync(app, server, options.Port).ConfigureAwait(false);
@@ -139,7 +153,7 @@ public sealed class NodeSetServerHost : IAsyncDisposable
             throw;
         }
         if (options.Simulate) server.NodeManager?.StartSimulation(TimeSpan.FromMilliseconds(500));
-        return new NodeSetServerHost(server, url, files.Select(f => f.ModelUri).ToList()) { CertificateReplaced = replaced };
+        return new NodeSetServerHost(server, url, files.Select(f => f.ModelUri).ToList()) { CertificateReplaced = replaced, Like = options.Like };
     }
 
     /// <summary>One NodeSet to serve: where it is, what it declares, and its namespaces.</summary>
@@ -226,14 +240,17 @@ public sealed class NodeSetServerHost : IAsyncDisposable
         _server.Dispose();
     }
 
-    private sealed class PlantServer(IReadOnlyList<ServedSet> sets, bool publish, bool simulate, IReadOnlyList<AlarmDefinition> alarms, SimulationPace watchedPace,
-        TimeSpan historyEvery, TimeSpan historyKeep) : StandardServer
+    private sealed partial class PlantServer(IReadOnlyList<ServedSet> sets, bool publish, bool simulate, IReadOnlyList<AlarmDefinition> alarms, SimulationPace watchedPace,
+        TimeSpan historyEvery, TimeSpan historyKeep, PlcProfile? like) : StandardServer
     {
         public PlantNodeManager? NodeManager { get; private set; }
 
+        /// <summary>The PLC it behaves as, if any.</summary>
+        private PlcProfile? Like { get; } = like;
+
         protected override MasterNodeManager CreateMasterNodeManager(IServerInternal server, ApplicationConfiguration configuration)
         {
-            NodeManager = new PlantNodeManager(server, configuration, sets, publish, simulate)
+            NodeManager = new PlantNodeManager(server, configuration, sets, publish, simulate, like: Like)
             {
                 AlarmDefinitions = alarms, WatchedPace = watchedPace, HistoryEvery = historyEvery, HistoryKeep = historyKeep,
             };
@@ -248,11 +265,18 @@ public sealed class NodeSetServerHost : IAsyncDisposable
     /// (DI's DeviceSet): the document server serves the document's instances
     /// as instances of these types.
     /// </summary>
-    internal sealed class PlantNodeManager(IServerInternal server, ApplicationConfiguration configuration,
-        IReadOnlyList<ServedSet> sets, bool publish, bool simulate, bool typesOnly = false)
+    internal sealed partial class PlantNodeManager(IServerInternal server, ApplicationConfiguration configuration,
+        IReadOnlyList<ServedSet> sets, bool publish, bool simulate, bool typesOnly = false, PlcProfile? like = null)
         : CustomNodeManager2(server, configuration, sets.SelectMany(s => s.Namespaces)
+            .Concat(like?.Structures == true ? [PlcProfile.NamespaceUri] : [])
             .Where(u => u != NodeSetInfo.UaNamespace).Distinct().ToArray())
     {
+        /// <summary>The PLC it behaves as, if any.</summary>
+        private PlcProfile? Like { get; } = like;
+
+        /// <summary>The model served, the others being those it requires.</summary>
+        private string? ServedModel { get; } = sets.Count > 0 ? sets[^1].ModelUri : null;
+
         private readonly List<BaseDataVariableState> _variables = new();
         private readonly Dictionary<BaseDataVariableState, object?> _middle = new();
         /// <summary>The variables a client wrote: parameters now, which stay as written.</summary>
@@ -310,6 +334,8 @@ public sealed class NodeSetServerHost : IAsyncDisposable
                     }
                     if (publish) Publish(set, own);
                 }
+                // Before the reverse references: its folder hangs below Objects, its types below Structure.
+                if (Like?.Structures == true) AddPlc();
                 AddReverseReferences(externalReferences);
                 AddAlarms();
             }
@@ -527,22 +553,28 @@ public sealed class NodeSetServerHost : IAsyncDisposable
             var seconds = (DateTime.UtcNow - _started).TotalSeconds;
             lock (Lock)
             {
+                var faulty = FaultySensor(seconds);
                 var i = 0;
                 foreach (var state in _variables)
                 {
                     var phase = i++ * 0.7;
                     // A value a client wrote is a parameter: it stays as written, as on a PLC.
                     if (_written.Contains(state)) continue;
+                    // A broken sensor keeps its last value; one past its range moves on (StatusOf).
+                    var status = StatusOf(state, faulty);
                     _middle.TryGetValue(state, out var middle);
                     var watched = _alarms?.Watches(state) == true;
-                    var next = ValueSimulation.Next(state.DataType, middle, seconds, phase, state.BrowseName?.Name, watched ? WatchedPace : null);
-                    if (next == null || Equals(next, state.Value)) continue;
-                    state.Value = next;
-                    state.StatusCode = StatusCodes.Good;
+                    var next = Frozen(status) ? null
+                        : ValueSimulation.Next(state.DataType, middle, seconds, phase, state.BrowseName?.Name, watched ? WatchedPace : null);
+                    var moves = next != null && !Equals(next, state.Value);
+                    if (!moves && state.StatusCode == status) continue;
+                    if (moves) state.Value = next;
+                    state.StatusCode = status;
                     state.Timestamp = DateTime.UtcNow;
                     state.ClearChangeMasks(SystemContext, false);
-                    if (watched) _alarms!.Evaluate(state);
+                    if (watched && moves) _alarms!.Evaluate(state);
                 }
+                SimulatePlc(seconds);
                 var now = DateTime.UtcNow;
                 foreach (var state in _variables)
                     // A value that stays is kept again once a minute only: texts and parameters fill no memory.
