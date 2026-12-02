@@ -68,8 +68,23 @@ internal static class DiagnosticsPackage
     /// <summary>Writes the zip: logs/ (every log file in <paramref name="logFolder"/>), settings.json, versions.txt, servers.txt.</summary>
     public static void Write(string zipPath, Facts facts, string logFolder, string? settingsFile)
     {
-        if (File.Exists(zipPath)) File.Delete(zipPath);
-        using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+        // Written beside it and put in place when whole: a zip that failed halfway does not stay (second review 2026-12-02).
+        var part = zipPath + ".part";
+        try
+        {
+            using (var zip = ZipFile.Open(part, ZipArchiveMode.Create)) Fill(zip, facts, logFolder, settingsFile);
+            File.Move(part, zipPath, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(part); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* nothing more to do */ }
+            throw;
+        }
+    }
+
+    private static void Fill(ZipArchive zip, Facts facts, string logFolder, string? settingsFile)
+    {
         if (Directory.Exists(logFolder))
             foreach (var log in Directory.EnumerateFiles(logFolder, "*.log"))
             {

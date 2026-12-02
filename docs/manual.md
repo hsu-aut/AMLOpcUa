@@ -575,7 +575,7 @@ NodeSet again does.
 | **Forget earlier conversions** | Empty the cache of conversions; the next import converts again. |
 | **Forget fetched NodeSets…** | Delete the NodeSets fetched from servers, the OPC Foundation and the Cloud Library. They are fetched again when needed. Models applied from the modeler stay, and the document does not change. The plugin asks first and says how many files and megabytes it deletes. |
 | **Manual on this computer** | The manual, the Kurzanleitung and the pages on security and servers of the version installed, as the plugin brings them, shown in Explorer. For reading without a network. |
-| **Save diagnostics…** | One zip for support: the log files, the settings with every user name replaced by `(set)` (a password is never stored), the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security (no user, no password). Nothing is sent; you decide whom to give it. |
+| **Save diagnostics…** | One zip for support: the log files, the settings with every user name replaced by `(set)` (a password is never stored), the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security (no user, no password). The logs and the folders in the settings keep local paths, which name your Windows user (`C:\Users\<name>\…`), and the names of documents and servers. Nothing is sent; you decide whom to give it. |
 | **AMLOpcUa version …** | The version of the plugin installed (greyed; not a command). The log names it at the start too, with the editor, Windows, .NET and the OPC UA stack. |
 
 ## Instances of UA types

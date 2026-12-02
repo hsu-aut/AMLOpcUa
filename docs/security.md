@@ -58,7 +58,7 @@ OPC UA connections (`opc.tcp`) never go through an HTTP proxy.
 | `%LOCALAPPDATA%\AMLOpcUa\pki-server`, `pki-nodeset-server` | Certificate and key of the document server and of the NodeSet server, and the clients they trust | as above |
 | `%LOCALAPPDATA%\AMLOpcUa\descriptors` | The keys you sign UAFX Descriptors with, and the certificates you trust for them | as above |
 | `%APPDATA%\AMLOpcUa\settings.json` | The settings: folders, recent endpoints, the servers connected before with their address, security and user name, the Cloud Library user name. Never a password | The user; it roams with a roaming profile |
-| `%LOCALAPPDATA%\AMLOpcUa\logs` | The log: what was imported, connected, written and why something failed; endpoint URLs and node names, no passwords. Archives older than 30 days are deleted, at most ten kept | The user, and support when you give it to them (**Save diagnostics…** removes the user names from the settings it adds) |
+| `%LOCALAPPDATA%\AMLOpcUa\logs` | The log: what was imported, connected, written and why something failed; endpoint URLs and node names, no passwords. Archives older than 30 days are deleted, at most ten kept | The user, and support when you give it to them (**Save diagnostics…** removes the user names from the settings it adds; the logs and folder paths still hold local paths with the Windows user name, and the names of documents and servers) |
 | `%LOCALAPPDATA%\AMLOpcUa\…` (conversions, models, cloudlibrary, opcfoundation, server-nodesets, attachments, WebView2) | Caches, downloaded and applied models, the modeler's browser profile | The user |
 
 The full list: [manual, Where the plugin keeps its files](manual.md#where-the-plugin-keeps-its-files).

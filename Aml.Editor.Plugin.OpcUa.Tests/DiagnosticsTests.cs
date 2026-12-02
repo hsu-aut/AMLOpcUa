@@ -143,6 +143,32 @@ public class DiagnosticsTests
         finally { Directory.Delete(folder, recursive: true); }
     }
 
+    /// <summary>A list that fails when read, as a disk that fills up while writing does.</summary>
+    private sealed class Failing : IReadOnlyList<string>
+    {
+        public string this[int index] => throw new IOException("disk full");
+        public int Count => 1;
+        public IEnumerator<string> GetEnumerator() => throw new IOException("disk full");
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    // Second review 2026-12-02: a zip that failed halfway stayed behind as if it were whole.
+    [Fact]
+    public void A_package_that_fails_halfway_leaves_no_file()
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-diag-").FullName;
+        try
+        {
+            var zipPath = Path.Combine(folder, "diagnostics.zip");
+            var facts = DiagnosticsPackage.Gather([]) with { Endpoints = new Failing() };
+
+            Assert.Throws<IOException>(() => DiagnosticsPackage.Write(zipPath, facts, folder, null));
+
+            Assert.Empty(Directory.GetFiles(folder));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
     [Fact]
     public void The_facts_name_the_versions_of_plugin_core_stack_and_runtime()
     {
@@ -181,6 +207,22 @@ public class DiagnosticsTests
 /// <summary>Save diagnostics… and the version in the plugin.</summary>
 public class DiagnosticsPluginTests
 {
+    // Second review 2026-12-02: a path Windows does not take threw out of the command.
+    [Fact]
+    public void A_path_Windows_does_not_take_is_said_in_the_status_line()
+    {
+        string status = "";
+        LessonHarness.OnUiThread(() =>
+        {
+            var plugin = new Aml.Editor.Plugin.OpcUa.OpcUaPlugin { AskDiagnosticsPath = () => "C:\\diag\0nostics.zip" };
+            plugin.SaveDiagnostics();
+            status = plugin.StatusText.Text;
+            return Task.CompletedTask;
+        });
+
+        Assert.StartsWith("Saving the diagnostics failed:", status);
+    }
+
     [Fact]
     public void Save_diagnostics_writes_the_zip_and_the_settings_menu_names_the_version()
     {

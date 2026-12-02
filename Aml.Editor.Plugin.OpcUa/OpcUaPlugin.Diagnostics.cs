@@ -36,7 +36,8 @@ public partial class OpcUaPlugin
             DiagnosticsPackage.Write(path, facts, PluginLog.LogDirectory, PluginSettings.FilePath);
             SetStatus(L.T("Saved the diagnostics to {0}: the logs, the settings without user names, the versions and the servers connected. Nothing was sent.", path));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        // A path Windows does not take (a character it refuses, a device name) is said too (second review 2026-12-02).
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             PluginLog.Error("Saving the diagnostics failed", ex);
             SetStatus(L.T("Saving the diagnostics failed: {0}", ex.Message));
