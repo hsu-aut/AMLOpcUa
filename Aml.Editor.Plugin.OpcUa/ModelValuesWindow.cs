@@ -65,7 +65,10 @@ public static class ModelValueTexts
         ModelValueState.NoModelValue => L.T("no value in the model"),
         ModelValueState.NotAValue => row.Problem != null ? ValueTexts.Describe(row.Problem) : L.T("no value of the variable's type"),
         ModelValueState.Unreadable => L.T("the variable cannot be read: {0}", row.Status ?? ""),
-        ModelValueState.Conflict => L.T("another element bound to it holds another value"),
+        // A text in conflict that is no value either says both (review 2026-12-02).
+        ModelValueState.Conflict => row.Problem != null
+            ? L.T("another element bound to it holds another value") + "; " + ValueTexts.Describe(row.Problem)
+            : L.T("another element bound to it holds another value"),
         _ when row.Status != null => L.T("the plant's value cannot be read: {0}", row.Status),
         _ => "",
     };

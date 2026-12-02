@@ -235,4 +235,20 @@ public class ModelValuesWindowTests
 
         Assert.StartsWith("1 of 2 will be written", footer);
     }
+    // Review 2026-12-02: a row in conflict whose text is no value showed only the conflict, not why its text is none.
+    [Fact]
+    public void A_conflict_whose_text_is_no_value_says_both()
+    {
+        var problem = new ValueEntryException(ValueProblem.NotNumber, "fast", "Double");
+        var row = Row("Speed", 1, ModelValueState.Conflict, model: "fast", problem: problem);
+
+        var german = L.German;
+        L.German = false;
+        string note, why;
+        try { (note, why) = (ModelValueTexts.Note(row), ValueTexts.Describe(problem)); }
+        finally { L.German = german; }
+
+        Assert.Contains("another element bound to it holds another value", note);
+        Assert.Contains(why, note);
+    }
 }
