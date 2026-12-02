@@ -246,6 +246,61 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
     }
 
     [Fact]
+    public void Declarations_of_two_types_that_hold_each_other_come_back()
+    {
+        // Robotics: AxisType holds a <PowerTrainIdentifier> of PowerTrainType,
+        // PowerTrainType an <AxisIdentifier> of AxisType with children of its
+        // own (ParameterSet, MotionProfile). Opc2Aml writes each type with a
+        // copy of the other inside; the inverse took the copy of ParameterSet
+        // inside AxisType for its declaration and dropped the real one.
+        var nodeSet = Back("urn:test:mutual", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:AxisType">
+              <DisplayName>AxisType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5000</Reference>
+              </References>
+            </UAObjectType>
+            <UAObject NodeId="ns=1;i=5000" BrowseName="1:&lt;PowerTrainIdentifier&gt;" ParentNodeId="ns=1;i=1000">
+              <DisplayName>&lt;PowerTrainIdentifier&gt;</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">ns=1;i=1001</Reference>
+                <Reference ReferenceType="i=37">i=11508</Reference>
+              </References>
+            </UAObject>
+            <UAObjectType NodeId="ns=1;i=1001" BrowseName="1:PowerTrainType">
+              <DisplayName>PowerTrainType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5001</Reference>
+              </References>
+            </UAObjectType>
+            <UAObject NodeId="ns=1;i=5001" BrowseName="1:&lt;AxisIdentifier&gt;" ParentNodeId="ns=1;i=1001">
+              <DisplayName>&lt;AxisIdentifier&gt;</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1001</Reference>
+                <Reference ReferenceType="i=40">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=37">i=11508</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5002</Reference>
+              </References>
+            </UAObject>
+            <UAObject NodeId="ns=1;i=5002" BrowseName="1:ParameterSet" ParentNodeId="ns=1;i=5001">
+              <DisplayName>ParameterSet</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5001</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+            </UAObject>
+            """);
+
+        var parameterSet = ByBrowseName(nodeSet, "1:ParameterSet");
+        Assert.Equal("ns=1;i=5002", (string?)parameterSet.Attribute("NodeId"));
+        Assert.Equal("ns=1;i=5001", (string?)parameterSet.Attribute("ParentNodeId"));
+    }
+
+    [Fact]
     public void A_time_keeps_its_fractions_of_a_second()
     {
         var nodeSet = Back("urn:test:times", """

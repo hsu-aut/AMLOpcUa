@@ -318,8 +318,14 @@ public static partial class AnnexAInverse
 
         /// <summary>
         /// The declarations below a type and its supertypes, at any depth, by
-        /// NodeId: the first element that carries it, which is where Opc2Aml
-        /// wrote the node itself before repeating it below typed children.
+        /// NodeId: the element where Opc2Aml wrote the node itself. The copies it
+        /// repeats below a typed child are left out: a child that is a copy of a
+        /// declaration of its holder's type, with everything below it. Two types
+        /// may hold each other (Robotics: AxisType a PowerTrainType, PowerTrainType
+        /// an AxisType); taking every descendant, the copy of a declaration of the
+        /// one inside the other was taken for the declaration, and the real one
+        /// was dropped as a copy. While a type is being collected, what it has so
+        /// far answers for it; its direct children come first.
         /// </summary>
         private Dictionary<string, XElement> DeclarationsOf(XElement type)
         {
@@ -328,9 +334,21 @@ public static partial class AnnexAInverse
             _declarations[type] = result;
             var seen = new HashSet<XElement>();
             for (var t = type; t != null && seen.Add(t); t = Resolve((string?)t.Attribute("RefBaseClassPath")))
-                foreach (var e in t.Descendants(_caex + "InternalElement"))
-                    if (NodeIdOf(e) is { } id) result.TryAdd(id.ToString(), e);
+                OwnDeclarations(t, null, result);
             return result;
+        }
+
+        private void OwnDeclarations(XElement parent, XElement? parentType, Dictionary<string, XElement> result)
+        {
+            var own = new List<XElement>();
+            foreach (var child in parent.Elements(_caex + "InternalElement"))
+            {
+                if (IsCopy(child, parentType)) continue;
+                own.Add(child);
+                if (NodeIdOf(child) is { } id) result.TryAdd(id.ToString(), child);
+            }
+            foreach (var child in own)
+                OwnDeclarations(child, Resolve((string?)child.Attribute("RefBaseSystemUnitPath")), result);
         }
 
         /// <summary>
