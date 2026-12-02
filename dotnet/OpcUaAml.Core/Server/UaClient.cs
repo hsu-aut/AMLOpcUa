@@ -244,6 +244,7 @@ public sealed partial class UaClient : IAsyncDisposable
             .SetAutoAcceptUntrustedCertificates(options.AcceptUntrustedServerCertificates)
             .CreateAsync(ct).ConfigureAwait(false);
         config.ClientConfiguration.DefaultSessionTimeout = 60000;
+        Pin(config, options);
         config.TransportQuotas.OperationTimeout = options.OperationTimeoutMs;
         // One that does not fit is the client's own: a new one is made, with no computer's name.
         await OwnCertificate.EnsureAsync(app, subject, options.PkiRoot, ct, OwnApplicationUris.Client).ConfigureAwait(false);

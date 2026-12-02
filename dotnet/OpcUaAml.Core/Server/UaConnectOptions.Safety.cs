@@ -20,6 +20,13 @@ public sealed partial class UaConnectOptions
     /// the practice plant on this computer.
     /// </summary>
     public Func<string, Task<bool>>? ConfirmUnsecured { get; init; }
+
+    /// <summary>
+    /// Trust the server certificate with exactly this SHA-256 fingerprint for this connection, as
+    /// <see cref="ServerCertificate.Sha256"/> gives it (colons, spaces and case do not matter); it is
+    /// not kept. Any other certificate the client does not know is refused as usual.
+    /// </summary>
+    public string? AcceptCertificateSha256 { get; init; }
 }
 
 /// <summary>The user did not want a connection without security.</summary>
@@ -31,6 +38,30 @@ public sealed class UnsecuredDeclinedException(string endpointUrl)
 
 public sealed partial class UaClient
 {
+    /// <summary>
+    /// A SHA-256 fingerprint as 64 hex digits in capitals; colons, spaces and dashes left out. Throws
+    /// ArgumentException for anything else.
+    /// </summary>
+    public static string Fingerprint(string text)
+    {
+        var hex = new string(text.Where(c => c is not (':' or ' ' or '-')).ToArray()).ToUpperInvariant();
+        if (hex.Length != 64 || !hex.All(Uri.IsHexDigit))
+            throw new ArgumentException($"'{text}' is no SHA-256 fingerprint: 64 hex digits, colons allowed (AB:CD:…).");
+        return hex;
+    }
+
+    /// <summary>Lets the validator take the one certificate the options pin, when it would refuse it as unknown.</summary>
+    private static void Pin(ApplicationConfiguration config, UaConnectOptions options)
+    {
+        if (options.AcceptCertificateSha256 is not { } pin) return;
+        var wanted = Fingerprint(pin);
+        config.CertificateValidator.CertificateValidation += (_, e) =>
+        {
+            if (e.Error.StatusCode.Code is not (StatusCodes.BadCertificateUntrusted or StatusCodes.BadCertificateChainIncomplete)) return;
+            if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(e.Certificate.RawData)) == wanted) e.Accept = true;
+        };
+    }
+
     /// <summary>
     /// Before a session over an endpoint without security: refused when the administrator locked
     /// such connections to other computers, else asked when the caller wants that.
