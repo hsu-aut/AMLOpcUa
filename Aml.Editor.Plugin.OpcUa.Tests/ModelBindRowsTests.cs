@@ -118,4 +118,20 @@ public class ModelBindRowsTests
         Assert.True(ModelBindRows.IsOwn(own.InternalElement["Pump"]!));
         Assert.False(ModelBindRows.IsOwn(server.InternalElement["Speed"]!));
     }
+
+    [Fact]
+    public void A_model_whose_station_is_named_otherwise_is_said_so_above_the_table()
+    {
+        var plan = ModelBinder.Propose(
+            [new ModelSignal("Plant/ProcessingStation/Drill/Speed".Split('/'), null, null), new ModelSignal("Plant/ProcessingStation/Manufacturer".Split('/'), null, null)],
+            [Variable("MPS500/ST10_Distributing/MD_Transfer_arm/DV_Swivel_drive/Speed"), Variable("MPS500/ST10_Distributing/Manufacturer"),
+             Variable("MPS500/ST10_Distributing/SerialNumber")]);
+
+        var note = ModelBindRows.Note(plan);
+
+        Assert.NotNull(note);
+        Assert.Contains("Plant/ProcessingStation", note);
+        Assert.Contains("MPS500/ST10_Distributing", note);
+        Assert.Null(ModelBindRows.Note(Plan()));
+    }
 }

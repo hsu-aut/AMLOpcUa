@@ -875,6 +875,8 @@ public static class Program
         var resolved = await OpcUaAml.Binding.ModelBinder.ResolveIndirectAsync(doc, client);
         var plan = OpcUaAml.Binding.ModelBinder.Propose(OpcUaAml.Binding.ModelBinder.OwnSignals(model, resolved), found.Variables);
 
+        foreach (var d in plan.Differing)
+            Console.WriteLine($"{d.Element} does not seem to be {d.Object}: each name has a word the other lacks, so its values are left to check.");
         var width = plan.Proposals.Select(p => p.Signal.PathText.Length).DefaultIfEmpty(0).Max();
         var right = plan.Proposals.Select(p => (p.Variable?.PathText ?? "(none)").Length).DefaultIfEmpty(0).Max();
         foreach (var p in plan.Proposals)

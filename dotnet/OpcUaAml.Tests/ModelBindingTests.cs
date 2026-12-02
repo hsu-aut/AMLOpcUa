@@ -139,6 +139,39 @@ public class ModelBindingTests
         Assert.True(speed.Keep, speed + "; stands: " + string.Join(", ", plan.Stands));
     }
 
+    // Review 2026-12-02: a model of the processing station searched below the distributing station
+    // took ST10's swivel drive for its indexing drive, as likely.
+    [Fact]
+    public void A_model_of_another_station_keeps_nothing_and_says_so()
+    {
+        const string st10 = "MPS500/ST10_Distributing/";
+        var plan = ModelBinder.Propose(
+            [Signal("ProcessingStation/Manufacturer"), Signal("ProcessingStation/IndexingTable/IndexDrive/Speed"),
+             Signal("ProcessingStation/ClampingUnit/ClampCylinder/Position"), Signal("ProcessingStation/Control/PLC/CpuLoad")],
+            Variables(new[]
+            {
+                "Manufacturer", "SerialNumber", "MD_Transfer_arm/DV_Swivel_drive/Speed", "MD_Transfer_arm/DV_Swivel_drive/Position",
+                "MD_Magazine/DV_Ejection_cylinder/Position", "MD_Control/CTRL_PLC/CpuLoad", "MD_Control/CTRL_PLC/Online",
+            }.Select(p => st10 + p).ToArray()));
+
+        Assert.All(plan.Proposals, p => Assert.False(p.Keep, p.ToString()));
+        Assert.Contains(plan.Stands, s => s.Element == "ProcessingStation" && s.Differs);
+        // Said once, for the station, not again for each part below it.
+        Assert.Equal(["ProcessingStation"], plan.Differing.Select(s => s.Element));
+    }
+
+    [Fact]
+    public void A_part_named_with_a_word_more_still_finds_its_object()
+    {
+        var plan = ModelBinder.Propose(
+            [Signal("Line/MainConveyor/Speed"), Signal("Line/MainConveyor/Running")],
+            Variables("PLC/DV_Conveyor/Speed", "PLC/DV_Conveyor/Running", "PLC/DV_Pump/Speed", "PLC/DV_Pump/Running"));
+
+        Assert.Equal("PLC/DV_Conveyor/Speed", Of(plan, "Line/MainConveyor/Speed").Variable!.PathText);
+        Assert.All(plan.Proposals, p => Assert.True(p.Keep, p + "; stands: " + string.Join(", ", plan.Stands)));
+        Assert.DoesNotContain(plan.Stands, s => s.Differs);
+    }
+
     [Fact]
     public void Each_variable_is_proposed_for_one_signal_only()
     {

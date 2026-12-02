@@ -1098,6 +1098,12 @@ How the proposals are made:
 - An element of your model that clearly stands for an object of the server
   (ProcessingStation for ST30_Processing) keeps the values below it to the
   variables below that object.
+- An element whose name has a word the object found for it lacks, while the
+  object's name has a word of its own (ProcessingStation and
+  ST10_Distributing, ClampCylinder and DV_Ejection_cylinder), seems to be
+  another object: none of the values below it is ticked, and a line above the
+  table says so. A word more on one side only is no such difference
+  (MainConveyor and DV_Conveyor).
 - A number in a name must agree: Motor1 is never bound to Motor2. A value
   whose `Value` attribute has a data type gets no variable of another kind
   (a boolean, a number, a text, a time).
@@ -1186,7 +1192,9 @@ report with `--report`, and binds the sure and likely ones only with
 InstanceHierarchy, or an element below one (`Plant/ProcessingStation`);
 `--below` the part of the server to search, as a NodeId or a path of browse
 names; the paths it lists begin at the top all the same, so the names above
-that part count as when the whole server is searched. A value already bound,
+that part count as when the whole server is searched. Searched below another
+station than the model's, it says which element does not seem to be which
+object and binds none of their values. A value already bound,
 by a NodeId, a browse path, an alias, a BPR DataVariable or an
 aml-opcua-variable, stays as it is. A `--below` the server
 does not have is an error; nodes that could not be browsed are named, and

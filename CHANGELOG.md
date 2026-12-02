@@ -138,6 +138,16 @@ What changes for you after the update, beyond the new commands:
   none of them and the model's ProcessingStation was taken for StationState.
   Their paths begin at the top now wherever the search starts; below
   ST30_Processing the 37 are sure or likely, as against the whole server.
+- **Bind model…** and `uaaml bind` searched below another station than the
+  model's bound parts that station does not have: the model of ST30 below
+  ST10 took the swivel drive for its indexing drive, the ejection cylinder for
+  its clamp cylinder and the ejection sensor for its drill's end sensor, as
+  likely, with 13 more of ST10's values as sure. An element whose name has a
+  word the object found for it lacks, while the object's name has one of its
+  own (ProcessingStation and ST10_Distributing), now keeps nothing below it,
+  and the dialog and the command line say which element does not seem to be
+  which object. Against the whole plant and below its own station the model
+  of each station is rated as before.
 - **The editor crashed when a file was opened** while the plugin was shown:
   the editor unloads the document before it tells the plugin, and a selection
   reported in between made **Create alarm…** read the unloaded document. The
