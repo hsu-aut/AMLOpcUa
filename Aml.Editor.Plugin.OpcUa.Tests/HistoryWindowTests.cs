@@ -206,6 +206,63 @@ public class HistoryWindowTests
         Assert.Equal(new DateTime(2026, 11, 26, 11, 0, 0, DateTimeKind.Local).ToUniversalTime(), asked.To);
     }
 
+    // Review 2026-11-27: "Show" read a time whose end lay before its start.
+    [Theory]
+    [InlineData("2026-11-26 11:00", "2026-11-26 10:00")]
+    [InlineData("2026-11-26 10:00", "2026-11-26 10:00")]
+    public void Between_refuses_a_start_that_is_not_before_the_end(string from, string to)
+    {
+        var reads = 0;
+        string refused = "";
+        OnUiThread(async () =>
+        {
+            var window = Window((_, _) => { reads++; return Task.FromResult(Values(1.0)); });
+            window.FromBox.Text = from;
+            window.ToBox.Text = to;
+            await window.ChooseAsync(HistoryRange.Between);
+            refused = window.Summary.Text;
+        });
+
+        Assert.Equal(0, reads);
+        Assert.Equal("The first time must lie before the second.", refused);
+    }
+
+    // Review 2026-11-27: a server that stopped partway read as "the server gave no history" beside the values it gave.
+    [Fact]
+    public void A_history_the_server_stopped_partway_shows_what_it_gave_and_says_why()
+    {
+        string summary = "";
+        int rows = 0;
+        bool save = false;
+        OnUiThread(async () =>
+        {
+            var window = Window((_, _) => Task.FromResult(Values(1.0, 2.0) with { Status = "BadContinuationPointInvalid" }));
+            await window.ChooseAsync(HistoryRange.Hour);
+            summary = window.Summary.Text;
+            rows = window.Rows.Count;
+            save = window.SaveButton.IsEnabled;
+        });
+
+        Assert.Equal("The server stopped after 2 value(s): BadContinuationPointInvalid. The values before are shown.", summary);
+        Assert.Equal(2, rows);
+        Assert.True(save);
+    }
+
+    // Review 2026-11-27: values without a time were drawn in the year 1; the client leaves them out and counts them.
+    [Fact]
+    public void Values_without_a_time_are_counted()
+    {
+        string summary = "";
+        OnUiThread(async () =>
+        {
+            var window = Window((_, _) => Task.FromResult(Values(1.0, 2.0) with { Untimed = 3 }));
+            await window.ChooseAsync(HistoryRange.Hour);
+            summary = window.Summary.Text;
+        });
+
+        Assert.Equal("2 value(s). 3 value(s) without a time left out.", summary);
+    }
+
     [Fact]
     public void A_history_cut_off_at_the_limit_says_so()
     {

@@ -120,6 +120,12 @@ public sealed class HistoryWindow : Window
                     Summary.Text = L.T("Write times as {0}.", "2026-11-26 10:30");
                     return;
                 }
+                // A time whose end is not after its start holds nothing to read (review 2026-11-27).
+                if (from >= to)
+                {
+                    Summary.Text = L.T("The first time must lie before the second.");
+                    return;
+                }
                 break;
         }
         Summary.Text = L.T("Reading the history …");
@@ -141,13 +147,17 @@ public sealed class HistoryWindow : Window
             return;
         }
         Show(_history.Values);
-        Summary.Text = !_history.Good
+        // Stopped partway: the values before are shown, and why it stopped (review 2026-11-27).
+        Summary.Text = _history.Stopped
+            ? L.T("The server stopped after {0} value(s): {1}. The values before are shown.", _history.Values.Count, _history.Status)
+            : !_history.Good
             ? _history.Status is "BadHistoryOperationUnsupported" or "BadNotReadable" or "BadUserAccessDenied" or "BadHistoryOperationInvalid"
                 ? L.T("The server keeps no history for this variable.")
                 : L.T("The server gave no history: {0}", _history.Status)
             : _history.Truncated ? L.T("The first {0} values; choose a shorter time for the rest.", _history.Values.Count)
             : _history.Values.Count == 0 ? L.T("No values in this time.")
             : L.T("{0} value(s).", _history.Values.Count);
+        if (_history.Untimed > 0) Summary.Text += " " + L.T("{0} value(s) without a time left out.", _history.Untimed);
         DialogKit.Announce(Summary);
     }
 
