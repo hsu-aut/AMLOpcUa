@@ -113,6 +113,9 @@ public partial class OpcUaPlugin : ISupportsSelection
     {
         var own = Path.Combine(pkiRoot, "own", "certs");
         if (ex is TrustDeclinedException) return (L.T("Not connected: the certificate of {0} was not trusted.", url), false);
+        // The user's No and the administrator's lock are answers, not failures (review 2026-12-02).
+        if (ex is UnsecuredDeclinedException) return (L.T("Not connected to {0}: you chose not to connect without security.", url), false);
+        if (ex is PolicyLockedException locked) return (LockedText(locked.Action), false);
         var refused = ex is ClientRefusedException;
         for (var inner = ex.InnerException; inner != null && !refused; inner = inner.InnerException)
             refused = inner is Opc.Ua.ServiceResultException { StatusCode: var code } && code == Opc.Ua.StatusCodes.BadSecurityChecksFailed;
@@ -1127,6 +1130,8 @@ public partial class OpcUaPlugin : ISupportsSelection
         UaVariableInfo info;
         UaReadResult now;
         var range = UaValueRange.None;
+        var rangesUnknown = false;
+        string? modelUnit = null;
         IReadOnlyList<Limit> limits = [];
         // Busy while it reads, so no other command starts meanwhile and has its busy state cleared.
         SetBusy(true, L.T("Reading '{0}' …", node.DisplayName));
@@ -1136,11 +1141,18 @@ public partial class OpcUaPlugin : ISupportsSelection
             now = await client.ReadAsync(node.Address);
             // The unit and the ranges the dialog shows and checks; a server that cannot say has none.
             try { range = (await client.ReadRangesAsync([node.Address]))[0]; }
-            catch (Exception ex) when (ex is not OperationCanceledException) { PluginLog.Info($"No ranges read for {node.Address}: {ex.Message}"); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Said in the dialog too (review 2026-12-02): the value is not checked against them.
+                rangesUnknown = true;
+                PluginLog.Warn($"The ranges of {node.Address} could not be read: {ex.Message}");
+            }
             if (_document is { } document)
             {
                 try { limits = (await LimitWatch.LimitsAsync(document, client)).Where(l => l.Address == node.Address).ToList(); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { PluginLog.Info($"No limits of the model read for {node.Address}: {ex.Message}"); }
+                try { modelUnit = (await ModelValues.ModelUnitsAsync(document, client, node.Address)).FirstOrDefault(); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { PluginLog.Info($"No unit of the model read for {node.Address}: {ex.Message}"); }
             }
         }
         catch (Exception ex)
@@ -1157,7 +1169,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             return;
         }
         var window = new WriteValueWindow(node.DisplayName, node.Address.ToString(), info,
-            now.Good ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, now.Value) : "", range, limits) { Owner = Window.GetWindow(this) };
+            now.Good ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, now.Value) : "", range, limits, modelUnit, rangesUnknown) { Owner = Window.GetWindow(this) };
         if (window.ShowDialog() != true) return;
         var text = window.Input.Text;
         SetBusy(true, L.T("Writing '{0}' …", node.DisplayName));
@@ -1173,6 +1185,15 @@ public partial class OpcUaPlugin : ISupportsSelection
             }
         }
         catch (ValueEntryException ex) { SetStatus(ValueTexts.Describe(ex)); }
+        catch (WriteOutcomeUnknownException ex)
+        {
+            // It may be on the plant: read back once, where the server answers again.
+            PluginLog.Warn($"Write {text} to {node.Address}: no answer ({ex.Status}); it may have reached the plant.");
+            string? back = null;
+            try { if (await client.ReadAsync(node.Address) is { Good: true } read) back = read.ValueText; }
+            catch (Exception readEx) { PluginLog.Info($"Reading {node.Address} back failed: {readEx.Message}"); }
+            SetStatus(WriteUnknownText(node.DisplayName, ex.Status, back));
+        }
         catch (WriteAuditException ex)
         {
             PluginLog.Error(ex.Message);

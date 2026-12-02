@@ -3,7 +3,6 @@
 // log opens from the Settings menu; Secure is remembered for each server, never as a
 // default for others; a connection without security is asked for once.
 
-using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,21 +14,58 @@ namespace Aml.Editor.Plugin.OpcUa;
 
 public partial class OpcUaPlugin
 {
-    private AdminPolicy _policy = AdminPolicy.Machine;
+    private AdminPolicy _policy = AdminPolicy.Open;
 
-    /// <summary>What the administrator allows; the policy of this computer, read once. Tests set another.</summary>
+    /// <summary>
+    /// What the administrator allows: the policy of this computer, read once, with the locks tests add
+    /// (they cannot take one of the machine's away).
+    /// </summary>
     internal AdminPolicy Policy
     {
-        get => _policy;
+        get => AdminPolicy.Effective(_policy);
         set
         {
             _policy = value;
             UpdateServerState();
+            if (PolicyProblemText(Policy) is { } problem) SetStatus(problem);
         }
     }
 
     /// <summary>What a locked command says, in the user's language.</summary>
     internal static string LockedReason => L.T("Locked by your administrator (policy.json)");
+
+    /// <summary>
+    /// What is wrong with the policy file, in the user's language, where it locks more than it says
+    /// (review 2026-12-02): shown on the greyed commands and in the status line, not only in the log.
+    /// </summary>
+    internal static string? PolicyProblemText(AdminPolicy policy) => policy.ProblemKind switch
+    {
+        PolicyProblem.UnknownKey => L.T("Locked: policy.json has an unknown key '{0}'. Ask your administrator.", policy.ProblemKey ?? ""),
+        PolicyProblem.NotBoolean => L.T("Locked: '{0}' in policy.json is neither true nor false. Ask your administrator.", policy.ProblemKey ?? ""),
+        PolicyProblem.Unreadable or PolicyProblem.NotJson or PolicyProblem.NotObject => L.T("Locked: policy.json cannot be read. Ask your administrator."),
+        _ => null,
+    };
+
+    /// <summary>The tooltip of a locked command: what is wrong with the file, else that the administrator locked it.</summary>
+    private string LockedTooltip => PolicyProblemText(Policy) ?? LockedReason;
+
+    /// <summary>Under allowInsecure: false a row of Connect all stays secured, its box greyed.</summary>
+    internal static void ApplyInsecureLock(ConnectAllRow row, AdminPolicy policy)
+    {
+        if (policy.Allows(PolicyAction.Insecure)) return;
+        row.Secure.IsChecked = true;
+        row.Secure.IsEnabled = false;
+        row.Secure.ToolTip = LockedReason;
+        ToolTipService.SetShowOnDisabled(row.Secure, true);
+    }
+
+    /// <summary>
+    /// A write that got no answer (review 2026-12-02): it may be on the plant. With the value read back
+    /// where that worked.
+    /// </summary>
+    internal static string WriteUnknownText(string node, string status, string? readBack) => readBack != null
+        ? L.T("No answer from the server for '{0}' ({1}): the value may have reached the plant. It reads {2} now.", node, status, readBack)
+        : L.T("No answer from the server for '{0}' ({1}): the value may have reached the plant. Read it back once the server answers.", node, status);
 
     /// <summary>The tooltips the commands have when nothing locks them, kept while a lock shows its reason.</summary>
     private readonly Dictionary<FrameworkElement, object?> _ownToolTips = new();
@@ -54,7 +90,12 @@ public partial class OpcUaPlugin
         }
         PluginLog.Info($"Write log: {WriteAudit.DefaultFolder}");
         // A row after a write that could not be written: the row before stays, the log says why.
-        if (Interlocked.Exchange(ref _writeLogHeard, 1) == 0) WriteAudit.Trouble += text => PluginLog.Warn(text);
+        if (Interlocked.Exchange(ref _writeLogHeard, 1) == 0)
+        {
+            WriteAudit.Trouble += text => PluginLog.Warn(text);
+            ModelValues.RangesUnreadable += text => PluginLog.Warn(text);
+        }
+        if (PolicyProblemText(Policy) is { } problem) SetStatus(problem);
     }
 
     /// <summary>Greys <paramref name="element"/> when <paramref name="action"/> is locked, its tooltip then the reason.</summary>
@@ -67,7 +108,7 @@ public partial class OpcUaPlugin
         }
         if (!_ownToolTips.ContainsKey(element)) _ownToolTips[element] = element.ToolTip;
         element.IsEnabled = false;
-        element.ToolTip = LockedReason;
+        element.ToolTip = LockedTooltip;
         ToolTipService.SetShowOnDisabled(element, true);
     }
 
@@ -147,15 +188,18 @@ public partial class OpcUaPlugin
         return known?.Secure ?? true;
     }
 
-    /// <summary>Secure follows the address typed or chosen: off only for a server connected without security before.</summary>
+    /// <summary>
+    /// Secure follows an address chosen (the last one at start, one picked from the list): off only for a
+    /// server connected without security before. Not while typing (review 2026-12-02): each keystroke
+    /// would tick and untick it.
+    /// </summary>
     private void FollowSecurityOfEndpoint()
     {
         SecurityToggle.IsChecked = SecureFor(EndpointBox.Text.Trim());
-        DependencyPropertyDescriptor.FromProperty(ComboBox.TextProperty, typeof(ComboBox))
-            .AddValueChanged(EndpointBox, (_, _) =>
-            {
-                if (_client == null) SecurityToggle.IsChecked = SecureFor(EndpointBox.Text.Trim());
-            });
+        EndpointBox.SelectionChanged += (_, _) =>
+        {
+            if (_client == null && EndpointBox.SelectedItem is string url) SecurityToggle.IsChecked = SecureFor(url);
+        };
     }
 
     /// <summary>
@@ -165,8 +209,12 @@ public partial class OpcUaPlugin
     internal void TakeFoundServer(string url, bool? secure)
     {
         EndpointBox.Text = url;
-        if (secure == true) SecurityToggle.IsChecked = true;
-        if (secure == false && SecurityToggle.IsChecked == true)
+        // Chosen: what was remembered for this server holds, the discovery data never unticks it.
+        var remembered = SecureFor(url);
+        SecurityToggle.IsChecked = secure == true || remembered;
+        if (SecurityToggle.IsChecked != true)
+            SetStatus(L.T("Took {0} from the discovery server. You connected this server without security before, so Secure is unticked; you are asked before it connects.", url));
+        else if (secure == false)
             SetStatus(L.T("Took {0} from the discovery server. That endpoint is not secured; Secure stays ticked, so Connect takes a secured endpoint of the server if it offers one. To use this one, untick Secure: you are asked before it connects.", url));
         else
             SetStatus(L.T("Took {0} from the discovery server; Connect connects to it.", url));

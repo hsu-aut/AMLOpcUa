@@ -134,7 +134,8 @@ public partial class OpcUaPlugin
             var url = known?.Url ?? server.Url;
             // Secured, as a fresh connection is, unless this server was connected without before: the switch of the
             // connection band is for the server typed there, not for every server of the document (review 2026-11-28).
-            var secure = known?.Secure ?? true;
+            // Under allowInsecure: false every server is connected secured (review 2026-12-02).
+            var secure = (known?.Secure ?? true) || !Policy.Allows(PolicyAction.Insecure);
             // A server never connected is asked for, with Secure ticked: one that offers no secured endpoint (the
             // practice plant, some PLCs) was else refused every time without a word to change it (review 2026-12-02).
             if (known != null && url != null && string.IsNullOrEmpty(known.User)) plan.Add((server, url, secure, null, ""));
@@ -143,6 +144,7 @@ public partial class OpcUaPlugin
         var skipped = 0;
         if (ask.Count > 0)
         {
+            foreach (var row in ask) ApplyInsecureLock(row, Policy);
             var window = new ConnectAllWindow(ask) { Owner = Window.GetWindow(this) };
             var ok = ShowConnectAll != null ? ShowConnectAll(window) : window.ShowDialog() == true;
             if (!ok) return;

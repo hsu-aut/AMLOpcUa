@@ -75,6 +75,17 @@ public sealed record ModelValueWriteReport(IReadOnlyList<(ModelValueRow Row, UaW
 
 public static class ModelValues
 {
+    /// <summary>
+    /// The units (CAEX Unit) the document gives the attributes bound to <paramref name="variable"/> on this
+    /// client's server, each once: what Write value… compares with the plant's unit.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> ModelUnitsAsync(CAEXDocument doc, UaClient client, UaNodeAddress variable, CancellationToken ct = default)
+    {
+        var (targets, _, _) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, ct);
+        return targets.Where(t => t.Address == variable).Select(t => t.Attribute()?.Unit?.Trim()).OfType<string>()
+            .Where(u => u.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+    }
+
     /// <summary>Told when the ranges of the variables could not be read: for the plugin's log.</summary>
     public static event Action<string>? RangesUnreadable;
 

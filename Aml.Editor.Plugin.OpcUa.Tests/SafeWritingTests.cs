@@ -89,7 +89,7 @@ public class SafeWritingDialogTests
         {
             var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
             var owner = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Spindle");
-            var limit = new Limit(owner, "Plant/Spindle", Node(1), LimitKind.Range) { Max = 2000, Name = "Allowed speed" };
+            var limit = new Limit(owner, "Plant/Spindle", Node(1), LimitKind.Range) { Max = 2000, Name = "Allowed speed", Unit = "1/min" };
             var window = new WriteValueWindow("Setpoint", "nsu=urn:x;i=1", Double, "1200", Setpoint, [limit]) { ConfirmOutside = text => { asked = text; return true; } };
             facts = Facts(window);
             window.Input.Text = "2500";
@@ -191,6 +191,104 @@ public class SafeWritingDialogTests
         Assert.True(stopEnabled);
         Assert.Equal("Stopped: wrote 1 value(s) into the plant, 0 refused, 2 not attempted.", summary);
         Assert.Equal(["written", "not attempted", "not attempted"], notes);
+    }
+
+    // Review 2026-12-02 (I5): the unit of the plant beside the value, and a model in another unit not ticked.
+    [Fact]
+    public void A_row_whose_unit_differs_from_the_plants_is_marked_and_not_ticked()
+    {
+        (bool Write, string Note, string Unit)[] rows = [];
+        OnUiThread(() =>
+        {
+            var mm = Row("Stroke", 1) with { ModelUnit = "mm", PlantUnit = EngineeringUnit.From("m") };
+            var same = Row("Speed", 2) with { ModelUnit = "1/min", PlantUnit = Rpm };
+            var window = new ModelValuesWindow([mm, same], "Plant", "opc.tcp://plc:4840", "all bound values", (_, _, _, _) => throw new InvalidOperationException());
+            rows = window.Items.Select(i => (i.Write, i.Note, i.Unit)).ToArray();
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal((false, "unit differs: model mm, plant m", "m"), rows[0]);
+        Assert.Equal((true, "", "1/min"), rows[1]);
+    }
+
+    [Fact]
+    public void The_write_dialog_says_when_the_models_unit_differs_and_gives_limits_in_their_own_unit()
+    {
+        var facts = "";
+        OnUiThread(() =>
+        {
+            var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+            var owner = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Spindle");
+            var limit = new Limit(owner, "Plant/Spindle", Node(1), LimitKind.Range) { Max = 50, Name = "Allowed speed", Unit = "1/s" };
+            facts = Facts(new WriteValueWindow("Setpoint", "nsu=urn:x;i=1", Double, "1200", Setpoint, [limit], modelUnit: "1/s"));
+            return Task.CompletedTask;
+        });
+
+        Assert.Contains("Allowed speed: at most 50 1/s", facts);
+        Assert.Contains("Unit in the model: 1/s, not the plant's 1/min", facts);
+    }
+
+    // Review 2026-12-02 (M3): ranges that could not be read were not told; the value went unchecked silently.
+    [Fact]
+    public void Ranges_that_could_not_be_read_are_said_in_both_windows()
+    {
+        string write = "", model = "";
+        OnUiThread(() =>
+        {
+            write = new WriteValueWindow("Setpoint", "nsu=urn:x;i=1", Double, "1200", UaValueRange.None, [], rangesUnknown: true).RangesNote.Text;
+            model = new ModelValuesWindow([Row("Speed", 1) with { RangesUnknown = true }], "Plant", "opc.tcp://plc:4840", "all bound values",
+                (_, _, _, _) => throw new InvalidOperationException()).RangesNote.Text;
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal("The ranges could not be read from the server: the value is not checked against them.", write);
+        Assert.Equal("The ranges could not be read from the server: the values are not checked against them.", model);
+    }
+
+    // Review 2026-12-02 (I1): a value without answer may be on the plant; the row and the footer say so.
+    [Fact]
+    public void A_value_without_answer_is_told_as_maybe_written()
+    {
+        string note = "", summary = "";
+        OnUiThread(async () =>
+        {
+            var speed = Row("Speed", 1);
+            var window = new ModelValuesWindow([speed], "Plant", "opc.tcp://plc:4840", "all bound values", (rows, _, _, _) =>
+                Task.FromResult(new ModelValuesWritten(rows, [(speed, new UaWriteResult(false, "Unknown (BadRequestTimeout): may have reached the plant") { Unknown = true })])))
+            {
+                ConfirmWrite = _ => true,
+            };
+            await window.WriteAsync();
+            note = window.Items[0].Note;
+            summary = window.Summary.Text;
+        });
+
+        Assert.Equal("no answer (BadRequestTimeout): may have reached the plant", note);
+        Assert.Equal("Wrote 0 value(s) into the plant, 1 refused. 1 without an answer may have reached the plant: the table shows what it holds now.", summary);
+    }
+
+    // Review 2026-12-02 (M8): the question names how many values each part of the plant gets.
+    [Fact]
+    public void The_question_counts_the_values_of_each_element()
+    {
+        string? asked = null;
+        OnUiThread(async () =>
+        {
+            var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+            var plant = doc.CAEXFile.InstanceHierarchy.Append("Plant");
+            var st30 = plant.InternalElement.Append("ST30");
+            var st40 = plant.InternalElement.Append("ST40");
+            ModelValueRow On(InternalElementType parent, string name, int id) =>
+                new(parent.InternalElement.Append(name), name, Node(id), name, "1", "2", ModelValueState.Differs, null, null);
+            var window = new ModelValuesWindow([On(st30, "Speed", 1), On(st30, "Feed", 2), On(st40, "Speed", 3)], "Plant", "opc.tcp://plc:4840", "all bound values",
+                (_, _, _, _) => throw new InvalidOperationException())
+            {
+                ConfirmWrite = text => { asked = text; return false; },
+            };
+            await window.WriteAsync();
+        });
+
+        Assert.Equal("Write 3 value(s) to Plant (opc.tcp://plc:4840)?\nPlant/ST30: 2\nPlant/ST40: 1", asked!.Replace("\r\n", "\n"));
     }
 }
 
@@ -370,32 +468,41 @@ public class SafeWritingPluginTests
         Assert.Equal("", password);
     }
 
+    // Review 2026-12-02 (M7): Secure followed every keystroke; it follows an address chosen, not one being typed.
     [Fact]
-    public void Secure_follows_the_server_typed_and_off_is_remembered_for_that_server_only()
+    public void Secure_follows_the_server_chosen_and_stays_while_typing()
     {
-        bool known = true, other = false, fresh = false;
+        bool known = true, typed = true, picked = true, other = false;
         Run((window, _) =>
         {
             var settings = new PluginSettings
             {
                 LastEndpointUrl = "opc.tcp://plc-st30:4840",
+                RecentEndpoints = ["opc.tcp://plc-st30:4840", "opc.tcp://plc-st40:4840"],
                 KnownServers = [new KnownServer { ServerUri = "urn:plc:st30", Url = "opc.tcp://plc-st30:4840", Secure = false }],
             };
             settings.Save();
             var plugin = new OpcUaPlugin();
             known = plugin.SecurityToggle.IsChecked == true;
-            plugin.EndpointBox.Text = "opc.tcp://plc-st40:4840";
+            // Unticked by hand, then typed on: the user's tick stays.
+            plugin.SecurityToggle.IsChecked = false;
+            // Half typed, then another address: nothing is chosen yet. (The full address of a server in the
+            // list selects it, as a pick does.)
+            plugin.EndpointBox.Text = "opc.tcp://plc-st30:484";
+            plugin.EndpointBox.Text = "opc.tcp://plc-st99:4840";
+            typed = plugin.SecurityToggle.IsChecked == true;
+            plugin.EndpointBox.SelectedItem = "opc.tcp://plc-st40:4840";
             other = plugin.SecurityToggle.IsChecked == true;
-            plugin.EndpointBox.Text = "opc.tcp://plc-st30:4840";
-            plugin.EndpointBox.Text = "opc.tcp://plc-st50:4840";
-            fresh = plugin.SecurityToggle.IsChecked == true;
+            plugin.EndpointBox.SelectedItem = "opc.tcp://plc-st30:4840";
+            picked = plugin.SecurityToggle.IsChecked == true;
             new PluginSettings().Save();
             return Task.CompletedTask;
         });
 
         Assert.False(known);
+        Assert.False(typed);
         Assert.True(other);
-        Assert.True(fresh);
+        Assert.False(picked);
     }
 
     [Fact]
@@ -444,5 +551,73 @@ public class SafeWritingPluginTests
 
         using var archive = System.IO.Compression.ZipFile.OpenRead(zip);
         Assert.DoesNotContain(archive.Entries, e => e.FullName.Contains("writes-", StringComparison.Ordinal));
+    }
+
+    // Review 2026-12-02 (I4): an unknown key locks everything, and says so where the user looks, not only in the log.
+    [Fact]
+    public void An_unknown_key_in_the_policy_is_shown_on_the_greyed_commands_and_in_the_status_line()
+    {
+        object? tooltip = null;
+        var status = "";
+        Run((window, _) =>
+        {
+            var plugin = new OpcUaPlugin { Policy = Locked("""{ "allowWrites": false }""") };
+            tooltip = plugin.WriteButton.ToolTip;
+            status = plugin.StatusText.Text;
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal("Locked: policy.json has an unknown key 'allowWrites'. Ask your administrator.", tooltip);
+        Assert.Equal("Locked: policy.json has an unknown key 'allowWrites'. Ask your administrator.", status);
+    }
+
+    // Review 2026-12-02 (M6): "No" to a connection without security was told as an error, in English.
+    [Fact]
+    public void Declining_a_connection_without_security_or_a_lock_is_told_plainly()
+    {
+        (string, bool) declined = default, locked = default;
+        OnUiThread(() =>
+        {
+            declined = OpcUaPlugin.DescribeConnectFailure(new UnsecuredDeclinedException("opc.tcp://plc:4840"), "opc.tcp://plc:4840", "pki");
+            locked = OpcUaPlugin.DescribeConnectFailure(new PolicyLockedException(PolicyAction.Insecure, "x"), "opc.tcp://plc:4840", "pki");
+            return Task.CompletedTask;
+        });
+        var (declinedText, declinedError) = declined;
+        var (lockedText, lockedError) = locked;
+
+        Assert.Equal(("Not connected to opc.tcp://plc:4840: you chose not to connect without security.", false), (declinedText, declinedError));
+        Assert.Equal(("Locked by your administrator (policy.json): connections without security.", false), (lockedText, lockedError));
+    }
+
+    [Fact]
+    public void Connect_all_keeps_Secure_ticked_and_greyed_when_the_administrator_locked_unsecured_connections()
+    {
+        bool? ticked = null, enabled = null;
+        Run((window, _) =>
+        {
+            var row = new ConnectAllRow(new NamedServer("urn:plc:st30", "opc.tcp://plc:4840", 1), "opc.tcp://plc:4840", false, null);
+            OpcUaPlugin.ApplyInsecureLock(row, Locked("""{ "allowInsecure": false }"""));
+            (ticked, enabled) = (row.Secure.IsChecked, row.Secure.IsEnabled);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal((true, false), (ticked, enabled));
+    }
+
+    // Review 2026-12-02 (I1): a write without answer was told as failed; it may be on the plant.
+    [Fact]
+    public void A_write_without_answer_is_told_as_maybe_written_with_the_value_read_back()
+    {
+        string read = "", none = "";
+        OnUiThread(() =>
+        {
+            read = OpcUaPlugin.WriteUnknownText("Speed", "BadRequestTimeout", "1500");
+            none = OpcUaPlugin.WriteUnknownText("Speed", "BadConnectionClosed", null);
+            return Task.CompletedTask;
+        });
+        Assert.Equal("No answer from the server for 'Speed' (BadRequestTimeout): the value may have reached the plant. It reads 1500 now.",
+            read);
+        Assert.Equal("No answer from the server for 'Speed' (BadConnectionClosed): the value may have reached the plant. Read it back once the server answers.",
+            none);
     }
 }

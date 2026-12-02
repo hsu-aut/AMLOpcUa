@@ -212,6 +212,17 @@ public class ServerRangeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_units_the_model_gives_a_variable_are_found_for_the_write_dialog()
+    {
+        var doc = Document(out var machine);
+        Bound(machine, "Setpoint", Setpoint, "1000").Unit = "1/s";
+        Bound(machine, "Speed", Speed, "1");
+
+        Assert.Equal(["1/s"], await ModelValues.ModelUnitsAsync(doc, _client, Setpoint));
+        Assert.Empty(await ModelValues.ModelUnitsAsync(doc, _client, Speed));
+    }
+
+    [Fact]
     public async Task A_model_value_outside_its_own_constraint_is_marked()
     {
         var doc = Document(out var machine);
