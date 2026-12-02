@@ -33,6 +33,9 @@ public sealed record ModelValueRow(InternalElementType? Element, string What, Ua
 {
     /// <summary>A row that can be written: the plant takes the model's value.</summary>
     public bool Writable => State is ModelValueState.Differs or ModelValueState.Same;
+
+    /// <summary>The ranges the model's value lies outside: the server's EURange and InstrumentRange, the model's own limits.</summary>
+    public IReadOnlyList<RangeViolation> Outside { get; init; } = [];
 }
 
 public static class ModelValues
@@ -50,6 +53,15 @@ public static class ModelValues
         if (targets.Count == 0) return [];
 
         var reads = await client.ReadManyAsync(targets.Select(t => t.Address).ToList(), ct);
+        // The ranges the server states, in one go; a server that cannot say has none, which is no reason to stop.
+        var distinct = targets.Select(t => t.Address).Distinct().ToList();
+        var ranges = new Dictionary<UaNodeAddress, UaValueRange>();
+        try
+        {
+            var read = await client.ReadRangesAsync(distinct, ct);
+            for (var k = 0; k < distinct.Count; k++) ranges[distinct[k]] = read[k];
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { }
         var variables = new Dictionary<UaNodeAddress, (UaVariableInfo? Info, string? Path, string? Status)>();
         foreach (var address in targets.Select(t => t.Address).Distinct())
         {
@@ -106,7 +118,11 @@ public static class ModelValues
                 rows.Add(invalid);
                 continue;
             }
-            var row = Row(normal == plant ? ModelValueState.Same : ModelValueState.Differs);
+            var row = Row(normal == plant ? ModelValueState.Same : ModelValueState.Differs) with
+            {
+                Outside = WriteRanges.Check(ValueEntry.Parse(info.BuiltInType, info.ValueRank, model), ranges.GetValueOrDefault(target.Address),
+                    LimitWatch.OfBinding(target.Owner, target.Attribute(), false, target.Address, [])),
+            };
             typed[row] = normal;
             rows.Add(row);
         }

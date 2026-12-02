@@ -163,7 +163,7 @@ public class ClientWriteAuditTests : IAsyncLifetime
         Assert.True(result.Good, result.Status);
         var rows = Rows();
         Assert.Equal(2, rows.Length);
-        Assert.Equal(["before", "Write", "anonymous", _host.EndpointUrl, client.ServerUri, "None", "None", $"nsu={Ns};i=1003", "", "Speed", "1.5", "7.25", ""],
+        Assert.Equal(["before", "Write", "anonymous", _host.EndpointUrl, client.ServerUri!, "None", "None", $"nsu={Ns};i=1003", "", "Speed", "1.5", "7.25", ""],
             [rows[0][2], rows[0][3], rows[0][5], rows[0][6], rows[0][7], rows[0][8], rows[0][9], rows[0][10], rows[0][11], rows[0][12], rows[0][13], rows[0][14], rows[0][15]]);
         Assert.Equal(("after", "Good"), (rows[1][2], rows[1][15]));
     }
