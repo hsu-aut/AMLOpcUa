@@ -26,16 +26,19 @@ What changes for you after the update, beyond the new commands:
   document until you switch it off in **Settings ▾**.
 - **Secure is kept for each server.** The one switch **Secure** that was saved for all servers is no
   longer read: it is ticked for every address except a server you connected without security before.
-  Before a connection without security the plugin asks once ("Connect without security?"); **Find
-  servers** no longer unticks it.
+  It follows an address chosen (picked from the list, taken from **Find servers**, connected by
+  **Connect all**), not one being typed. Before a connection without security the plugin asks once
+  ("Connect without security?"); the discovery data of **Find servers** no longer unticks it.
 - **Write log.** Every value written, method called and alarm acknowledged goes into
   `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv` (**Settings ▾ › Open write log**). When the
   log cannot be written, nothing is written to the plant.
 - **Write model values** asks once before writing, stops at the first value the server refuses
   (untick **Stop at the first refusal** to try each) and can be stopped between two values. Values
-  outside their EURange, InstrumentRange or the model's limit are no longer ticked by themselves.
+  outside their EURange, InstrumentRange or the model's limit, or whose unit differs from the plant's,
+  are no longer ticked by themselves.
 - **Administrators** can lock writing, method calls, acknowledging, connections without security and
-  serving to the network with `%ProgramData%\AMLOpcUa\policy.json` (manual, For administrators).
+  serving to the network with `%ProgramData%\AMLOpcUa\policy.json` (manual, For administrators). A
+  file with a key the plugin does not know locks everything.
 - **`uaaml`** refuses `--accept` together with `--user`; give the server's fingerprint instead:
   `--accept=<sha256>`.
 - **Files.** The log moved to `%LOCALAPPDATA%\AMLOpcUa\logs`; the old `%TEMP%\opcua-plugin` can be
@@ -138,24 +141,36 @@ What changes for you after the update, beyond the new commands:
   UTF-8, only appended to, never rolled away or deleted. **Settings ▾ › Open write log** opens the folder.
 - **Ranges before writing**: **Write value…** shows the unit, the EURange and the InstrumentRange the
   server states (OPC 10000-8) and the limits the document sets for the variable; a value outside is
-  asked about a second time, naming the range and the unit. **Write model values** marks the rows
-  outside and leaves them unticked.
-- **Write model values** asks once ("Write 4 value(s) to ST30 (opc.tcp://…)?"), writes one value after
-  another with **Stop** between them, has **Stop at the first refusal** (on), and says how many were
-  written, refused and not attempted.
+  asked about a second time, naming the range and the unit; NaN and infinite numbers are outside every
+  range. A unit the document gives the bound attribute that differs from the server's is said, and a
+  limit of the model is shown in its own attribute's unit. **Write model values** has a column Unit,
+  marks the rows outside or in another unit and leaves them unticked. Ranges that could not be read are
+  said in both windows.
+- **Write model values** asks once ("Write 4 value(s) to ST30 (opc.tcp://…)?", with how many values each
+  element gets), writes one value after another with **Stop** between them, has **Stop at the first
+  refusal** (on), and says how many were written, refused, not attempted and without an answer.
+- **A write without answer** (a timeout, a closed channel or connection) is logged as `Unknown (<code>):
+  may have reached the plant`, not as refused; **Write value…** says so and reads the value back,
+  **Write model values** notes it in the row and shows the plant's value read again. A write that never
+  went out is logged as `Not sent`.
 - **Administrator lock**: `%ProgramData%\AMLOpcUa\policy.json` with `allowWrite`, `allowCall`,
   `allowAcknowledge`, `allowInsecure` and `allowNetworkServe`, read when the editor starts and at each
   `uaaml` run. Locked commands are greyed with "Locked by your administrator (policy.json)", and the
-  library refuses them itself. A file that cannot be read locks all five and says why in the log.
+  library refuses them itself. A file that cannot be read (also where its folder may not be listed) or
+  that has an unknown key locks all five; what is wrong is shown on the greyed commands and in the
+  status line. Code using the library can add locks, never loosen the machine's.
 - `uaaml … --accept=<sha256>` trusts exactly the server certificate with that SHA-256 fingerprint for
   one run (colons optional); an unknown certificate is named with its fingerprint in the error.
 
 ### Changed
 
-- **Secure** is remembered for each server, never as a default for the others: it follows the address
-  typed or picked, ticked unless that server was connected without security before. **Find servers**
-  ticks it for a secured endpoint and never unticks it; the status line says when the endpoint taken is
-  not secured.
+- **Secure** is remembered for each server, never as a default for the others: it follows an address
+  chosen (picked, taken from **Find servers**, connected by **Connect all**), ticked unless that server
+  was connected without security before; typing leaves it as it is. **Find servers** ticks it for a
+  secured endpoint and unticks it only for a server remembered as unsecured; the status line says when
+  the endpoint taken is not secured.
+- Declining a connection without security, and a connection the administrator locked, are told plainly
+  in the status line, not as errors.
 - **Let assistants read bound values** is off for a new installation; an existing settings file keeps
   its value.
 - The password box is emptied once a connection succeeded.
@@ -247,6 +262,9 @@ What changes for you after the update, beyond the new commands:
 - `uaaml` refuses `--accept` (trust any certificate) together with `--user`, so a password never goes
   to a server whose certificate nobody checked.
 - A write, call or acknowledgement whose row in the write log cannot be written is not sent.
+- The two rows of one write stay together in one file of the write log, and the programs of a Windows
+  session append through a named mutex; a failure after a write was sent never surfaces as an error of
+  the write.
 - The policy's locks are kept by the client library and the servers themselves, not only by greyed
   commands: a locked write, call or acknowledgement throws, a server asked to listen on the network
   while that is locked does not start.

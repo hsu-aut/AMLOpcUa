@@ -795,11 +795,13 @@ selected so far. Background: [servers](server.md).
    rather than used unsecured. Untick **Secure** to allow an unsecured
    endpoint. A user name and password are never sent over an unsecured
    connection. **Secure** belongs to the server: unticked for a server and
-   connected, it is unticked again when you type or pick that server's
-   address, and ticked for any other address. Before a connection that is
+   connected, it is unticked again when you pick that server's address from
+   the list (or its full address matches one there), take it from **Find
+   servers**, or connect it with **Connect all**; any other address picked
+   ticks it. While you type, **Secure** stays as you set it. Before a connection that is
    neither signed nor encrypted the plugin asks once ("Connect without
    security?"), also for **Add server…** and **Connect all**; **Cancel**
-   does not connect. Where the administrator locked connections without
+   does not connect, and the status line says so. Where the administrator locked connections without
    security, **Secure** stays ticked and greyed (see
    [For administrators](#for-administrators-lock-and-write-log)).
 4. Click **Connect**, or press Enter in the box.
@@ -1413,7 +1415,17 @@ A value outside the EURange, the InstrumentRange or a limit of the model is
 not refused (a plant may need it), but asked about a second time: "5000 1/min
 is outside the EURange 0 to 3000 1/min. Write it anyway?" names each range and
 the unit; **Cancel** keeps the dialog open. Each element of an array is
-checked. A range a PLC leaves unset (0 to 0) is not judged. Every write, call
+checked. `NaN` and infinite numbers lie outside every range. A range a PLC
+leaves unset (0 to 0) is not judged. When the ranges cannot be read, the dialog
+says so in red: the value is then not checked against them. The dialog shows
+the unit the server states; where an element of the document bound to the
+variable gives another unit (its attribute's `Unit`, compared by UNECE code,
+else as text), "Unit in the model: mm, not the plant's m" says so. A limit of
+the model is shown in its own attribute's unit, not the server's. When no answer
+comes (the request timed out, the connection broke), the value may be on the
+plant: the status line says "No answer from the server … the value may have
+reached the plant" and what the variable reads now, where the server answers.
+Every write, call
 and acknowledgement goes into the [write log](#the-write-log); when the log
 cannot be written, nothing is sent and the status line says why. When the server refuses the
 value, the status line shows its status code, such as `BadTypeMismatch` or
@@ -1460,19 +1472,29 @@ and in the plant, and a note:
 | another element bound to it holds another value | cannot be | several elements bound to one variable hold different values, also where one of them is no value of the variable's type, which the row then says too: which one the plant is to get is yours to settle in the model |
 | the variable cannot be read | cannot be | the server has no such variable, or the binding names a namespace it lacks, with the status code |
 | the plant's value cannot be read | no, can be ticked | the server knows the variable but answered the read with its status code |
-| outside the EURange 0 to 3000 1/min (or the InstrumentRange, or the model's limit) | no, can be ticked | the model's value lies outside a range the server states or a limit the document sets; tick it to write it all the same |
+| outside the EURange 0 to 3000 1/min (or the InstrumentRange, or the model's limit) | no, can be ticked | the model's value lies outside a range the server states or a limit the document sets (NaN and infinite numbers always); tick it to write it all the same |
+| unit differs: model mm, plant m | no, can be ticked | the attribute's `Unit` is not the unit the server states (EngineeringUnits): the number would mean another quantity |
+
+The column **Unit** shows the unit the server states. When the ranges could not
+be read, a red line above the table says the values are not checked against
+them.
 
 While the window is open the status line says how many of the values
 differ from the plant's. The line below counts what will be written.
 **Write** asks once, "Write 4 value(s) to ST30 (opc.tcp://plc-st30:4840)?",
-naming how many of them lie outside their range, then writes the ticked rows
+naming how many of them lie outside their range or in another unit, and below
+how many each element gets (`Plant/ST30/Drilling: 3`, at most eight lines),
+then writes the ticked rows
 one after another; a PLC may act on each at once. While it writes, the line
 below counts them and **Cancel** becomes **Stop**: it stops between two values,
 the value being written still gets its answer. **Stop at the first refusal**
 (on by default) leaves the values after one the server refuses alone. The
 window then stays open, compares again and notes for each row written
 `written` or why the server refused it (`refused: the server does not let it
-be written`, or its status code), and `not attempted` for those left. The line
+be written`, or its status code), `no answer (BadRequestTimeout): may have
+reached the plant` for a value whose answer was lost (the column **In the
+plant**, read again, shows what it holds now), and `not attempted` for those
+left. The line
 below and the status line say how many were written, refused and not
 attempted, and why it stopped; closed without writing, that nothing was
 written. While the window is open the status line says how many values differ
@@ -1485,8 +1507,11 @@ Every value written, method called and alarm acknowledged from this computer
 leaves two rows in `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv`: one
 before it goes to the server and one with the server's answer. A crash or a
 lost connection in between still leaves the first, so a write that may have
-reached the plant is never missing. **Write model values** leaves two rows for
-each value. **Settings ▾ › Open write log** opens the folder. `uaaml` writes no
+reached the plant is never missing. The two rows of one write share an `Id`
+and stand in the same file (the row after follows its row before, also into
+last month's file). **Write model values** leaves two rows for each value.
+Programs of this Windows session (several editors, `uaaml`) take turns through a
+named mutex, so rows never mix. **Settings ▾ › Open write log** opens the folder. `uaaml` writes no
 values into a plant.
 
 | Column | Holds |
@@ -1504,7 +1529,7 @@ values into a plant.
 | `DisplayName` | the node's name; for an alarm, its condition |
 | `OldValue` | the value read just before writing, as AML writes it; empty for calls and acknowledgements, and when the server gave no good value |
 | `NewValue` | the value written; for a call the arguments (`Factor=2`); for an acknowledgement the comment |
-| `Status` | empty before; after, the server's status code (`Good`, `BadUserAccessDenied`), or `Unknown: …` when no answer came |
+| `Status` | empty before; after, the server's status code (`Good`, `BadUserAccessDenied`); `Unknown (BadRequestTimeout): may have reached the plant` when the answer was lost (a timeout, a closed channel or connection); `Not sent (the session was closed)` when it never went out |
 
 The file is comma separated (RFC 4180) and UTF-8 for every language, so a
 spreadsheet in German opens it with **Data › From Text/CSV**. A text that
@@ -1540,22 +1565,28 @@ give users read access only):
 | `allowWrite` | **Write value…** and **Write model values to the plant…** |
 | `allowCall` | **Call method…** |
 | `allowAcknowledge` | **Acknowledge…** of an alarm |
-| `allowInsecure` | connections without security (MessageSecurityMode None) to other computers; **Secure** stays ticked and greyed. The practice plant and servers on this computer (`localhost`, `127.0.0.1`, `::1`) are still reached, their traffic never leaves it |
+| `allowInsecure` | connections without security (MessageSecurityMode None) to other computers; **Secure** stays ticked and greyed, also in **Connect all**. The practice plant and servers on this computer (`localhost`, `127.0.0.1`, `::1`) are still reached: whatever listens there is trusted, including a gateway, a tunnel or a port forward on this computer that carries the traffic on to another one |
 | `allowNetworkServe` | **to the network** for the document server, the live values page and the Asset Administration Shell, and `uaaml serve --network` |
 
 A key left out is allowed; without the file everything is. The plugin reads the
 file when the editor starts, `uaaml` at each run; the log names what it locks.
 Locked commands are greyed with the tooltip "Locked by your administrator
-(policy.json)". The library itself refuses a locked write, call or
-acknowledgement, so no other way around the greyed commands writes anyway.
+(policy.json)"; where the file itself is at fault, the tooltip and the status
+line say what ("Locked: policy.json has an unknown key 'allowWrites'"). The
+library itself refuses a locked write, call or acknowledgement, so no other way
+around the greyed commands of this product writes anyway; code using the library
+can add locks, never take one away.
 Comments and a comma after the last entry are allowed. A file that cannot be
-read (no JSON, no access) locks all five, and the log says why: whoever put it
-there wanted restrictions, and a typing error must not open them silently. A
-key whose value is neither `true` nor `false` locks its action. A key the
-plugin does not know is named in the log and locks nothing.
+read (no JSON, no access, also where its folder may not be listed) locks all
+five, and so does a key the plugin does not know (`allowWrites`): whoever put
+the file there wanted restrictions, and a typing error must not open them
+silently. A key whose value is neither `true` nor `false` locks its action.
 
-The policy decides what this computer may do; what a user may write on the
-plant is decided by the plant's user rights. Use both. The
+The lock is a guard rail for this product, not a security boundary: a user may
+run another OPC UA client that ignores it. What a user may change on the plant
+is decided by the plant's user rights.
+
+Use both. The
 [write log](#the-write-log) lies in each user's profile and the user can delete
 it; where the record must be kept beyond the user's reach, collect the files
 centrally (a logon or backup script). More in [security.md](security.md).
@@ -2303,7 +2334,10 @@ secured by default; `--insecure` allows an unsecured endpoint.
 `--accept=<sha256>` trusts the server certificate with that SHA-256
 fingerprint for one run, as the error of a first try or the plugin's dialog
 "Trust this server?" shows it (colons optional); any other unknown certificate
-is still refused. `--accept` alone trusts whatever certificate the server shows
+is still refused. The pin forgives only that the certificate is unknown (or
+its issuer missing): one that is expired, names another host or whose
+revocation cannot be checked is still refused. `--accept` alone trusts whatever
+certificate the server shows
 and is refused together with `--user`, whose password would go to it.
 `uaaml` obeys the administrator's [policy](#for-administrators-lock-and-write-log)
 as the plugin does. `--user <name>` logs in;

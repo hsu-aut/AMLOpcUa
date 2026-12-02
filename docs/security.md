@@ -68,7 +68,7 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
 
 | Setting | Default | Why |
 |---|---|---|
-| **Secure** when connecting | on, for each server; off only for a server you connected without security before | A server is reached over a signed and encrypted channel when it offers one; unticking it for one server never unticks it for others, and **Find servers** never unticks it |
+| **Secure** when connecting | on, for each server; off only for a server you connected without security before | A server is reached over a signed and encrypted channel when it offers one; unticking it for one server never unticks it for others. It follows an address chosen (picked from the list, taken from **Find servers**, connected by **Connect all**), not one being typed; **Find servers** unticks it only for a server you connected without security before, never because of what the discovery server lists |
 | A connection without security | asked for once per connection ("Connect without security?") | Nobody connects in clear text without seeing it |
 | A server certificate this computer does not know | asked for, with its SHA-256 fingerprint; trusted, exactly that one is kept | Trust on first use; compare the fingerprint with the one the server's administrator gives |
 | Practice plant, document server, live page, AAS server | on this computer only | Nothing reaches the network unless you tick it |
@@ -103,8 +103,9 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
 
   `allowWrite` locks **Write value…** and **Write model values**, `allowCall` **Call method…**,
   `allowAcknowledge` **Acknowledge…**, `allowInsecure` connections without security to other
-  computers (servers on this computer, such as the practice plant, are still reached; their traffic
-  stays on it), `allowNetworkServe` serving to the network (document server, NodeSet server, live
+  computers (servers on this computer, such as the practice plant, are still reached: whatever
+  listens on `localhost`, `127.0.0.1` or `::1` is trusted, a gateway, tunnel or port forward on this
+  computer included, which may carry the traffic on unsecured), `allowNetworkServe` serving to the network (document server, NodeSet server, live
   page, AAS server). A key left out is allowed; no file, everything is. The plugin reads the file
   when the editor starts, `uaaml` at each run, and the log names what it locks. Locked commands are
   greyed with "Locked by your administrator (policy.json)"; the client library refuses a locked
@@ -112,14 +113,22 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
   around the greyed commands gets through. Comments and a trailing comma are allowed. **A file that
   cannot be read** (no JSON, no access) **locks all five**, and the log says why: whoever put the file
   there wanted restrictions, and a typing error must not open them silently. A key that is neither
-  `true` nor `false` locks its action; an unknown key is named in the log and locks nothing. Give
-  users read access to the file only. The policy says what this computer may do; what a user may
+  `true` nor `false` locks its action; an unknown key (`allowWrites`) locks all five as well. What
+  is wrong with the file is shown on the greyed commands and in the status line, not only in the
+  log. A file that cannot be opened counts as unreadable, not as absent; only a file that is not
+  there is no policy. Code using the library can add locks to the machine's policy, never loosen
+  it. Give users read access to the file only. The lock is a guard rail for this product, not a
+  security boundary: another OPC UA client on the same computer ignores it. The policy says what this computer may do; what a user may
   change on the plant stays with the plant's user rights.
 - **Write log.** Each value written, method called and alarm acknowledged leaves a row before it is
   sent and a row with the server's answer in `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv`
   (time UTC, Windows user, OPC UA user, endpoint, ServerUri, security mode and policy, NodeId, display
   name, value before, value written, status). The row before is what a crash or a lost connection
-  leaves; a write whose row before cannot be written is not sent. The plugin and `uaaml` only append;
+  leaves; a write whose row before cannot be written is not sent. A write whose answer was lost (a
+  timeout, a closed channel or connection) is logged as `Unknown (<code>): may have reached the
+  plant`, and the plugin says so and reads the value back; one that never went out as `Not sent`.
+  The two rows share an `Id` and one file; processes of a session take turns through a named mutex
+  (`Local\AMLOpcUa.WriteAudit.<hash of the folder>`). The plugin and `uaaml` only append;
   they never roll the file away or delete it. A file held open by a spreadsheet is continued in
   `writes-YYYY-MM.2.csv`. The file lies in the user's profile and the user can delete it: where the
   record must be kept beyond the user's reach, collect it centrally (a logon, logoff or backup
@@ -135,7 +144,9 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
   is not opened.
 - User and password are sent only over a secured channel; the CLI refuses `--user` with an
   unsecured endpoint, and `--user` together with `--accept`, which would trust any certificate the
-  server shows. `--accept=<sha256>` trusts exactly the certificate with that fingerprint, for one run.
+  server shows. `--accept=<sha256>` trusts exactly the certificate with that fingerprint, for one run,
+  and only where it is unknown or its issuer missing: expired, misnamed or of unknown revocation, it
+  is still refused.
 - Passwords are never stored, neither in the settings nor in the log.
 
 ## Third-party components
