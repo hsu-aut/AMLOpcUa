@@ -130,9 +130,12 @@ minor versions.
   ModellingRule, placeholders included) through the reference that holds it;
   the export by Annex A writes that reference and the ParentNodeId back. The
   models whose AML library the OPC Foundation publishes (UA, DI, Safety and
-  the three UAFX models) are left as published, so documents keep the class
-  paths and IDs every other tool uses; elsewhere the import follows Annex A,
-  A.1.
+  the three UAFX models) are left as published, a deliberate deviation from
+  Annex A, A.1, for two reasons: documents keep the class paths and IDs of
+  the published signed libraries that every other tool uses, and applied to
+  them the rule would grow the base library from about 38 to 114 MB in every
+  conversion (14 555 class elements more, mostly expanded placeholders).
+  Elsewhere the import follows A.1.
 
 ## [0.5.3] - 2026-11-21
 
