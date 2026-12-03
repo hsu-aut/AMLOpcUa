@@ -78,6 +78,34 @@ public class BrowseNextTests : IAsyncLifetime
         Assert.Equal(plain.Checked, again.Checked);
         Assert.Contains("cut off", ex.Message);
     }
+
+    [Fact]
+    public async Task Ten_browses_at_once_each_get_the_whole_list_from_a_PLC_keeping_five_continuation_points()
+    {
+        // Review of P2b, M8: the sixth Browse at once was answered BadNoContinuationPoints and failed.
+        var lists = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => _client.BrowseAsync(LargePlant.Station(1))));
+
+        Assert.All(lists, list => Assert.Equal(25, list.Count));
+    }
+
+    [Fact]
+    public async Task A_first_browse_refused_for_want_of_continuation_points_is_made_again_once()
+    {
+        var refusing = UaClient.Over(RefusingSession.Over(_client.Session, refusals: 1), _client.EndpointUrl);
+
+        Assert.Equal(25, (await refusing.BrowseAsync(LargePlant.Station(1))).Count);
+    }
+
+    [Fact]
+    public async Task A_client_browses_at_most_three_nodes_at_once()
+    {
+        var counting = RefusingSession.Over(_client.Session, refusals: 0);
+        var client = UaClient.Over(counting, _client.EndpointUrl);
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => client.BrowseAsync(LargePlant.Station(1))));
+
+        Assert.InRange(((RefusingSession)(object)counting).Most, 1, 3);
+    }
 }
 
 /// <summary>A session whose first BrowseNext calls answer BadContinuationPointInvalid, as a PLC that dropped the point.</summary>
@@ -109,5 +137,55 @@ public class DroppingSession : DispatchProxy
         }
         try { return targetMethod.Invoke(Inner, args); }
         catch (TargetInvocationException ex) when (ex.InnerException != null) { throw ex.InnerException; }
+    }
+}
+
+/// <summary>
+/// A session that passes every call on, except that the first Browse calls are answered BadNoContinuationPoints, as a PLC
+/// out of continuation points answers; it counts how many browses run at once (from Browse until the list is whole).
+/// </summary>
+public class RefusingSession : DispatchProxy
+{
+    public ISession Inner { get; set; } = null!;
+    public int Refusals;
+    private int _now;
+    public int Most;
+
+    public static ISession Over(ISession inner, int refusals)
+    {
+        var proxy = Create<ISession, RefusingSession>();
+        var refusing = (RefusingSession)(object)proxy;
+        refusing.Inner = inner;
+        refusing.Refusals = refusals;
+        return proxy;
+    }
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        if (targetMethod!.Name == nameof(ISession.BrowseAsync) && targetMethod.ReturnType == typeof(Task<BrowseResponse>))
+        {
+            if (Interlocked.Decrement(ref Refusals) >= 0)
+                return Task.FromResult(new BrowseResponse
+                {
+                    ResponseHeader = new ResponseHeader(),
+                    Results = new BrowseResultCollection { new BrowseResult { StatusCode = StatusCodes.BadNoContinuationPoints, References = new ReferenceDescriptionCollection() } },
+                    DiagnosticInfos = new DiagnosticInfoCollection(),
+                });
+            return Counted((Task<BrowseResponse>)targetMethod.Invoke(Inner, args)!);
+        }
+        try { return targetMethod.Invoke(Inner, args); }
+        catch (TargetInvocationException ex) when (ex.InnerException != null) { throw ex.InnerException; }
+    }
+
+    private async Task<BrowseResponse> Counted(Task<BrowseResponse> browse)
+    {
+        var now = Interlocked.Increment(ref _now);
+        lock (this) Most = Math.Max(Most, now);
+        try
+        {
+            await Task.Delay(100);
+            return await browse;
+        }
+        finally { Interlocked.Decrement(ref _now); }
     }
 }

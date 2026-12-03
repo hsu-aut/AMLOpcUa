@@ -50,7 +50,9 @@ Details of the AAS runs: [aas.md](aas.md).
   lost connection: nothing is read or written until the table is read again and the subscriptions
   are made anew with it, which happens by itself.
 - **Browsing.** A server that drops a continuation point while a large folder is read has the browse
-  made again once; dropped again, the folder says so instead of showing a shorter list.
+  made again once; dropped again, the folder says so instead of showing a shorter list. A client
+  browses at most three nodes at once, and a browse the server refuses for want of continuation
+  points (BadNoContinuationPoints) is asked again once a moment later.
 - **Certificates for another host.** The OPC UA stack's client does not refuse a server certificate
   that names another host than the one connected to. AMLOpcUa checks it itself on secured
   connections: such a certificate is never accepted unasked (`--accept`; pin it with

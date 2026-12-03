@@ -187,7 +187,7 @@ public static class ServerChecker
             // A continuation point the server dropped: browsed again once, and a list cut off twice fails the check
             // rather than counting children as missing (industry round P2b). A node the server does not let be
             // browsed has no children to check, as before.
-            var references = await UaClient.BrowseAllAsync(() => _s, null, browse, node.ToString(), ct, refusedIsEmpty: true).ConfigureAwait(false);
+            var references = await UaClient.BrowseAllAsync(() => _s, null, browse, node.ToString(), ct, refusedIsEmpty: true, gate: client.BrowseGate).ConfigureAwait(false);
             Take(references);
             return children;
 

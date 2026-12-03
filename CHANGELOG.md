@@ -244,6 +244,9 @@ What changes for you after the update, beyond the new commands:
 - **A namespace table that moved while connected** (a PLC program downloaded anew) was only logged; reads and
   writes went on with the old indexes, to other nodes. It is taken as a lost connection now: nothing is read or
   written until the restore has read the table again and made the subscriptions anew with it.
+- **Browsing a PLC that keeps few continuation points** (an S7-1500 five per session) failed with
+  BadNoContinuationPoints when several folders were opened at once. A client browses at most three nodes at
+  once now, and a browse refused so is asked again once a moment later.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

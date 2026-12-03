@@ -531,7 +531,7 @@ public sealed partial class UaClient : IAsyncDisposable
         var viewDescription = view == null ? null : new ViewDescription { ViewId = ToNodeId(view) };
         var items = new List<UaBrowseItem>();
         var seen = new Dictionary<UaNodeAddress, int>();
-        Add(await BrowseAllAsync(() => Online, viewDescription, browser, start.ToString(), ct).ConfigureAwait(false));
+        Add(await BrowseAllAsync(() => Online, viewDescription, browser, start.ToString(), ct, gate: BrowseGate).ConfigureAwait(false));
         return items;
 
         void Add(IEnumerable<ReferenceDescription> refs)
@@ -568,14 +568,39 @@ public sealed partial class UaClient : IAsyncDisposable
     /// given short (industry round P2b). Used by the client and the server check.
     /// </summary>
     internal static async Task<IReadOnlyList<ReferenceDescription>> BrowseAllAsync(Func<ISession> session, ViewDescription? view,
-        BrowseDescription browser, string what, CancellationToken ct, bool refusedIsEmpty = false)
+        BrowseDescription browser, string what, CancellationToken ct, bool refusedIsEmpty = false, SemaphoreSlim? gate = null)
+    {
+        // A few browses of a session at once: each may hold a continuation point until its list is whole (review of P2b, M8).
+        if (gate != null) await gate.WaitAsync(ct).ConfigureAwait(false);
+        try { return await BrowseAllUngatedAsync(session, view, browser, what, ct, refusedIsEmpty).ConfigureAwait(false); }
+        finally { gate?.Release(); }
+    }
+
+    /// <summary>How many browses of one session run at once: an S7-1500 keeps five continuation points per session.</summary>
+    internal const int ParallelBrowses = 3;
+
+    /// <summary>The browses of this client: at most <see cref="ParallelBrowses"/> at once.</summary>
+    internal SemaphoreSlim BrowseGate { get; } = new(ParallelBrowses, ParallelBrowses);
+
+    private static async Task<IReadOnlyList<ReferenceDescription>> BrowseAllUngatedAsync(Func<ISession> session, ViewDescription? view,
+        BrowseDescription browser, string what, CancellationToken ct, bool refusedIsEmpty)
     {
         var references = new List<ReferenceDescription>();
+        var outOfPoints = false;
         for (var attempt = 1; ; attempt++)
         {
             references.Clear();
             var response = await session().BrowseAsync(null, view, 0, new BrowseDescriptionCollection { browser }, ct).ConfigureAwait(false);
             var result = response.Results[0];
+            // The server has no continuation point left for this browse (another client's, or ours, still running):
+            // asked again once a moment later (review of P2b, M8).
+            if (result.StatusCode == StatusCodes.BadNoContinuationPoints && !outOfPoints)
+            {
+                outOfPoints = true;
+                attempt--;
+                await Task.Delay(NoContinuationPointsDelayMs, ct).ConfigureAwait(false);
+                continue;
+            }
             if (StatusCode.IsBad(result.StatusCode))
                 return refusedIsEmpty ? [] : throw new UaConnectionException($"Browsing {what} failed: {result.StatusCode}.");
             references.AddRange(result.References);
@@ -599,6 +624,9 @@ public sealed partial class UaClient : IAsyncDisposable
                 throw new UaConnectionException($"Browsing {what}: the server ended the list after {references.Count} reference(s) ({lost}), twice; it would be cut off. Try again later.");
         }
     }
+
+    /// <summary>How long a browse refused for want of continuation points waits before it is asked again.</summary>
+    internal const int NoContinuationPointsDelayMs = 250;
 
     private static bool EventReference(string referenceType) => referenceType is "HasEventSource" or "HasNotifier";
 
