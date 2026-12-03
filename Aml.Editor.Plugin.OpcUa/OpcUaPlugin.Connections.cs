@@ -339,6 +339,8 @@ public partial class OpcUaPlugin
                 UaRefusal.OtherServer => L.T("Not restored: another server answers here ({0})", state.Reason ?? ""),
                 UaRefusal.CertificateChanged => L.T("Not restored: the server's certificate changed"),
                 UaRefusal.Locked => L.T("Not restored: connections without security are locked by your administrator"),
+                UaRefusal.CertificateNotTrusted when state.CertificateProblem != CertificateProblem.None =>
+                    L.T("Not restored: the server's certificate {0} ({1})", ProblemShort(state.CertificateProblem), state.Reason ?? ""),
                 _ => L.T("Not restored: the server's certificate is not trusted ({0})", state.Reason ?? ""),
             },
             _ => null,
@@ -346,7 +348,18 @@ public partial class OpcUaPlugin
     }
 
     /// <summary>What the status line says when a connection is lost, back, or refused; null for the attempts between.</summary>
-    internal static string? ConnectionStateText(string server, UaConnectionState state) => state.Kind switch
+    /// <summary>What is wrong with a certificate, in a few words for the dot of a connection not restored.</summary>
+    private static string ProblemShort(CertificateProblem problem) => problem switch
+    {
+        CertificateProblem.TimeInvalid => L.T("is not valid now"),
+        CertificateProblem.IssuerMissing => L.T("is issued by a CA this computer does not know"),
+        CertificateProblem.RevocationListMissing => L.T("has no revocation list here"),
+        CertificateProblem.HostNameInvalid => L.T("was made for another host"),
+        CertificateProblem.Revoked => L.T("was revoked"),
+        _ => L.T("cannot be used"),
+    };
+
+    internal static string? ConnectionStateText(string server, UaConnectionState state, string? pkiRoot = null) => state.Kind switch
     {
         UaConnectionKind.Reconnecting when state.Attempt <= 1 =>
             L.T("Connection to {0} lost; it is being restored. Nothing has to be set up again.", server),
@@ -357,6 +370,9 @@ public partial class OpcUaPlugin
             UaRefusal.OtherServer => L.T("Another server answers at the address of {0} ({1}); the connection was not restored. Connect again to use it.", server, state.Reason ?? ""),
             UaRefusal.CertificateChanged => L.T("The certificate of {0} changed; the connection was not restored. Connect again to check the new one.", server),
             UaRefusal.Locked => L.T("The connection to {0} was not restored: connections without security are locked by your administrator.", server),
+            UaRefusal.CertificateNotTrusted when state.CertificateProblem != CertificateProblem.None =>
+                CertificateProblemText(state.CertificateProblem, server, state.ProblemCertificate, pkiRoot ?? new UaConnectOptions { EndpointUrl = "" }.PkiRoot)
+                + " " + L.T("The connection was not restored; connect again once that is done."),
             _ => L.T("The certificate of {0} is not trusted ({1}); the connection was not restored. Connect again to check it.", server, state.Reason ?? ""),
         },
         _ => null,
@@ -391,7 +407,7 @@ public partial class OpcUaPlugin
     {
         if (!Connected(client)) return;
         var name = NameOfServer(client);
-        if (ConnectionStateText(name, state) is { } text)
+        if (ConnectionStateText(name, state, ClientPkiRoot) is { } text)
         {
             if (state.Kind == UaConnectionKind.Refused)
                 PluginLog.Warn($"Connection to {name} ({client.EndpointUrl}) not restored: {state.Refusal} ({state.Reason}).");

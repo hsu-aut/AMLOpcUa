@@ -111,6 +111,45 @@ public class CertificateProblemTests
     }
 
     [Fact]
+    public async Task A_connection_refused_on_restore_for_an_expired_certificate_says_to_check_the_clock()
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-cert-").FullName;
+        var port = NodeSetServerFixture.FreePort();
+        var valid = Plc(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1));
+        NodeSetServerHost Start(X509Certificate2 certificate) => NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
+            new NodeSetServerOptions { Port = port, PkiRoot = Path.Combine(pki, "server"), Certificate = certificate, MinSessionTimeoutMs = 1000 }).GetAwaiter().GetResult();
+        var host = Start(valid);
+        var client = Path.Combine(pki, "client");
+        Put(client, "trusted", valid);
+        await using var connected = await UaClient.ConnectAsync(new UaConnectOptions
+        {
+            EndpointUrl = host.EndpointUrl, UseSecurity = true, PkiRoot = client, KeepAliveIntervalMs = 500, ReconnectPeriodMs = 250,
+            MaxReconnectPeriodMs = 1000, OperationTimeoutMs = 2500, SessionTimeoutMs = 4000,
+        });
+        try
+        {
+            // The PLC comes back with a certificate made while its clock was wrong.
+            await host.DisposeAsync();
+            for (var i = 0; i < 100 && connected.ConnectionState.Kind != UaConnectionKind.Reconnecting; i++) await Task.Delay(100);
+            var expired = Plc(DateTime.UtcNow.AddYears(-2), DateTime.UtcNow.AddDays(-1));
+            Put(client, "trusted", expired);
+            host = Start(expired);
+            for (var i = 0; i < 400 && connected.ConnectionState.Kind != UaConnectionKind.Refused; i++) await Task.Delay(100);
+
+            var state = connected.ConnectionState;
+            Assert.Equal((UaConnectionKind.Refused, CertificateProblem.TimeInvalid), (state.Kind, state.CertificateProblem));
+            var ex = await Assert.ThrowsAsync<UaConnectionException>(() => connected.ReadAsync(new OpcUaAml.Addressing.UaNodeAddress("http://opcfoundation.org/UA/", OpcUaAml.Addressing.UaIdType.Numeric, "2258")));
+            Assert.Contains("clock", ex.Message);
+            Assert.Contains("not restored", ex.Message);
+        }
+        finally
+        {
+            await host.DisposeAsync();
+            try { Directory.Delete(pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
     public void Each_problem_is_read_from_the_statuses_the_stack_gives()
     {
         CertificateProblem Of(params uint[] codes) => CertificateProblems.Of(codes.Select(c => new StatusCode(c)).ToList());

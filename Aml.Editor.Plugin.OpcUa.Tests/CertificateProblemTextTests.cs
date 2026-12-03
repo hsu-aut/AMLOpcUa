@@ -42,3 +42,28 @@ public class CertificateProblemTextTests
         Assert.DoesNotContain("stack text", Text(CertificateProblem.Invalid, false));
     }
 }
+
+/// <summary>Industry round P2b: a connection not restored for its certificate says what is wrong with it, not only the status.</summary>
+public class CertificateRefusalTextTests
+{
+    [Fact]
+    public void A_connection_not_restored_for_a_certificate_not_valid_now_says_to_check_the_clock()
+    {
+        var before = L.German;
+        L.German = false;
+        try
+        {
+            var state = new UaConnectionState(UaConnectionKind.Refused, new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc))
+            {
+                Refusal = UaRefusal.CertificateNotTrusted, Reason = "BadCertificateTimeInvalid", CertificateProblem = CertificateProblem.TimeInvalid,
+            };
+
+            var text = OpcUaPlugin.ConnectionStateText("ST20", state, @"C:\pki");
+
+            Assert.StartsWith("The certificate of ST20 is not valid now. Check the clock of the PLC", text);
+            Assert.EndsWith("The connection was not restored; connect again once that is done.", text);
+            Assert.Equal("Not restored: the server's certificate is not valid now (BadCertificateTimeInvalid)", OpcUaPlugin.ConnectionTip(state));
+        }
+        finally { L.German = before; }
+    }
+}

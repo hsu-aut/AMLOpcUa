@@ -86,6 +86,12 @@ public sealed record UaConnectionState(UaConnectionKind Kind, DateTime SinceUtc)
     /// <summary>Refused: why.</summary>
     public UaRefusal Refusal { get; init; }
 
+    /// <summary>Refused for the server's certificate: what is wrong with it beyond its not being trusted (P2b).</summary>
+    public CertificateProblem CertificateProblem { get; init; }
+
+    /// <summary>Refused for the server's certificate: the certificate it showed when connected, for the text.</summary>
+    public ServerCertificate? ProblemCertificate { get; init; }
+
     /// <summary>Whether the server answers: not while reconnecting, nor once refused.</summary>
     public bool Reachable => Kind is UaConnectionKind.Connected or UaConnectionKind.Restored;
 }
@@ -120,6 +126,9 @@ public sealed partial class UaClient
 
     /// <summary>Who answered when the client connected: a new session must be with the same server.</summary>
     private string? _serverUriAtConnect, _applicationUriAtConnect, _certificateAtConnect;
+
+    /// <summary>The server's certificate when connected, for what a refusal of it says.</summary>
+    private byte[]? _certificateRawAtConnect;
 
     private Timer? _recheck;
 
@@ -171,6 +180,7 @@ public sealed partial class UaClient
         _serverUriAtConnect = session.ServerUris.Count > 0 ? session.ServerUris.GetString(0) : null;
         _applicationUriAtConnect = session.Endpoint?.Server?.ApplicationUri;
         _certificateAtConnect = Thumbprint(session.Endpoint?.ServerCertificate);
+        _certificateRawAtConnect = session.Endpoint?.ServerCertificate is { Length: > 0 } raw ? raw : null;
         session.KeepAliveInterval = options.KeepAliveIntervalMs;
         session.KeepAlive += OnKeepAlive;
         // Every session the stack makes anew is made by this factory: it is checked there before it is used.
@@ -210,6 +220,10 @@ public sealed partial class UaClient
         UaRefusal.OtherServer => $"Another server answers at {EndpointUrl} ({state.Reason}); the connection was not restored. Connect again to use it.",
         UaRefusal.CertificateChanged => $"The certificate of the server at {EndpointUrl} changed; the connection was not restored. Connect again to check the new one.",
         UaRefusal.Locked => $"Connections without security to {EndpointUrl} are locked by your administrator; the connection was not restored.",
+        // What is wrong with the certificate, where trusting it would not help (P2b).
+        UaRefusal.CertificateNotTrusted when state.CertificateProblem != CertificateProblem.None =>
+            CertificateProblems.Text(state.CertificateProblem, EndpointUrl, state.ProblemCertificate, _options.PkiRoot, DateTime.UtcNow) +
+            " The connection was not restored; connect again once that is done.",
         _ => $"The certificate of the server at {EndpointUrl} is not trusted ({state.Reason}); the connection was not restored. Connect again to check it.",
     };
 
@@ -383,7 +397,7 @@ public sealed partial class UaClient
     }
 
     /// <summary>The connection is not restored, for good: the handler stops, requests fail saying why.</summary>
-    private void Refuse(UaRefusal refusal, string found)
+    private void Refuse(UaRefusal refusal, string found, CertificateProblem problem = CertificateProblem.None)
     {
         ReconnectHandler? handler;
         lock (_stateLock)
@@ -400,9 +414,12 @@ public sealed partial class UaClient
         current.KeepAlive -= OnKeepAlive;
         _ = Task.Run(() => DisposeQuietly(current));
         UaConnectionState? refused = null;
+        // The certificate shown when connected names the issuer, which a PLC keeps; its dates are not those of the one refused now.
+        var shown = problem is CertificateProblem.None or CertificateProblem.TimeInvalid || _certificateRawAtConnect == null
+            ? null : ServerCertificate.From(_certificateRawAtConnect);
         SetState(s => refused = new UaConnectionState(UaConnectionKind.Refused, DateTime.UtcNow)
         {
-            Attempt = s.Attempt, Reason = found, Refusal = refusal,
+            Attempt = s.Attempt, Reason = found, Refusal = refusal, CertificateProblem = problem, ProblemCertificate = shown,
         });
         if (refused != null) Log($"{EndpointUrl}: {RefusalText(refused)}");
     }
@@ -838,7 +855,7 @@ public sealed partial class UaClient
             }
             catch (Exception ex) when (CertificateStatus(ex) is { } status)
             {
-                client.Refuse(UaRefusal.CertificateNotTrusted, status);
+                client.Refuse(UaRefusal.CertificateNotTrusted, status, CertificateProblems.Of(CertificateProblems.Statuses(ex)));
                 throw;
             }
             if (await client.CheckRecreatedSessionAsync(fresh).ConfigureAwait(false) is { } refusal)
