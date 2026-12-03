@@ -144,7 +144,7 @@ public static class SecurityChecker
         if (applicationUri != null && !c.Uris.Any(u => string.Equals(u, applicationUri, StringComparison.Ordinal)))
             findings.Add(Finding.Of(Rules.SecurityUriMismatch, Severity.Warning, at, null, FindingTexts.SecurityUriMismatch, applicationUri,
                 c.Uris.Count == 0 ? "-" : string.Join(", ", c.Uris)));
-        if (Uri.TryCreate(url, UriKind.Absolute, out var parsed) && !Names(c, parsed.Host))
+        if (Uri.TryCreate(url, UriKind.Absolute, out var parsed) && !Names(c, parsed.Host, Resolve))
             findings.Add(Finding.Of(Rules.SecurityHostMismatch, Severity.Warning, at, null, FindingTexts.SecurityHostMismatch, parsed.Host,
                 string.Join(", ", c.DnsNames.Concat(c.IpAddresses).DefaultIfEmpty("-"))));
     }
@@ -207,14 +207,17 @@ public static class SecurityChecker
     private static readonly string[] Loopback = ["localhost", "127.0.0.1", "::1"];
 
     /// <summary>
-    /// Whether the certificate names <paramref name="host"/> as clients see it (the stack's
-    /// CertificateValidator.FindDomain): DNS names and IP addresses in one list, without case;
-    /// loopback names and this computer's name alike; the first label of a full name.
+    /// Whether the certificate names <paramref name="host"/> as clients see it (review of P2b, I4): an IP address against
+    /// the certificate's IP addresses (an IPv6 zone left out); a name against its DNS names, the same name, its short form
+    /// ("plc1" for "plc1.plant.local", either way, where no other label differs) or a wildcard for its first label
+    /// (RFC 6125); and, with <paramref name="resolve"/>, the addresses the name resolves to against its IP addresses
+    /// (TIA Portal makes certificates with IP addresses only). Loopback names and this computer's name alike.
     /// </summary>
-    internal static bool Names(CertificateInfo c, string host)
+    internal static bool Names(CertificateInfo c, string host, Func<string, IReadOnlyList<IPAddress>>? resolve = null)
     {
-        host = host.Trim('[', ']');
-        var names = c.DnsNames.Concat(c.IpAddresses).ToList();
+        host = WithoutZone(host.Trim('[', ']')).TrimEnd('.');
+        var addresses = c.IpAddresses.Concat(c.DnsNames).Select(Address).Where(a => a != null).Select(a => a!).ToList();
+        var names = c.DnsNames.Where(n => Address(n) == null).Select(n => n.TrimEnd('.')).ToList();
         var candidates = new List<string> { host };
         if (Loopback.Contains(host, StringComparer.OrdinalIgnoreCase))
         {
@@ -226,14 +229,65 @@ public static class SecurityChecker
             }
             catch (System.Net.Sockets.SocketException) { /* the loopback names stay */ }
         }
-        if (!IPAddress.TryParse(host, out _) && host.Contains('.')) candidates.Add(host.Split('.')[0]);
         foreach (var candidate in candidates)
-        foreach (var name in names)
         {
-            if (string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase)) return true;
-            if (IPAddress.TryParse(candidate, out var a) && IPAddress.TryParse(name, out var b) && a.Equals(b)) return true;
+            if (Address(candidate) is { } ip)
+            {
+                if (addresses.Any(a => a.Equals(ip))) return true;
+                continue;
+            }
+            if (names.Any(n => NameFits(n, candidate))) return true;
         }
-        return false;
+        if (resolve == null || addresses.Count == 0 || Address(host) != null) return false;
+        IReadOnlyList<IPAddress> resolved;
+        try { resolved = resolve(host); }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or ArgumentException) { return false; }
+        return resolved.Select(a => Plain(a)).Any(r => addresses.Any(a => a.Equals(r)));
+    }
+
+    /// <summary>The addresses a host name resolves to; none where it does not resolve.</summary>
+    internal static IReadOnlyList<IPAddress> Resolve(string host)
+    {
+        try { return Dns.GetHostAddresses(host); }
+        catch (System.Net.Sockets.SocketException) { return []; }
+    }
+
+    private static string WithoutZone(string host)
+    {
+        var zone = host.IndexOf('%');
+        return zone >= 0 && host.Contains(':') ? host[..zone] : host;
+    }
+
+    /// <summary>An address without its IPv6 zone, an IPv4 address mapped into IPv6 as IPv4; null for a name.</summary>
+    private static IPAddress? Address(string text) =>
+        IPAddress.TryParse(WithoutZone(text.Trim('[', ']')), out var a) ? Plain(a) : null;
+
+    private static IPAddress Plain(IPAddress a)
+    {
+        if (a.IsIPv4MappedToIPv6) return a.MapToIPv4();
+        if (a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && a.ScopeId != 0) return new IPAddress(a.GetAddressBytes());
+        return a;
+    }
+
+    /// <summary>
+    /// Whether a DNS name of a certificate fits a host name: the same; a wildcard for exactly the first label, the rest
+    /// having two labels at least ("*.plant.local", not "*.local"); or one the short form of the other.
+    /// </summary>
+    private static bool NameFits(string named, string host)
+    {
+        if (string.Equals(named, host, StringComparison.OrdinalIgnoreCase)) return true;
+        if (named.StartsWith("*.", StringComparison.Ordinal))
+        {
+            var rest = named[2..];
+            var dot = host.IndexOf('.');
+            return rest.Contains('.') && dot > 0 && string.Equals(host[(dot + 1)..], rest, StringComparison.OrdinalIgnoreCase);
+        }
+        if (named.Contains('*')) return false;
+        var namedShort = !named.Contains('.');
+        var hostShort = !host.Contains('.');
+        if (namedShort == hostShort) return false;
+        var (full, single) = namedShort ? (host, named) : (named, host);
+        return string.Equals(full.Split('.')[0], single, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The first certificate of the blob a server sends (one certificate, or a chain); null and why when it cannot be read.</summary>

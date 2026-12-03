@@ -2727,10 +2727,17 @@ The status line below the modeler says why:
   endpoint (a PLC reached by its IP address whose certificate names only its
   DNS name, say). The plugin connects and says so at every connect; the trust
   question shows the hosts in the row **Host**. Connect by a name the
-  certificate names to be sure it is that machine.
+  certificate names to be sure it is that machine. A certificate fits the
+  host when it names the same address; the same name, its short form either
+  way (`plc1` and `plc1.plant.local`, but not `plc1.office.local`) or a
+  wildcard for its first label (`*.plant.local`); or, for a certificate with
+  IP addresses only (as TIA Portal makes them), an address the name resolves
+  to. An IPv6 zone (`%eth0`) does not count.
 - Connecting from the CLI with `--accept` to a server whose certificate names
   another host fails: such a certificate is not accepted unasked. Pin it with
-  `--accept=<sha256>` after comparing the fingerprint.
+  `--accept=<sha256>` after comparing the fingerprint. A certificate signed by
+  a CA in the trusted certificates counts as agreed to, with or without
+  `--accept`.
 - "The server at … did not accept this computer's certificate. Its
   administrator has to trust it; it is in '…'.": the server admits only
   clients whose certificate its administrator trusted. Hand over the file in

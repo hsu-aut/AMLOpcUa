@@ -1,8 +1,10 @@
 // Whether a server's certificate names the host it was reached at (industry round P2b). The
 // stack's client checks the certificate's trust, dates and chain, but not the host: a
 // certificate made for another machine is taken once trusted, and with "accept untrusted"
-// at once. Compared as the security check (SEC010) and the stack's validator compare hosts:
-// loopback names alike, the first label of a full name, DNS names and IP addresses in one list;
+// at once. Compared as the security check (SEC010) compares hosts (review of P2b, I4): an IP
+// address with the certificate's IP addresses, a name with its DNS names (the same, the short
+// form either way, a wildcard for the first label) and the addresses the name resolves to with
+// its IP addresses (TIA Portal makes certificates with IP addresses only); loopback names alike;
 // without any of them the subject's common name.
 
 using System.Security.Cryptography;
@@ -14,7 +16,7 @@ namespace OpcUaAml.Server;
 internal static class CertificateHosts
 {
     /// <summary>The hosts the certificate names when none is the host of <paramref name="endpointUrl"/>; null when it fits or cannot be read.</summary>
-    public static string? Other(byte[]? certificate, string endpointUrl)
+    public static string? Other(byte[]? certificate, string endpointUrl, Func<string, IReadOnlyList<System.Net.IPAddress>>? resolve = null)
     {
         if (certificate is not { Length: > 0 } || !Uri.TryCreate(endpointUrl, UriKind.Absolute, out var url)) return null;
         var (info, _) = SecurityChecker.Read(certificate);
@@ -29,26 +31,69 @@ internal static class CertificateHosts
             info = info with { DnsNames = [cn] };
             named.Add(cn);
         }
-        return SecurityChecker.Names(info, url.Host) ? null : string.Join(", ", named);
+        return SecurityChecker.Names(info, url.Host, resolve ?? SecurityChecker.Resolve) ? null : string.Join(", ", named);
     }
 
-    /// <summary>Whether the user agreed to this very certificate before: it is in the trusted ones, or pinned by its SHA-256.</summary>
+    /// <summary>
+    /// Whether the user agreed to this very certificate before: it is in the trusted ones, pinned by its SHA-256, or
+    /// signed by a CA in the trusted ones, as the stack trusts it then (review of P2b, I4).
+    /// </summary>
     public static bool Consented(byte[] certificate, UaConnectOptions options)
     {
         var sha = Convert.ToHexString(SHA256.HashData(certificate));
         if (options.AcceptCertificateSha256 is { } pin && UaClient.Fingerprint(pin) == sha)
             return true;
-        var trusted = Path.Combine(options.PkiRoot, "trusted", "certs");
-        if (!Directory.Exists(trusted)) return false;
-        foreach (var file in Directory.EnumerateFiles(trusted))
+        var trusted = Read(Path.Combine(options.PkiRoot, "trusted", "certs"));
+        try
         {
-            try
-            {
-                if (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))) == sha) return true;
-            }
+            if (trusted.Any(c => Convert.ToHexString(SHA256.HashData(c.RawData)) == sha)) return true;
+            return ChainTrusted(certificate, trusted, Read(Path.Combine(options.PkiRoot, "issuer", "certs")));
+        }
+        finally
+        {
+            foreach (var c in trusted) c.Dispose();
+        }
+    }
+
+    /// <summary>Whether the certificate chains up to a CA among <paramref name="trusted"/>, with <paramref name="issuers"/> between.</summary>
+    private static bool ChainTrusted(byte[] certificate, IReadOnlyList<X509Certificate2> trusted, IReadOnlyList<X509Certificate2> issuers)
+    {
+        var roots = trusted.Where(c => c.Extensions.OfType<X509BasicConstraintsExtension>().Any(b => b.CertificateAuthority)).ToList();
+        if (roots.Count == 0) return false;
+        try
+        {
+            using var leaf = new X509Certificate2(certificate);
+            using var chain = new X509Chain();
+            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+            chain.ChainPolicy.CustomTrustStore.AddRange(roots.ToArray());
+            chain.ChainPolicy.ExtraStore.AddRange(issuers.Concat(roots).ToArray());
+            // Whose certificate it is, not whether it is valid now or revoked: the stack checks that itself.
+            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+            chain.ChainPolicy.VerificationFlags = X509VerificationFlags.IgnoreNotTimeValid | X509VerificationFlags.IgnoreCtlNotTimeValid;
+            return chain.Build(leaf) && chain.ChainElements.Count > 1;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+        finally
+        {
+            foreach (var c in issuers) c.Dispose();
+        }
+    }
+
+    /// <summary>The certificates in a folder of the client's PKI; one that cannot be read is left out.</summary>
+    private static List<X509Certificate2> Read(string folder)
+    {
+        var found = new List<X509Certificate2>();
+        if (!Directory.Exists(folder)) return found;
+        foreach (var file in Directory.EnumerateFiles(folder))
+        {
+            try { found.Add(new X509Certificate2(File.ReadAllBytes(file))); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            catch (CryptographicException) { }
         }
-        return false;
+        return found;
     }
 }

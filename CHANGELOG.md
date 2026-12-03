@@ -235,6 +235,12 @@ What changes for you after the update, beyond the new commands:
   subscription whose items no list wants any more is no longer made anew at every restore, and a removal the
   server did not take is tried again at the next change. A list that starts while the connection is lost no
   longer gets a value from before the loss as if it were current.
+- **The host check of server certificates** warned where nothing was wrong: connected by name to a certificate
+  with IP addresses only (as TIA Portal makes them), or by `plc1` to one made for `plc1.plant.local`, `uaaml
+  --accept` refused it and the plugin warned at every connect. A certificate with IP addresses now fits a name
+  that resolves to one of them, a short name fits its full name either way, a wildcard fits its first label
+  (RFC 6125), and an IPv6 zone does not count. A certificate signed by a trusted CA counts as agreed to with
+  `--accept` too.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

@@ -52,7 +52,8 @@ Details of the AAS runs: [aas.md](aas.md).
   that names another host than the one connected to. AMLOpcUa checks it itself on secured
   connections: such a certificate is never accepted unasked (`--accept`; pin it with
   `--accept=<sha256>`), the trust question names the hosts it was made for, and a certificate trusted
-  before is used with a warning at every connect.
+  before, or signed by a trusted CA, is used with a warning at every connect. A certificate with IP
+  addresses only fits a name that resolves to one of them; a short name fits its full name.
 - **HTTP.** The live page and the AAS server speak HTTP without TLS.
 
 What is planned for these is listed in the changelog when it is done.
