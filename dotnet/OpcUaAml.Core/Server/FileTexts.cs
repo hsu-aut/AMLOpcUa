@@ -19,7 +19,7 @@ public static class FileTexts
         Change = "Change", Before = "Before ({0})", After = "After ({0})", StatusBefore = "Status before", StatusAfter = "Status after",
         Yes = "yes", No = "no", Out = "out", Back = "back",
         Changed = "changed", Added = "added", Missing = "missing", NotRead = "not read", Same = "same",
-        Quality = "Quality", SourceTimestamp = "Source timestamp (UTC)", QualityGood = "good", QualityUncertain = "uncertain", QualityBad = "bad";
+        Quality = "Quality", SourceTimestamp = "Source timestamp (UTC)", QualityGood = "good", QualityUncertain = "uncertain", QualityBad = "bad", QualityStale = "stale";
 
     // The security report (Markdown); the marks (#, -, |) are added around them.
     public const string SecurityTitle = "Security check of {0}",

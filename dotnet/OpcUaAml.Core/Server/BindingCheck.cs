@@ -181,7 +181,7 @@ public static class BindingCheck
             Csv.Line(text, separator, C(r.Checked ? FileTexts.Yes : FileTexts.No), (r.Element, false),
                 (r.Variable, false), (r.Address?.ToString() ?? "", false), Csv.Value(r.Value, culture), (r.Last is { } last ? Time(last) : "", false),
                 (r.Changes.ToString(CultureInfo.InvariantCulture), true), (r.Problem ?? r.Status, false), (r.Server is { Length: > 0 } own ? own : only, false),
-                r.Problem != null || r.Status.Length == 0 ? ("", false) : C(FileTexts.QualityWord(r.Quality)), (FileTexts.Utc(r.SourceTimestamp), true));
+                r.Problem != null || r.Status.Length == 0 ? ("", false) : C(r.Stale ? FileTexts.QualityStale : FileTexts.QualityWord(r.Quality)), (FileTexts.Utc(r.SourceTimestamp), true));
         return text.ToString();
     }
 

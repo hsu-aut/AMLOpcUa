@@ -280,6 +280,25 @@ public class LimitWatchTests(DiDocument di) : IClassFixture<DiDocument>
         Assert.Equal("", lines[6].Split(',')[^3]);
     }
 
+    // Review 2026-12-04 (P1b, minor): a limit never read was written "good", and a stale one too.
+    [Fact]
+    public void The_csv_writes_no_quality_for_a_limit_never_read_and_stale_for_a_stale_one()
+    {
+        var never = new LimitRow(Range(0, 3000));
+        var stale = new LimitRow(Range(0, 3000));
+        stale.Take(Read(1500.0), DateTime.Now);
+        stale.MarkStale(DateTime.Now);
+        var bad = new LimitRow(Range(0, 3000));
+        bad.Take(new UaReadResult(SwivelSpeed, null, null, false, "BadSensorFailure"), DateTime.Now);
+
+        var lines = LimitWatch.ToCsv([never, stale, bad], ["opc.tcp://plant:4840"], DateTime.Now, CultureInfo.InvariantCulture)
+            .Split(Environment.NewLine);
+
+        Assert.Equal("", lines[4].Split(',')[^2]);
+        Assert.Equal("stale", lines[5].Split(',')[^2]);
+        Assert.Equal("bad", lines[6].Split(',')[^2]);
+    }
+
     // Review 2026-11-27: the value went through a double, "0012" became 12 and an integer above 2^53 was rounded.
     [Theory]
     [InlineData("0012", "0012")]

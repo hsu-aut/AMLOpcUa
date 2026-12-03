@@ -590,6 +590,7 @@ internal static class De
         ["Source timestamp (UTC)"] = "Zeitstempel der Quelle (UTC)",
         ["uncertain"] = "unsicher",
         ["bad"] = "schlecht",
+        ["stale"] = "veraltet",
         ["Source time"] = "Zeit der Quelle",
         ["stale since {0}"] = "veraltet seit {0}",
         ["bad ({0})"] = "schlecht ({0})",

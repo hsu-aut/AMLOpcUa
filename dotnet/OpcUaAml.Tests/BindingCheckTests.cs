@@ -146,6 +146,19 @@ public class BindingCheckTests
         Assert.Equal("", lines[6].Split(',')[^3]);
     }
 
+    // Review 2026-12-04 (P1b, minor): a value stale while its connection is lost was written "good".
+    [Fact]
+    public void The_csv_writes_stale_for_a_value_of_a_lost_connection()
+    {
+        var row = Row(SwivelSpeed);
+        row.Take(Read(SwivelSpeed, 12.5), DateTime.Now);
+        row.MarkStale(DateTime.Now);
+
+        var line = BindingCheck.ToCsv([row], ["opc.tcp://plant:4840"], DateTime.Now, CultureInfo.InvariantCulture).Split(Environment.NewLine)[4];
+
+        Assert.Equal("stale", line.Split(',')[^2]);
+    }
+
     // Review 2026-11-27: the value went through a double, "0012" became 12 and an integer above 2^53 was rounded.
     [Theory]
     [InlineData("0012", "0012")]

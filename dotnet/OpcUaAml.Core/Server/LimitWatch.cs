@@ -191,6 +191,9 @@ public sealed class LimitRow(Limit limit) : INotifyPropertyChanged
     /// <summary>The quality of the last value the server reported.</summary>
     public UaQuality Quality { get; private set; } = UaQuality.Good;
 
+    /// <summary>Whether the server reported a value at all since the watch began.</summary>
+    public bool Heard { get; private set; }
+
     /// <summary>When the source gave the last value, UTC; null where the server did not say.</summary>
     public DateTime? SourceTimestamp { get; private set; }
 
@@ -214,6 +217,7 @@ public sealed class LimitRow(Limit limit) : INotifyPropertyChanged
     /// </summary>
     public LimitChange Take(UaReadResult read, DateTime at)
     {
+        Heard = true;
         Quality = read.Quality;
         SourceTimestamp = read.SourceTimestamp;
         StaleSince = null;
@@ -370,7 +374,9 @@ public static class LimitWatch
                 Csv.Value(r.Value, culture),
                 (t != null ? t(r.Limit.RuleParts.Format, r.Limit.RuleParts.Args.Cast<object?>().ToArray()) : r.Limit.Rule, false), C(r.Out ? FileTexts.Out : FileTexts.Back), (r.Back is { } back ? Time(back) : "", false),
                 (r.Times.ToString(CultureInfo.InvariantCulture), true), (r.Server is { Length: > 0 } own ? own : only, false),
-                C(FileTexts.QualityWord(r.Quality)), (FileTexts.Utc(r.SourceTimestamp), true));
+                // Nothing for a limit never read, "stale" while its connection is lost (review 2026-12-04).
+                !r.Heard ? ("", false) : C(r.StaleSince != null ? FileTexts.QualityStale : FileTexts.QualityWord(r.Quality)),
+                (FileTexts.Utc(r.SourceTimestamp), true));
         return text.ToString();
     }
 

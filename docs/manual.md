@@ -1414,7 +1414,8 @@ written as the server gave it (`0012` stays `0012`, long integers keep every
 digit), with the decimal sign of the spreadsheet. Excel itself turns `0012`
 into `12` when it opens the file; the file is right, import it as text to
 keep the zeros. The last two columns are **Quality** and **Source timestamp
-(UTC)**, as in **Save values…**. **End** closes the list;
+(UTC)**, as in **Save values…**; **Quality** is "stale" for a value whose
+connection was lost, and empty for a binding never read. **End** closes the list;
 disconnecting or opening another document ends it too.
 
 Nothing is written into the document. The check belongs to the feature
@@ -1451,7 +1452,7 @@ column **Source time** says when the source gave the value.
 Clicking a row selects its element in the editor. **Save…** writes the
 rows as CSV with the server and the time, each row with its server and the
 value as the server gave it, and **Quality** and **Source timestamp (UTC)**
-last, as **Check bindings** does. Limits and bindings changed in
+last, as **Check bindings** does (empty for a limit never read, "stale" while its connection is lost). Limits and bindings changed in
 the plugin or the editor are followed within two seconds. Disconnecting or
 opening another document ends the watch. Nothing is written into the
 document or the plant: an alarm made with **Create alarm…** is raised only
