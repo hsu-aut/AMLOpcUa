@@ -600,7 +600,8 @@ the children you name. Background: [instances and checks](instances.md).
    type's name without "Type".
 5. Under **Instance hierarchy (created if new)**, choose an InstanceHierarchy
    or type the name of a new one. Without any, the plugin proposes
-   `OpcUaInstances`.
+   `OpcUaInstances`. Any hierarchy will do: **Export NodeSet…** writes the
+   instance back with its model (see [Exporting as a NodeSet](#exporting-as-a-nodeset)).
 6. Under **Optional children to create**, tick the Optional children you want.
    An Optional child below another Optional child can be ticked only once its
    parent is.
@@ -2347,6 +2348,14 @@ dialog "Export as OPC UA NodeSet" offers two modes:
   below it. This mode is not a standard; it is the inverse of Annex A. What
   Annex A leaves out, such as Documentation and type dictionaries, does not
   come back.
+
+  Instances you made with **New instance…** come along with new NodeIds of
+  the model, in whatever InstanceHierarchy they are (`OpcUaInstances`,
+  `Plant` …), when their type is one of the chosen model. At the top of the
+  model's own hierarchy (`IH_<name>`, see [Apply the model to the document](#apply-the-model-to-the-document))
+  an element is written whatever its type. An instance of another model's type
+  elsewhere, such as an object of the UA base model in `OpcUaInstances`, is
+  not written; the log names it, and the status line counts the notes.
 
 Click **Export…**, choose the file (the plugin proposes a name ending in
 `.NodeSet2.xml`), and the status line says how many nodes it wrote. The export

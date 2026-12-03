@@ -273,6 +273,8 @@ instances of one namespace and writes the nodes they came from:
 | instances below the ns0 folders of the InstanceHierarchy | UAObject and UAVariable below Objects or Server |
 | instances of the namespace with no node of it above them (the Apply puts them into `IH_<name>` or below an element of the user's) | UAObject and UAVariable organized by Objects |
 | an element at the top of `IH_<name>` without a NodeId | a new node of the namespace, organized by Objects |
+| an element without a NodeId whose type is in `SUC_<uri>`, in any InstanceHierarchy (what **New instance…** made in `OpcUaInstances`, `Plant` …), with no node of the namespace above it | a new node of the namespace, organized by Objects |
+| an element without a NodeId whose type is of another namespace, outside the top of `IH_<name>` | not written; a note names it (`NodeSetExporter.NotesOf`, the log, `uaaml export` on stderr) |
 
 NodeIds are the ones Annex A kept in the IDs and `NodeId` attributes, so the
 result can replace the original. Values are written for built in types and

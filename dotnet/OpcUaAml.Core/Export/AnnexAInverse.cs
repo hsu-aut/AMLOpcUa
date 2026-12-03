@@ -65,7 +65,18 @@ public static partial class AnnexAInverse
         "NodeId", "ExpandedNodeId",
     };
 
-    public static XDocument Export(XDocument caex, AnnexAInverseOptions options) => new Writer(caex.Root!, options).Write();
+    /// <summary>
+    /// The NodeSet of one namespace. What the document holds but the export
+    /// leaves out (an instance made in AML of another model's type) is named in
+    /// <see cref="NodeSetExporter.NotesOf"/>.
+    /// </summary>
+    public static XDocument Export(XDocument caex, AnnexAInverseOptions options)
+    {
+        var writer = new Writer(caex.Root!, options);
+        var nodeSet = writer.Write();
+        nodeSet.AddAnnotation(new NodeSetExporter.ExportNotes(writer.Notes));
+        return nodeSet;
+    }
 
     /// <summary>
     /// The Default XML encodings of the bundled models' DataTypes (UA base
@@ -217,7 +228,11 @@ public static partial class AnnexAInverse
         private readonly Dictionary<string, UaNodeAddress> _byInterfaceId = new(StringComparer.Ordinal);
         private readonly HashSet<string> _used = new(StringComparer.Ordinal);
         private readonly Dictionary<string, UaNodeAddress> _xmlEncoding = new(StringComparer.Ordinal);
+        private readonly List<string> _notes = new();
         private uint _next;
+
+        /// <summary>What the export left out of the document, one sentence each.</summary>
+        public IReadOnlyList<string> Notes => _notes;
 
         public Writer(XElement root, AnnexAInverseOptions options)
         {
@@ -465,7 +480,7 @@ public static partial class AnnexAInverse
             {
                 // The hierarchy the Apply makes for the model (IH_<name>): what stands at its top belongs to the model.
                 var own = Name(ih) == OpcUaAml.Import.InstanceTransfer.HierarchyName(_ns);
-                foreach (var e in ih.Elements(_caex + "InternalElement")) Instance(e, null, null, null, own);
+                foreach (var e in ih.Elements(_caex + "InternalElement")) Instance(e, null, null, null, Name(ih), Name(e), own);
             }
             foreach (var type in suc?.Descendants(_caex + "SystemUnitClass") ?? Enumerable.Empty<XElement>()) Links(type);
             foreach (var ih in _root.Elements(_caex + "InstanceHierarchy")) Links(ih);

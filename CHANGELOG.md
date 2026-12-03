@@ -227,6 +227,12 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Instances made with New instance… were left out of Export NodeSet** (an imported model, as it was) unless
+  they stood at the top of `IH_<model>`: the plugin proposes `OpcUaInstances`, and none of 617 instances made
+  there came back. An element without a NodeId whose type is one of the exported model's is now written from any
+  InstanceHierarchy, with new NodeIds of the model, as from `IH_<model>`. An instance of another model's type
+  outside `IH_<model>` is still not written, but no longer silently: a note names it in the log (and on stderr
+  of `uaaml export`).
 - **Export NodeSet of large documents** went through every InternalLink of the document for each
   ExternalInterface, so the time grew with the square of the document: an Annex A import of OCT-MSS
   (64 000 interfaces, 51 000 links) took 124 s to export, CleaningPretreatment did not finish in half an

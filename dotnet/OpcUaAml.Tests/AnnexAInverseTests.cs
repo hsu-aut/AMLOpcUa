@@ -249,4 +249,173 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Equal(["Name", "Speed"], body.Elements().Select(f => f.Name.LocalName));
         Assert.Equal(["M1", "1500"], body.Elements().Select(f => f.Value));
     }
+
+    // ── instances created with the plugin ("New instance…"), written back ──
+
+    private const string Plant = "urn:test:plant";
+
+    /// <summary>
+    /// PumpType with a Mandatory Speed and Motor and an Optional Note; AlarmType
+    /// whose Mandatory EnabledState has a HasTrueSubState to its Mandatory
+    /// ActiveState; BoxType holding an AlarmType, the declarations of which the
+    /// NodeSet repeats below it as a real one does.
+    /// </summary>
+    private const string PlantNodes = """
+        <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+          <DisplayName>PumpType</DisplayName>
+          <References>
+            <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=1001</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=1002</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=1003</Reference>
+          </References>
+        </UAObjectType>
+        <UAVariable NodeId="ns=1;i=1001" BrowseName="1:Speed" ParentNodeId="ns=1;i=1000" DataType="i=11">
+          <DisplayName>Speed</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+          </References>
+        </UAVariable>
+        <UAObject NodeId="ns=1;i=1002" BrowseName="1:Motor" ParentNodeId="ns=1;i=1000">
+          <DisplayName>Motor</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+            <Reference ReferenceType="i=40">i=58</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+          </References>
+        </UAObject>
+        <UAVariable NodeId="ns=1;i=1003" BrowseName="1:Note" ParentNodeId="ns=1;i=1000" DataType="i=12">
+          <DisplayName>Note</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+            <Reference ReferenceType="i=37">i=80</Reference>
+          </References>
+        </UAVariable>
+        <UAObjectType NodeId="ns=1;i=2000" BrowseName="1:AlarmType">
+          <DisplayName>AlarmType</DisplayName>
+          <References>
+            <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=2001</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=2002</Reference>
+          </References>
+        </UAObjectType>
+        <UAVariable NodeId="ns=1;i=2001" BrowseName="1:EnabledState" ParentNodeId="ns=1;i=2000" DataType="i=1">
+          <DisplayName>EnabledState</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2000</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+            <Reference ReferenceType="i=9004">ns=1;i=2002</Reference>
+          </References>
+        </UAVariable>
+        <UAVariable NodeId="ns=1;i=2002" BrowseName="1:ActiveState" ParentNodeId="ns=1;i=2000" DataType="i=1">
+          <DisplayName>ActiveState</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2000</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+            <Reference ReferenceType="i=9004" IsForward="false">ns=1;i=2001</Reference>
+          </References>
+        </UAVariable>
+        <UAObjectType NodeId="ns=1;i=3000" BrowseName="1:BoxType">
+          <DisplayName>BoxType</DisplayName>
+          <References>
+            <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=3001</Reference>
+          </References>
+        </UAObjectType>
+        <UAObject NodeId="ns=1;i=3001" BrowseName="1:Alarm" ParentNodeId="ns=1;i=3000">
+          <DisplayName>Alarm</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=3000</Reference>
+            <Reference ReferenceType="i=40">ns=1;i=2000</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=3002</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=3003</Reference>
+          </References>
+        </UAObject>
+        <UAVariable NodeId="ns=1;i=3002" BrowseName="1:EnabledState" ParentNodeId="ns=1;i=3001" DataType="i=1">
+          <DisplayName>EnabledState</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=3001</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+            <Reference ReferenceType="i=9004">ns=1;i=3003</Reference>
+          </References>
+        </UAVariable>
+        <UAVariable NodeId="ns=1;i=3003" BrowseName="1:ActiveState" ParentNodeId="ns=1;i=3001" DataType="i=1">
+          <DisplayName>ActiveState</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=3001</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+            <Reference ReferenceType="i=9004" IsForward="false">ns=1;i=3002</Reference>
+          </References>
+        </UAVariable>
+        """;
+
+    /// <summary>What InstanceButton_Click does: an instance with the Mandatory children, at the end of the hierarchy.</summary>
+    private static Aml.Engine.CAEX.InternalElementType Create(Aml.Engine.CAEX.CAEXDocument document, string type, string name, string hierarchy)
+    {
+        var typeClass = (Aml.Engine.CAEX.SystemUnitFamilyType)Aml.Engine.CAEX.Extensions.CAEXDocumentExtensions.FindByPath(document, type)!;
+        var result = OpcUaAml.Types.TypeInstantiator.Instantiate(typeClass, name, new OpcUaAml.Types.InstantiationOptions { AllowAbstract = true });
+        var ih = document.CAEXFile.InstanceHierarchy[hierarchy] ?? document.CAEXFile.InstanceHierarchy.Append(hierarchy);
+        ih.InternalElement.Insert(result.Instance, asFirst: false);
+        return ih.InternalElement.Last();
+    }
+
+    private static string PlantType(string name) => $"[SUC_{Plant}]/[{name}]";
+
+    private static IEnumerable<XElement> References(XElement node, string name, string id) =>
+        node.Element(Ua + "References")?.Elements().Where(r => (string?)r.Attribute("ReferenceType") == name || (string?)r.Attribute("ReferenceType") == id) ?? [];
+
+    private static XElement ChildOf(XDocument nodeSet, XElement parent, string browseName) =>
+        nodeSet.Root!.Elements().Single(e => (string?)e.Attribute("BrowseName") == browseName && (string?)e.Attribute("ParentNodeId") == (string?)parent.Attribute("NodeId"));
+
+    [Theory]
+    [InlineData("OpcUaInstances")]
+    [InlineData("Plant")]
+    [InlineData("IH_plant")]
+    public void An_instance_made_with_the_plugin_comes_back_from_any_hierarchy_of_the_user(string hierarchy)
+    {
+        var nodeSet = Back(Plant, PlantNodes, document => Create(document, PlantType("PumpType"), "Pump1", hierarchy));
+
+        var pump = ByBrowseName(nodeSet, "1:Pump1");
+        Assert.Equal("UAObject", pump.Name.LocalName);
+        Assert.StartsWith("ns=1;i=", (string)pump.Attribute("NodeId")!);
+        Assert.Equal(["ns=1;i=1000"], References(pump, "HasTypeDefinition", "i=40").Select(r => r.Value));
+        Assert.Contains(References(pump, "Organizes", "i=35"), r => (string?)r.Attribute("IsForward") == "false" && r.Value == "i=85");
+
+        // The Mandatory children, with NodeIds of their own in the model's namespace; the Optional one not.
+        var speed = ChildOf(nodeSet, pump, "1:Speed");
+        var motor = ChildOf(nodeSet, pump, "1:Motor");
+        Assert.Equal("UAVariable", speed.Name.LocalName);
+        Assert.Equal(["i=63"], References(speed, "HasTypeDefinition", "i=40").Select(r => r.Value));
+        Assert.Equal(["i=58"], References(motor, "HasTypeDefinition", "i=40").Select(r => r.Value));
+        Assert.NotEqual("ns=1;i=1001", (string?)speed.Attribute("NodeId"));
+        Assert.NotEqual("ns=1;i=1002", (string?)motor.Attribute("NodeId"));
+        Assert.DoesNotContain(nodeSet.Root!.Elements(), e => (string?)e.Attribute("BrowseName") == "1:Note" && (string?)e.Attribute("ParentNodeId") == (string?)pump.Attribute("NodeId"));
+        Assert.Empty(NodeSetExporter.NotesOf(nodeSet));
+    }
+
+    [Fact]
+    public void An_instance_of_another_model_left_out_is_named_in_the_notes()
+    {
+        // BaseObjectType is of the UA base model: outside IH_<model> nothing says it belongs to this one.
+        var nodeSet = Back(Plant, PlantNodes, document =>
+        {
+            Create(document, PlantType("PumpType"), "Pump1", "OpcUaInstances");
+            Create(document, "[SUC_http://opcfoundation.org/UA/]/[BaseObjectType]", "Cabinet", "OpcUaInstances");
+        });
+
+        Assert.Single(nodeSet.Root!.Elements(), e => (string?)e.Attribute("BrowseName") == "1:Pump1");
+        Assert.DoesNotContain(nodeSet.Root!.Elements(), e => ((string?)e.Attribute("BrowseName"))?.EndsWith("Cabinet", StringComparison.Ordinal) == true);
+        var note = Assert.Single(NodeSetExporter.NotesOf(nodeSet));
+        Assert.Contains("Cabinet", note);
+        Assert.Contains("OpcUaInstances", note);
+        Assert.Contains("IH_plant", note);
+    }
 }

@@ -153,21 +153,34 @@ public static partial class AnnexAInverse
         /// <summary>
         /// An element of an instance hierarchy: exported when it is a node of the
         /// namespace; otherwise (Objects, Server …) searched for nodes of the namespace.
-        /// In the model's own hierarchy (<paramref name="own"/>) an element at the
-        /// top belongs to the model even without a NodeId, and gets one.
+        /// An element made in AML has no NodeId and gets one. It belongs to the
+        /// model at the top of the model's own hierarchy (<paramref name="own"/>),
+        /// whatever its type, and in any hierarchy when its type is one of the
+        /// model's: "New instance…" puts it where the user chose (OpcUaInstances,
+        /// Plant …). One that belongs to no model exported here is named in the
+        /// notes rather than left out silently; what lies below it is not
+        /// named again (<paramref name="noted"/>).
         /// </summary>
-        private void Instance(XElement e, XElement? parentNode, UaNodeAddress? parentId, XElement? parentType, bool own = false)
+        private void Instance(XElement e, XElement? parentNode, UaNodeAddress? parentId, XElement? parentType,
+            string hierarchy, string path, bool own = false, bool noted = false)
         {
             if (IsCopy(e, parentType)) return;
             var id = NodeIdOf(e);
-            if (id?.NamespaceUri == _ns || (own && id == null))
+            var type = Resolve((string?)e.Attribute("RefBaseSystemUnitPath"));
+            var library = type == null ? null : _libraryOf.GetValueOrDefault(type);
+            if (id?.NamespaceUri == _ns || (id == null && (own || library == "SUC_" + _ns)))
             {
                 if (parentId != null) Declaration(e, parentNode, parentId, parentType);
                 else Root(e);
                 return;
             }
-            var type = Resolve((string?)e.Attribute("RefBaseSystemUnitPath"));
-            foreach (var child in e.Elements(_caex + "InternalElement")) Instance(child, null, id, type);
+            if (id == null && !noted && library != null && library.StartsWith("SUC_", StringComparison.Ordinal) && library != "SUC_OpcAmlMetaModel")
+            {
+                _notes.Add($"'{path}' in '{hierarchy}' is not written: its type {Name(type!)} is of {library[4..]}, not of {_ns}. "
+                           + $"At the top of '{OpcUaAml.Import.InstanceTransfer.HierarchyName(_ns)}' an element is written whatever its type.");
+                noted = true;
+            }
+            foreach (var child in e.Elements(_caex + "InternalElement")) Instance(child, null, id, type, hierarchy, path + "/" + Name(child), noted: noted);
         }
 
         /// <summary>
