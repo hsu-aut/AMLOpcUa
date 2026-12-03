@@ -72,7 +72,9 @@ server it was bound to ([export](export.md), D16).
 - **Browse** along hierarchical references (Objects folder by default).
 - **Read** values, several in one request; a node that does not exist is a bad
   result, not an exception. On the command line, `uaaml read <endpoint>
-  <node>...` prints them. A node is a NodeId, or a path of BrowseNames from
+  <node>...` prints them: a good value with its type, an uncertain one as a
+  value too, marked `uncertain (<status>, source <time>)`, a bad one as its
+  status. A node is a NodeId, or a path of BrowseNames from
   the Objects folder when it starts with a slash
   (`/MPS500/ST30_Processing/ParameterSet/Ready`), because nobody knows a
   server's NodeIds by heart. A step matches the name of a child's BrowseName,

@@ -38,7 +38,13 @@ public static class ValueSnapshot
             {
                 for (var i = 0; i < results.Count; i++)
                 {
-                    if (results[i].Good) { targets[i].Write(results[i]); read++; }
+                    // An Uncertain value is a value, written and named, as live values write it (whole-branch review, M3).
+                    if (results[i].Quality != UaQuality.Bad)
+                    {
+                        targets[i].Write(results[i]);
+                        read++;
+                        if (results[i].Quality == UaQuality.Uncertain) problems.Add($"{targets[i].What}: uncertain ({results[i].Status}); the value was written");
+                    }
                     else { failed++; problems.Add($"{targets[i].What}: {results[i].Status}"); }
                 }
             });

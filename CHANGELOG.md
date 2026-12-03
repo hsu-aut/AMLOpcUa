@@ -274,6 +274,9 @@ What changes for you after the update, beyond the new commands:
 - A node whose namespace the server no longer has after a restart was told with the text of an error as its
   status; it is `BadNodeIdUnknown` now, as for a node the server does not have, and the lists say "not on this
   server".
+- An Uncertain value is a value everywhere, as live values write it: **Read values into document** writes it and
+  names it among its notes, the live page and the AAS server serve it with its status, and `uaaml read` and `uaaml
+  watch` print it marked `uncertain (<status>, source <time>)` instead of the status alone.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

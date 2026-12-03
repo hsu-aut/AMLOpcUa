@@ -895,8 +895,7 @@ public static class Program
         for (var i = 0; i < results.Count; i++)
         {
             var r = results[i];
-            Console.WriteLine($"{wanted[i].PadRight(width)}  {(r.Good ? r.ValueText : r.Status)}"
-                              + (r.Good && r.DataType is { } type ? $"  ({type})" : ""));
+            Console.WriteLine($"{wanted[i].PadRight(width)}  {ValueLine(r)}");
         }
         return 0;
     }
@@ -988,7 +987,7 @@ public static class Program
         void Print(OpcUaAml.Server.UaReadResult r)
         {
             var line = $"{DateTime.Now:HH:mm:ss.fff}  {names.GetValueOrDefault(r.Address, r.Address.ToString()).PadRight(width)}  "
-                       + (r.Good ? r.ValueText : r.Status);
+                       + ValueLine(r);
             lock (gate) Console.WriteLine(line);
         }
         // A connection lost and restored is said on the error stream, so the values stay on their own.
@@ -1005,6 +1004,18 @@ public static class Program
         }
         return 0;
     }
+
+    /// <summary>
+    /// A value as read and watch print it: Good with its type; Uncertain as a value too, marked with its status and the
+    /// source's time (whole-branch review, M3: such values were printed as their status alone); Bad as its status.
+    /// </summary>
+    internal static string ValueLine(OpcUaAml.Server.UaReadResult r) => r.Quality switch
+    {
+        OpcUaAml.Server.UaQuality.Good => r.ValueText + (r.DataType is { } type ? $"  ({type})" : ""),
+        OpcUaAml.Server.UaQuality.Uncertain => r.ValueText + (r.DataType is { } t ? $"  ({t})" : "") + $"  uncertain ({r.Status}"
+            + (r.SourceTimestamp is { } at ? ", source " + at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture) : "") + ")",
+        _ => r.Status,
+    };
 
     /// <summary>What `watch` says on the error stream when the connection changes: lost, each attempt, back, or refused.</summary>
     internal static string? ConnectionLine(OpcUaAml.Server.UaConnectionState state)

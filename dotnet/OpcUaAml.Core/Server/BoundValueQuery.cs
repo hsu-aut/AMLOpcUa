@@ -257,7 +257,7 @@ public sealed class BoundValuePlan
                 {
                     var d = part.Targets[i];
                     var r = results[i];
-                    rows.Add((new BoundValueRow(d.Id, d.Path, d.Attribute, name, d.Address.ToString(), r.Good ? r.ValueText : null, d.Unit, r.Status) { Key = d.Key }, d.Key));
+                    rows.Add((new BoundValueRow(d.Id, d.Path, d.Attribute, name, d.Address.ToString(), r.Quality != UaQuality.Bad ? r.ValueText : null, d.Unit, r.Status) { Key = d.Key }, d.Key));
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

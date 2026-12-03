@@ -352,6 +352,30 @@ public class PlcProfileTests
         Assert.Contains("BadSensorFailure", seen);
     }
 
+    // Whole-branch review, M3: live values write an Uncertain value (marked); a snapshot, uaaml read and watch dropped it.
+    [Fact]
+    public async Task An_uncertain_value_is_taken_as_a_value_and_named_uncertain_by_the_snapshot_and_uaaml()
+    {
+        var pki = NewPki();
+        await using var host = await StartAsync(pki, PlcProfile.S7);
+        await using var client = await ConnectAsync(host.EndpointUrl, pki);
+        host.Control($"status {SpindleSpeed} UncertainLastUsableValue");
+        var doc = Aml.Engine.CAEX.CAEXDocument.New_CAEXDocument();
+        var element = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Spindle");
+        OpcUaAml.Addressing.AnnexANodeId.Write(element, SpindleSpeed with { ServerUri = client.ServerUri });
+        element.Attribute.Append("Value");
+
+        var snapshot = await ValueSnapshot.ApplyAsync(doc, client);
+        var read = await client.ReadAsync(SpindleSpeed);
+        var line = OpcUaAml.Tool.Program.ValueLine(read);
+
+        Assert.Equal(1, snapshot.Read);
+        Assert.False(string.IsNullOrEmpty(element.Attribute["Value"]!.Value));
+        Assert.Contains(snapshot.Problems, p => p.Contains("uncertain (UncertainLastUsableValue)"));
+        Assert.StartsWith(read.ValueText!, line);
+        Assert.Contains("uncertain (UncertainLastUsableValue", line);
+    }
+
     [Fact]
     public async Task Control_commands_set_a_status_and_add_a_namespace()
     {
