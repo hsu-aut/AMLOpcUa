@@ -263,4 +263,33 @@ public class HonestValuesPluginTests
         Assert.Equal(["Other: bad (BadSensorFailure)"], rebound);
         Assert.Empty(deleted);
     }
+    // Review 2026-12-04 (P1b, I3): after a reconnect the rows of Bad values were gone: stale overwrote them, the
+    // restore removed every stale row, and the value sent again was the same, so it was not told.
+    [Fact]
+    public void A_bad_value_is_still_named_after_the_connection_is_back()
+    {
+        string[] lost = [], back = [];
+        Run(async line =>
+        {
+            var element = line.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Station"]!.InternalElement.Append("Swivel");
+            AnnexANodeId.Write(element, SwivelSpeed);
+            element.Attribute.Append("Value");
+            Click(line.Plugin.LiveButton);
+            await Until(() => line.Plugin.LiveRunning, 15);
+            line.Host.SetStatus(SwivelSpeed, StatusCodes.BadSensorFailure);
+            await Until(() => line.Plugin.NotCurrentRows.Any(r => r.Element == "Swivel"), 15);
+
+            line.Relay.Drop();
+            await Until(() => line.Plugin.NotCurrentRows.Any(r => r.Stale), 15);
+            lost = line.Plugin.NotCurrentRows.Select(r => $"{r.Element}: {r.State}").ToArray();
+            line.Relay.Restore();
+            await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Restored && !line.Plugin.NotCurrentRows.Any(r => r.Stale), 20);
+            await Task.Delay(2000);
+            back = line.Plugin.NotCurrentRows.Select(r => $"{r.Element}: {r.State}").ToArray();
+        });
+
+        Assert.Single(lost);
+        Assert.Matches(@"^Swivel: stale since \d\d:\d\d:\d\d$", lost[0]);
+        Assert.Equal(["Swivel: bad (BadSensorFailure)"], back);
+    }
 }

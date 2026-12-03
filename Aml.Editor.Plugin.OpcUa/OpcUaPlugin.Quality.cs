@@ -253,11 +253,16 @@ public partial class OpcUaPlugin
         UpdateLiveTabs();
     }
 
-    /// <summary>A server's connection is back: its values kept live are current again, as far as they were good.</summary>
+    /// <summary>
+    /// A server's connection is back: its values kept live are current again, as far as they were good; a Bad or
+    /// Uncertain one shows its quality again (review 2026-12-04, I3), until its value says otherwise.
+    /// </summary>
     private void ClearStale(UaClient client)
     {
         _lostClients.Remove(client);
-        ChangeNotCurrent(_notCurrentRows.Where(r => ReferenceEquals(r.Client, client) && r.Stale).ToHashSet(), []);
+        var stale = _notCurrentRows.Where(r => ReferenceEquals(r.Client, client) && r.Stale).ToList();
+        foreach (var row in stale) row.ClearStale();
+        ChangeNotCurrent(stale.Where(r => r.Quality == null).ToHashSet(), []);
         UpdateLiveTabs();
     }
 

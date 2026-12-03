@@ -212,6 +212,9 @@ What changes for you after the update, beyond the new commands:
 - **Not current** kept the rows of elements bound anew, unbound or deleted while values were kept
   live, and an element whose value was Bad before such a change and Good at once after it stayed
   "bad" for good. The list follows the bindings now, and the first value after a change always counts.
+- After a lost connection was restored, **Not current** no longer named the elements whose value
+  was Bad or Uncertain before: "stale since …" had taken their place and went with the outage. They
+  show their quality again once the connection is back, until a value says otherwise.
 - **Bind model…** below a selected object, and `uaaml bind --below`, rated a
   station's values far lower than against the whole server, though the
   variables proposed were the same: of the 37 values of the AAS example 1
