@@ -1534,6 +1534,7 @@ internal static class De
         ["back at {0}"] = "wieder in Ordnung {0}",
         ["out"] = "außerhalb",
         ["{0} limit(s) watched, none out so far."] = "{0} Grenze(n) überwacht, bisher keine verletzt.",
+        ["{0} limit(s) watched, {1} out now, {2} without a valid value, {3} stale."] = "{0} Grenze(n) überwacht, {1} gerade verletzt, {2} ohne gültigen Wert, {3} veraltet.",
         ["{0} limit(s) watched, {1} out now."] = "{0} Grenze(n) überwacht, {1} gerade verletzt.",
         ["exactly {0}"] = "genau {0}",
         ["allowed {0} to {1}"] = "erlaubt {0} bis {1}",

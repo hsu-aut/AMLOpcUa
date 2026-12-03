@@ -233,7 +233,15 @@ public partial class OpcUaPlugin
         StaleMarks++;
         foreach (var row in _watchRows.Where(r => ReferenceEquals(r.Client, client))) row.MarkStale(since);
         foreach (var (row, of) in _checkClientOf) if (ReferenceEquals(of, client)) row.MarkStale(since);
-        foreach (var (row, of) in _limitClientOf) if (ReferenceEquals(of, client)) row.MarkStale(since);
+        var limits = false;
+        foreach (var (row, of) in _limitClientOf)
+            if (ReferenceEquals(of, client))
+            {
+                row.MarkStale(since);
+                ListLimit(row);
+                limits = true;
+            }
+        if (limits) UpdateLimitSummary();
         if (_live?.Lives.TryGetValue(client, out var live) == true)
         {
             var server = NameOfServer(client);

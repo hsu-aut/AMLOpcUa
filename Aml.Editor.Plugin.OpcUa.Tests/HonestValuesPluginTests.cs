@@ -292,4 +292,48 @@ public class HonestValuesPluginTests
         Assert.Matches(@"^Swivel: stale since \d\d:\d\d:\d\d$", lost[0]);
         Assert.Equal(["Swivel: bad (BadSensorFailure)"], back);
     }
+    // Review 2026-12-04 (P1b, I4): the limit watch listed a row only when it went out; a value within its limits that
+    // turned Bad, or went stale with its connection, was in no list, and the summary said "none out so far".
+    [Fact]
+    public void The_limit_watch_lists_and_counts_values_without_a_valid_value_and_stale_ones()
+    {
+        var german = L.German;
+        L.German = false;
+        (string[] Rows, string Summary) bad = default, stale = default;
+        try
+        {
+            Run(async line =>
+            {
+                var element = line.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Station"]!.InternalElement.Append("Speed");
+                AnnexANodeId.Write(element, SwivelSpeed);
+                var value = element.Attribute.Append("Value");
+                value.AttributeDataType = "xs:double";
+                var range = value.Constraint.Append();
+                range.Name = "Range";
+                var ordinal = range.New_OrdinalType();
+                ordinal.RequiredMinValue = "-1000000";
+                ordinal.RequiredMaxValue = "1000000";
+                await line.Plugin.StartLimitWatchAsync();
+                await Until(() => line.Plugin.LimitSummaryText.Contains("1 limit", StringComparison.Ordinal), 10);
+
+                line.Host.SetStatus(SwivelSpeed, StatusCodes.BadSensorFailure);
+                await Until(() => line.Plugin.LimitRows.Count == 1, 15);
+                bad = (line.Plugin.LimitRows.Select(r => $"{r.Limit.Element}: {r.NoValidValue}").ToArray(), line.Plugin.LimitSummaryText);
+
+                line.Host.SetStatus(SwivelSpeed, StatusCodes.Good);
+                await Until(() => line.Plugin.LimitRows.All(r => r.NoValidValue == null), 15);
+                line.Relay.Drop();
+                await Until(() => line.Plugin.LimitRows.Any(r => r.StaleSince != null), 15);
+                stale = (line.Plugin.LimitRows.Select(r => r.Limit.Element).ToArray(), line.Plugin.LimitSummaryText);
+                line.Relay.Restore();
+                await line.Plugin.StopLimitWatchAsync();
+            });
+        }
+        finally { L.German = german; }
+
+        Assert.Equal(["Plant/Station/Speed: BadSensorFailure"], bad.Rows);
+        Assert.Equal("1 limit(s) watched, 0 out now, 1 without a valid value, 0 stale.", bad.Summary);
+        Assert.Equal(["Plant/Station/Speed"], stale.Rows);
+        Assert.Equal("1 limit(s) watched, 0 out now, 0 without a valid value, 1 stale.", stale.Summary);
+    }
 }

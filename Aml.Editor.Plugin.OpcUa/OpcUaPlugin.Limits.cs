@@ -65,6 +65,9 @@ public partial class OpcUaPlugin
     /// <summary>The limits that went out since the watch began, the one that went out last first.</summary>
     private readonly ObservableCollection<LimitListItem> _limitItems = new();
 
+    /// <summary>The rows in the list, so thousands are found without a search of it.</summary>
+    private readonly HashSet<LimitRow> _limitListed = new();
+
     /// <summary>Every limit watched, out or not.</summary>
     private List<LimitRow> _limitAll = new();
 
@@ -102,6 +105,9 @@ public partial class OpcUaPlugin
 
     /// <summary>For tests: the rows of the list Limits, the one that went out last first.</summary>
     internal IReadOnlyList<LimitRow> LimitRows => _limitItems.Select(i => i.Row).ToList();
+
+    /// <summary>For tests: what the summary above the limits says.</summary>
+    internal string LimitSummaryText => LimitsSummary.Text;
 
     /// <summary>For tests: whether values are watched for their limits.</summary>
     internal bool WatchingLimits => _limitWatch != null;
@@ -177,6 +183,7 @@ public partial class OpcUaPlugin
         _limitWatch = null;
         foreach (var item in _limitItems) item.Detach();
         _limitItems.Clear();
+        _limitListed.Clear();
         _limitAll = new();
         _limitClientOf = new();
         _limitIndex = null;
@@ -312,6 +319,7 @@ public partial class OpcUaPlugin
         {
             item.Detach();
             _limitItems.Remove(item);
+            _limitListed.Remove(item.Row);
         }
         foreach (var gone in _limitTold.Keys.Where(r => !keep.Contains(r)).ToList()) _limitTold.Remove(gone);
         UpdateLiveTabs();
@@ -365,7 +373,11 @@ public partial class OpcUaPlugin
         var changed = false;
         foreach (var row in LimitRowsOf(server, read.Address))
         {
+            var wasValid = row.NoValidValue == null && row.StaleSince == null;
             var change = row.Take(read, now);
+            // A value without a valid value is listed too, though it tells nothing of its limit (review 2026-12-04, I4).
+            if (row.NoValidValue != null) ListLimit(row);
+            if (wasValid != (row.NoValidValue == null)) changed = true;
             if (change == LimitChange.None) continue;
             changed = true;
             if (change == LimitChange.Back)
@@ -373,9 +385,8 @@ public partial class OpcUaPlugin
                 PluginLog.Info($"Limit back: {row.Limit.Element} = {row.Value}, {row.Limit.Rule}.");
                 continue;
             }
-            var item = _limitItems.FirstOrDefault(i => i.Row == row);
-            if (item == null) _limitItems.Insert(0, new LimitListItem(row));
-            else if (_limitItems.IndexOf(item) is var at and > 0)
+            if (_limitListed.Add(row)) _limitItems.Insert(0, new LimitListItem(row));
+            else if (_limitItems.IndexOf(_limitItems.First(i => i.Row == row)) is var at and > 0)
             {
                 _movingLimitRow = true;
                 try { _limitItems.Move(at, 0); }
@@ -389,6 +400,12 @@ public partial class OpcUaPlugin
         if (!changed) return;
         UpdateLiveTabs();
         UpdateLimitSummary();
+    }
+
+    /// <summary>A row that has no valid value or is stale, listed at the end where it is not yet.</summary>
+    private void ListLimit(LimitRow row)
+    {
+        if (_limitListed.Add(row)) _limitItems.Add(new LimitListItem(row));
     }
 
     /// <summary>Limits or bindings changed while watching (in the plugin or in the editor): the watch follows.</summary>
@@ -422,7 +439,12 @@ public partial class OpcUaPlugin
     private void UpdateLimitSummary()
     {
         var outNow = _limitAll.Count(r => r.Out);
-        LimitsSummary.Text = _limitItems.Count == 0
+        // What is not judged now is said: a limit without a valid value or stale may be out (review 2026-12-04, I4).
+        var stale = _limitAll.Count(r => r.StaleSince != null);
+        var invalid = _limitAll.Count(r => r.StaleSince == null && r.NoValidValue != null);
+        LimitsSummary.Text = stale + invalid > 0
+            ? L.T("{0} limit(s) watched, {1} out now, {2} without a valid value, {3} stale.", _limitAll.Count, outNow, invalid, stale)
+            : _limitItems.Count == 0
             ? L.T("{0} limit(s) watched, none out so far.", _limitAll.Count)
             : L.T("{0} limit(s) watched, {1} out now.", _limitAll.Count, outNow);
     }

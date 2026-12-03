@@ -1437,8 +1437,11 @@ first and the status line says so: "Limit out: Plant/ST30/Spindle/Speed =
 3150, allowed 0 to 3000." The columns are the time it went out, the
 element, the value now (red while out), the limit, the state ("out", or
 "back at" and the time) and how often it went out since the watch began.
-Only limits that were out are listed; the line above says how many are
-watched. A value out already when the watch begins went out then. An
+Listed are the limits that were out, and those whose value is not judged
+now: without a valid value or stale (added at the end). The line above
+says how many are watched and, while any is not judged, how many have no
+valid value and how many are stale, so "none out" is never said of a
+value nobody can see. A value out already when the watch begins went out then. An
 Uncertain value is judged and marked: "out (uncertain)". A Bad value judges
 nothing: the state says "no valid value" with the server's status. A value
 that cannot tell (a text for a range) changes nothing. While the server's
