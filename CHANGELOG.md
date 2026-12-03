@@ -251,7 +251,9 @@ What changes for you after the update, beyond the new commands:
   `--accept` too.
 - **A namespace table that moved while connected** (a PLC program downloaded anew) was only logged; reads and
   writes went on with the old indexes, to other nodes. It is taken as a lost connection now: nothing is read or
-  written until the restore has read the table again and made the subscriptions anew with it.
+  written until the restore has read the table again and made the subscriptions anew with it. The table is read
+  again, and a move noticed, when a binding names a namespace the session does not know; a move that brings no
+  new namespace is noticed only at the next lost connection.
 - **Browsing a PLC that keeps few continuation points** (an S7-1500 five per session) failed with
   BadNoContinuationPoints when several folders were opened at once. A client browses at most three nodes at
   once now, and a browse refused so is asked again once a moment later.

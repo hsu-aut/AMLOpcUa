@@ -47,8 +47,10 @@ Details of the AAS runs: [aas.md](aas.md).
 - **Namespaces added while connected.** An online change that adds a namespace is taken up when a
   binding names it (the server's namespaces are read once more, at most every five seconds). A
   namespace table that changed otherwise (indexes moved, a program downloaded anew) is taken as a
-  lost connection: nothing is read or written until the table is read again and the subscriptions
-  are made anew with it, which happens by itself.
+  lost connection when that read notices it: nothing is read or written until the table is read
+  again and the subscriptions are made anew with it, which happens by itself. A move that brings no
+  namespace the session lacks is not looked for while connected; a lost connection reads the table
+  anew in any case.
 - **Browsing.** A server that drops a continuation point while a large folder is read has the browse
   made again once; dropped again, the folder says so instead of showing a shorter list. A client
   browses at most three nodes at once, and a browse the server refuses for want of continuation
