@@ -241,6 +241,8 @@ public sealed partial class UaClient
         }
         // Nothing received is passed on until the restore has verified where it comes from.
         foreach (var tracked in TrackedNow()) tracked.Verified = null;
+        // A value from before the loss is not given to a watch that comes now as if it were current (review of P2b, M3).
+        ForgetLastValues();
         Log($"{EndpointUrl}: keep-alive failed ({reason}); restoring the connection.");
         // The loss is told now, as the first attempt; the handler's scheduling of that attempt then says
         // nothing more. A loss during the restore of the last one is the same outage: since and attempts go on.
@@ -538,6 +540,8 @@ public sealed partial class UaClient
                 }
             }
             if (failures.Count == 0) _tableBefore = table;
+            // Watches ended while this ran: their subscriptions and items go, on the server too (review of P2b, I3).
+            await LetEndedGoAsync(session, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -566,13 +570,20 @@ public sealed partial class UaClient
         var onSession = session.Subscriptions.Contains(subscription);
         if (BeforeSubscriptionCheck is { } hook) await hook(subscription).ConfigureAwait(false);
         var alive = false;
+        var strays = new List<uint>();
         if (onSession && subscription.Created && !moved)
         {
             var (answered, serverHandles, _) = await subscription.GetMonitoredItemsAsync(ct).ConfigureAwait(false);
-            alive = answered && serverHandles.Count == subscription.MonitoredItems.Count(i => i.Created);
+            // Alive when the server has every item wanted; items it has beyond them were let go here and are removed
+            // there (review of P2b, M1: comparing counts made a subscription with items let go anew every time).
+            var onServer = answered ? serverHandles.ToHashSet() : new HashSet<uint>();
+            var wanted = subscription.MonitoredItems.Where(i => i.Created).Select(i => i.Status.Id).ToHashSet();
+            alive = answered && wanted.All(onServer.Contains);
+            strays = onServer.Where(id => !wanted.Contains(id)).ToList();
         }
         if (alive)
         {
+            if (strays.Count > 0) await RemoveStraysAsync(session, tracked, subscription, strays, ct).ConfigureAwait(false);
             await TakePendingAsync(session, tracked, subscription, reports, ct).ConfigureAwait(false);
             tracked.Verified = subscription;
             // What changed while nothing was passed on, and what the stack's copy sent first, comes again.
@@ -665,7 +676,8 @@ public sealed partial class UaClient
             foreach (var tracked in waiting)
             {
                 if (tracked.Ended || !tracked.Current.Created || !Reachable) continue;
-                if (Prune(tracked, tracked.Current)) await tracked.Current.ApplyChangesAsync(timeout.Token).ConfigureAwait(false);
+                if (Prune(tracked, tracked.Current) is { Count: > 0 } gone)
+                    await RemoveStraysAsync(session, tracked, tracked.Current, gone, timeout.Token).ConfigureAwait(false);
                 await TakePendingAsync(session, tracked, tracked.Current, reports, timeout.Token).ConfigureAwait(false);
             }
         }
@@ -684,6 +696,47 @@ public sealed partial class UaClient
     }
 
     /// <summary>Ends a subscription on the server where it still has it, and lets it go here.</summary>
+    /// <summary>
+    /// After a restore, still under the subscription gate: subscriptions whose watches all ended go, on the server too,
+    /// and items no watch wants any more are removed from the others (review of P2b, I3).
+    /// </summary>
+    private async Task LetEndedGoAsync(ISession session, CancellationToken ct)
+    {
+        foreach (var subscription in session.Subscriptions.ToList())
+            if (subscription.Handle is Tracked { Ended: true }) await RemoveAsync(session, subscription).ConfigureAwait(false);
+        foreach (var tracked in TrackedNow())
+        {
+            if (tracked.Ended) continue;
+            var subscription = tracked.Current;
+            var gone = Prune(tracked, subscription);
+            if (gone.Count == 0 || !subscription.Created || !session.Subscriptions.Contains(subscription)) continue;
+            await RemoveStraysAsync(session, tracked, subscription, gone, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Removes items on the server by their ids; those it could not remove are kept to be tried again.</summary>
+    private async Task RemoveStraysAsync(ISession session, Tracked tracked, Subscription subscription, IReadOnlyCollection<uint> ids, CancellationToken ct)
+    {
+        uint[] all;
+        lock (tracked.Strays)
+        {
+            foreach (var id in ids) tracked.Strays.Add(id);
+            all = tracked.Strays.ToArray();
+        }
+        if (all.Length == 0 || !subscription.Created) return;
+        try
+        {
+            BeforeRemovingItems?.Invoke();
+            await session.DeleteMonitoredItemsAsync(null, subscription.Id, new UInt32Collection(all), ct).ConfigureAwait(false);
+            // Removed, or not there any more (BadMonitoredItemIdInvalid): either way not on the server now.
+            lock (tracked.Strays) tracked.Strays.ExceptWith(all);
+        }
+        catch (Exception ex) when (!_disposed)
+        {
+            Log($"{EndpointUrl}: removing {all.Length} monitored item(s) failed: {Describe(ex)}; tried again at the next change.");
+        }
+    }
+
     private static async Task RemoveAsync(ISession session, Subscription subscription)
     {
         try { await session.RemoveSubscriptionAsync(subscription, CancellationToken.None).ConfigureAwait(false); }
@@ -741,6 +794,12 @@ public sealed partial class UaClient
 
         /// <summary>The nodes told as refused, not told again until they were created.</summary>
         public readonly HashSet<UaNodeAddress> Told = new();
+
+        /// <summary>
+        /// Server ids of items let go whose removal on the server failed: removed at the next change of the
+        /// subscription, or when it is checked after a lost connection (review of P2b, M2).
+        /// </summary>
+        public readonly HashSet<uint> Strays = new();
 
         /// <summary>For a shared subscription: whether a watch still wants a node; items of nodes no one wants are let go.</summary>
         public Func<UaNodeAddress, bool>? Wanted { get; set; }

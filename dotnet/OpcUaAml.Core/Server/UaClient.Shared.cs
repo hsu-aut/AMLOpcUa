@@ -36,6 +36,19 @@ public sealed partial class UaClient
         }
     }
 
+    /// <summary>For tests: runs before items no watch wants are removed on the server; one that throws makes the removal fail.</summary>
+    internal Action? BeforeRemovingItems { get; set; }
+
+    /// <summary>For tests: the last value a shared item received for <paramref name="address"/>, given to a watch that comes later.</summary>
+    internal UaReadResult? LastOf(UaNodeAddress address)
+    {
+        lock (_shared)
+            foreach (var shared in _shared.Values)
+                lock (shared.Sync)
+                    if (shared.Entries.TryGetValue(address, out var entry) && entry.Last != null) return entry.Last;
+        return null;
+    }
+
     /// <summary>
     /// <see cref="WatchAsync"/>, with the nodes the server refused handed back
     /// instead of reported through <paramref name="onChange"/>.
@@ -77,6 +90,10 @@ public sealed partial class UaClient
             var subscription = tracked.Current;
             try
             {
+                // Items whose removal failed before are tried again with this change (review of P2b, M2).
+                bool strays;
+                lock (tracked.Strays) strays = tracked.Strays.Count > 0;
+                if (strays && subscription.Created) await RemoveStraysAsync(session, tracked, subscription, [], ct).ConfigureAwait(false);
                 foreach (var address in added)
                 {
                     var item = NewItem(shared, address);
@@ -216,6 +233,12 @@ public sealed partial class UaClient
         if (_disposed || !Reachable)
         {
             await LetGoAsync(shared, listener, addresses, null, gated: false).ConfigureAwait(false);
+            // Restored meanwhile, after the restore let go of what had ended: it is let go on the server now (review of P2b, I3).
+            if (_disposed || !Reachable) return;
+            await _subscriptionGate.WaitAsync().ConfigureAwait(false);
+            try { await LetEndedGoAsync(_session, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception ex) when (!_disposed) { Log($"{EndpointUrl}: letting an ended watch go failed: {Describe(ex)}"); }
+            finally { _subscriptionGate.Release(); }
             return;
         }
         await _subscriptionGate.WaitAsync().ConfigureAwait(false);
@@ -275,29 +298,40 @@ public sealed partial class UaClient
         var subscription = tracked.Current;
         var unwanted = subscription.MonitoredItems.Where(i => i.Handle is UaNodeAddress a && gone.Contains(a)).ToList();
         if (unwanted.Count == 0) return;
+        var ids = unwanted.Where(i => i.Created).Select(i => i.Status.Id).ToList();
         subscription.RemoveItems(unwanted);
-        if (session == null || !subscription.Created) return;
-        try
+        if (!subscription.Created) return;
+        if (session == null)
         {
-            await subscription.ApplyChangesAsync(CancellationToken.None).ConfigureAwait(false);
+            // Not asked of the server now: removed at the next change or check (review of P2b, I3).
+            lock (tracked.Strays) foreach (var id in ids) tracked.Strays.Add(id);
+            return;
         }
-        catch (Exception ex) when (!_disposed)
-        {
-            // The server keeps them until the subscription is checked again (after a lost connection).
-            Log($"{EndpointUrl}: removing {unwanted.Count} monitored item(s) failed: {Describe(ex)}");
-        }
+        // By their ids, so a removal that fails is tried again at the next change (review of P2b, M2).
+        await RemoveStraysAsync(session, tracked, subscription, ids, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>Items no watch wants any more, left behind while the connection was lost: removed before the subscription is checked.</summary>
-    /// <returns>Whether an item the server has was among them: the server is to be told.</returns>
-    private static bool Prune(Tracked tracked, Subscription subscription)
+    /// <returns>The server ids of those the server has: they are to be removed there.</returns>
+    private static List<uint> Prune(Tracked tracked, Subscription subscription)
     {
-        if (tracked.Wanted is not { } wanted) return false;
+        if (tracked.Wanted is not { } wanted) return [];
         var unwanted = subscription.MonitoredItems.Where(i => i.Handle is UaNodeAddress a && !wanted(a)).ToList();
+        var created = unwanted.Where(i => i.Created).Select(i => i.Status.Id).ToList();
         if (unwanted.Count > 0) subscription.RemoveItems(unwanted);
         lock (tracked.Pending) tracked.Pending.RemoveAll(i => i.Handle is UaNodeAddress a && !wanted(a));
         foreach (var item in unwanted) tracked.Told.Remove((UaNodeAddress)item.Handle);
-        return unwanted.Any(i => i.Created);
+        return created;
+    }
+
+    /// <summary>The last values of the shared items are forgotten: none is given to a later watch as current.</summary>
+    private void ForgetLastValues()
+    {
+        Shared[] all;
+        lock (_shared) all = _shared.Values.ToArray();
+        foreach (var shared in all)
+            lock (shared.Sync)
+                foreach (var entry in shared.Entries.Values) entry.Last = null;
     }
 
     /// <summary>One subscription of the client's, shared by every watch at its interval.</summary>

@@ -1328,7 +1328,11 @@ Live values, the binding check, the limits and the watch share what they ask of
 the server: a node watched by several of them is one monitored item, and a
 binding changed adds or removes items instead of subscribing everything anew.
 A PLC that allows few monitored items (an S7-1500 about 1000 in all) so takes
-600 bound values with limits as 600, not 1800. A node the server still refuses
+600 bound values with limits as 600, not 1800. Items no list wants any more are
+removed on the server also when a list ends while the connection is being
+restored, and a removal the server did not take is tried again at the next
+change. A list that starts while the connection is lost gets no value from before
+as if it were current. A node the server still refuses
 is named with the reason, in the lists and in the status line of live values:
 "the server allows no more monitored items", "not on this server", "no right to
 read", "only over a secured connection". A refused node is asked for again every

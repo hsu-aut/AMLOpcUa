@@ -230,6 +230,11 @@ What changes for you after the update, beyond the new commands:
   one request once the types are there; a value received meanwhile is not replaced by an older one read. A
   read whose caller gives up no longer waits for the types. A structure the session cannot decode no longer
   writes "(structure not decoded)" into the document over its last value; the lists still show it.
+- **A list ended while a lost connection was being restored** (live values stopped, a check ended) kept its
+  subscription or its monitored items on the PLC for good. They are removed once the restore is done; a
+  subscription whose items no list wants any more is no longer made anew at every restore, and a removal the
+  server did not take is tried again at the next change. A list that starts while the connection is lost no
+  longer gets a value from before the loss as if it were current.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

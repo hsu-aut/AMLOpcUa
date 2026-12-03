@@ -177,6 +177,120 @@ public class ReconnectTests
         await AssertValuesFlowAsync(line, seen, 2.25, "after the cut");
     }
 
+    /// <summary>The monitored items the server keeps for the client's value subscriptions, as it says itself.</summary>
+    private static async Task<int> ServerItemsAsync(Line line)
+    {
+        var count = 0;
+        foreach (var s in line.Client.Session.Subscriptions.Where(s => s.Created).ToList())
+        {
+            var (answered, serverHandles, _) = await s.GetMonitoredItemsAsync(CancellationToken.None);
+            if (answered) count += serverHandles.Count;
+        }
+        return count;
+    }
+
+    private static readonly UaNodeAddress Count = new(Ns, UaIdType.Numeric, "1002");
+
+    [Fact]
+    public async Task A_watch_ended_while_its_subscription_is_made_again_leaves_nothing_on_the_server()
+    {
+        // Review of P2b, I3: a watch ended while the restore ran kept its subscription on the server for good.
+        await using var line = await OpenAsync(subscriptionLifetimeMs: 1500);
+        var seen = new List<double>();
+        var watch = await WatchSpeedAsync(line, seen);
+        await AssertValuesFlowAsync(line, seen, 5.5, "before the cut");
+        line.Client.BeforeSubscriptionCheck = async _ =>
+        {
+            line.Client.BeforeSubscriptionCheck = null;
+            await watch.DisposeAsync();
+        };
+
+        line.Relay.Cut(TimeSpan.FromSeconds(6));
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10), "the cut was not noticed");
+        await RestoredAsync(line, 20);
+
+        Assert.Equal(0, line.Client.SharedItems);
+        Assert.True(await Until(() => line.Client.Session.Subscriptions.All(s => !s.Created), 5),
+            $"subscriptions left: {line.Client.Session.Subscriptions.Count()}; log: {string.Join(" | ", line.Log)}");
+    }
+
+    private static readonly UaNodeAddress Setpoint = new(Ns, UaIdType.Numeric, "1010");
+
+    [Fact]
+    public async Task Watches_ended_during_a_short_cut_keep_the_subscription_and_remove_their_items_on_the_server()
+    {
+        // Review of P2b, M1: after the items no one wants were let go, the subscription never counted as alive and
+        // was made anew. I3: an item let go while the restore ran stayed on the server.
+        await using var line = await OpenAsync(subscriptionLifetimeMs: 15000);
+        var seen = new List<double>();
+        await using var watch = await WatchSpeedAsync(line, seen);
+        var before = await line.Client.WatchAsync(new[] { Count }, _ => { }, publishingIntervalMs: 200);
+        var during = await line.Client.WatchAsync(new[] { Setpoint }, _ => { }, publishingIntervalMs: 200);
+        var ended = false;
+        await AssertValuesFlowAsync(line, seen, 6.5, "before the cut");
+        Assert.Equal(3, await ServerItemsAsync(line));
+
+        line.Relay.Cut(TimeSpan.FromSeconds(5));
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10), "the cut was not noticed");
+        // One ends while the connection is lost, one while its subscription is checked.
+        await before.DisposeAsync();
+        line.Client.BeforeSubscriptionCheck = async _ =>
+        {
+            line.Client.BeforeSubscriptionCheck = null;
+            await during.DisposeAsync();
+            ended = true;
+        };
+        var restored = await RestoredAsync(line, 20);
+
+        Assert.True(ended);
+        Assert.False(restored.NewSession);
+        Assert.DoesNotContain(line.Log, m => m.Contains("created again", StringComparison.Ordinal));
+        Assert.Equal(1, await ServerItemsAsync(line));
+        await AssertValuesFlowAsync(line, seen, 7.5, "after the cut");
+    }
+
+    [Fact]
+    public async Task Items_the_server_did_not_remove_are_removed_at_the_next_change()
+    {
+        // Review of P2b, M2: removing an item failing while connected left it on the server for good.
+        await using var line = await OpenAsync(subscriptionLifetimeMs: 15000);
+        var seen = new List<double>();
+        await using var watch = await WatchSpeedAsync(line, seen);
+        var other = await line.Client.WatchAsync(new[] { Count }, _ => { }, publishingIntervalMs: 200);
+        await AssertValuesFlowAsync(line, seen, 8.5, "before");
+        line.Client.BeforeRemovingItems = () =>
+        {
+            line.Client.BeforeRemovingItems = null;
+            throw new Opc.Ua.ServiceResultException(Opc.Ua.StatusCodes.BadTimeout);
+        };
+
+        await other.DisposeAsync();
+        Assert.Equal(2, await ServerItemsAsync(line));
+        // Another watch of the same interval comes and goes: the removal is tried again.
+        var third = await line.Client.WatchAsync(new[] { Speed }, _ => { }, publishingIntervalMs: 200);
+        await third.DisposeAsync();
+
+        Assert.Equal(1, await ServerItemsAsync(line));
+    }
+
+    [Fact]
+    public async Task The_last_value_of_a_node_is_not_given_to_a_new_watch_while_the_connection_is_lost()
+    {
+        // Review of P2b, M3: a watch coming after an outage got the value from before it as if current.
+        await using var line = await OpenAsync(subscriptionLifetimeMs: 15000);
+        var seen = new List<double>();
+        await using var watch = await WatchSpeedAsync(line, seen);
+        await AssertValuesFlowAsync(line, seen, 9.5, "before the cut");
+        Assert.NotNull(line.Client.LastOf(Speed));
+
+        line.Relay.Cut(TimeSpan.FromSeconds(5));
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10), "the cut was not noticed");
+
+        Assert.Null(line.Client.LastOf(Speed));
+        await RestoredAsync(line, 20);
+        Assert.True(await Until(() => line.Client.LastOf(Speed) != null, 10), "no value came again after the restore");
+    }
+
     [Fact]
     public async Task A_cut_longer_than_the_subscriptions_live_brings_them_back()
     {
