@@ -1698,6 +1698,7 @@ public partial class OpcUaPlugin : ISupportsSelection
                 return;
             }
             _live = c.Set;
+            PruneNotCurrent();
             foreach (var p in _live.Problems) PluginLog.Warn(p);
             var text = LiveChangeText(c.Added, c.Removed, _live.Count, _live.NotOnServer);
             PluginLog.Info(text);

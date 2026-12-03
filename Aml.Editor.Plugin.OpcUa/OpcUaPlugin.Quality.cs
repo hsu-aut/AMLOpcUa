@@ -130,6 +130,18 @@ public partial class OpcUaPlugin
         _notCurrentIndex.Clear();
     }
 
+    /// <summary>
+    /// The live values follow other bindings: the rows of elements no longer kept live from that variable
+    /// (bound anew, unbound, deleted) go (review 2026-12-04, I2).
+    /// </summary>
+    private void PruneNotCurrent()
+    {
+        if (_live is not { } live) return;
+        var followed = live.Lives.ToDictionary(l => l.Key, l => l.Value.Followed.ToHashSet(), ReferenceEqualityComparer.Instance);
+        ChangeNotCurrent(_notCurrentRows.Where(r => !followed.TryGetValue(r.Client, out var f) || !f.Contains((r.Element, r.Address))).ToHashSet(), []);
+        UpdateLiveTabs();
+    }
+
     private void ChangeNotCurrent(HashSet<NotCurrentRow> remove, List<NotCurrentRow> add)
     {
         foreach (var r in remove) _notCurrentIndex.Remove((r.Client, r.Address, r.Element));

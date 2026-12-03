@@ -138,6 +138,62 @@ public class HonestValuesTests : IAsyncLifetime
         try { Directory.Delete(pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    // Review 2026-12-04 (P1b, I2): following changed bindings began with nothing not current; a value Bad before the
+    // switch whose first value after it was Good was never told Good again, so its element stayed "bad" for good.
+    [Fact]
+    public async Task Following_changed_bindings_keeps_what_was_not_current_and_tells_the_first_value_after_the_switch()
+    {
+        var spindle = new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.Numeric, "1167");
+        var swivel = new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.Numeric, "1074");
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-honest-switch-").FullName;
+        await using var plant = await NodeSetServerHost.StartAsync(new[] { AlarmPlantFixture.Mps500 },
+            new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server"), Simulate = true });
+        await using var client = await UaClient.ConnectAsync(new UaConnectOptions
+        {
+            EndpointUrl = plant.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true, PkiRoot = Path.Combine(pki, "client"),
+        });
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var station = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Station");
+        var element = station.InternalElement.Append("Spindle");
+        AnnexANodeId.Write(element, spindle);
+        element.Attribute.Append("Value");
+        var told = new List<LiveQuality>();
+        var open = true;
+        // The editor's thread: closed for a while, as when a change comes while the old subscription ends.
+        void Dispatch(Action a) { lock (doc) { if (open) a(); } }
+        LiveValues live = await LiveValues.FollowAsync(doc, client, Dispatch, quality: q => { lock (told) told.AddRange(q); }, publishingIntervalMs: 100);
+        try
+        {
+            plant.SetStatus(spindle, StatusCodes.BadSensorFailure);
+            Assert.True(await Until(() => { lock (told) return told.Any(q => q.Quality == UaQuality.Bad); }));
+
+            lock (doc) open = false;
+            plant.SetStatus(spindle, StatusCodes.Good);
+            await Task.Delay(1000);
+            LiveChange? change;
+            lock (doc)
+            {
+                var added = station.InternalElement.Append("Swivel");
+                AnnexANodeId.Write(added, swivel);
+                added.Attribute.Append("Value");
+            }
+            lock (told) told.Clear();
+            change = await live.FollowChangesAsync();
+            Assert.NotNull(change);
+            live = change.Live;
+            lock (doc) open = true;
+
+            Assert.True(await Until(() => { lock (told) return told.Any(q => q.Address == spindle && q.Quality == UaQuality.Good); }),
+                "the first value after the switch, Good, was not told");
+            Assert.True(await Until(() => live.NotCurrent.Count == 0), "still not current: " + string.Join(", ", live.NotCurrent.Select(q => q.Address)));
+        }
+        finally
+        {
+            await live.DisposeAsync();
+            try { Directory.Delete(pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
     [Fact]
     public async Task The_server_clock_is_read_for_the_history()
     {

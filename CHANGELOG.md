@@ -209,6 +209,9 @@ What changes for you after the update, beyond the new commands:
   one call now, with the values, and told in one log line and one status line ("5000 value(s)
   without a valid value, 0 uncertain; see Not current"). Every attempt to restore a lost
   connection made all its values stale again; that happens once per loss now.
+- **Not current** kept the rows of elements bound anew, unbound or deleted while values were kept
+  live, and an element whose value was Bad before such a change and Good at once after it stayed
+  "bad" for good. The list follows the bindings now, and the first value after a change always counts.
 - **Bind model…** below a selected object, and `uaaml bind --below`, rated a
   station's values far lower than against the whole server, though the
   variables proposed were the same: of the 37 values of the AAS example 1

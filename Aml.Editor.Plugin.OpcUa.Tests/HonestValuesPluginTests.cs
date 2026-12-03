@@ -229,4 +229,38 @@ public class HonestValuesPluginTests
         Assert.Equal(1, afterAttempts);
         Assert.Equal(2, afterSecondLoss);
     }
+    // Review 2026-12-04 (P1b, I2): the list kept the rows of elements bound anew, unbound or deleted while kept live.
+    [Fact]
+    public void Not_current_follows_elements_bound_anew_and_deleted_while_kept_live()
+    {
+        var spindle = new UaNodeAddress(Mps500, UaIdType.Numeric, "1167");
+        string[] rebound = [], deleted = [];
+        Run(async line =>
+        {
+            var station = line.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Station"]!;
+            var swivel = station.InternalElement.Append("Swivel");
+            AnnexANodeId.Write(swivel, SwivelSpeed);
+            swivel.Attribute.Append("Value");
+            var other = station.InternalElement.Append("Other");
+            AnnexANodeId.Write(other, spindle);
+            other.Attribute.Append("Value");
+            Click(line.Plugin.LiveButton);
+            await Until(() => line.Plugin.LiveRunning, 15);
+            line.Host.SetStatus(SwivelSpeed, StatusCodes.BadSensorFailure);
+            line.Host.SetStatus(spindle, StatusCodes.BadSensorFailure);
+            await Until(() => line.Plugin.NotCurrentRows.Count == 2, 15);
+
+            // Bound to a variable that is Good: its row goes.
+            AnnexANodeId.Write(swivel, new UaNodeAddress(Mps500, UaIdType.Numeric, "1076"));
+            await Until(() => line.Plugin.NotCurrentRows.Count == 1, 15);
+            rebound = line.Plugin.NotCurrentRows.Select(r => $"{r.Element}: {r.State}").ToArray();
+
+            other.Remove();
+            await Until(() => line.Plugin.NotCurrentRows.Count == 0, 15);
+            deleted = line.Plugin.NotCurrentRows.Select(r => $"{r.Element}: {r.State}").ToArray();
+        });
+
+        Assert.Equal(["Other: bad (BadSensorFailure)"], rebound);
+        Assert.Empty(deleted);
+    }
 }

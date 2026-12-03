@@ -99,13 +99,17 @@ public sealed class LiveValues : IAsyncDisposable
     {
         var now = BindingSet.Of(_start.Doc);
         if (now.SameAs(_start.Bindings)) return null;
-        // The new one first, so no value is missed between the two.
-        var next = await SubscribeAsync(_start with { Bindings = now }, _counter, ct);
+        // The new one first, so no value is missed between the two; what was not current stays so until its value says
+        // otherwise (review 2026-12-04, I2).
+        Dictionary<Addressing.UaNodeAddress, LiveQuality> before;
+        lock (_notCurrent) before = new(_notCurrent);
+        var next = await SubscribeAsync(_start with { Bindings = now }, _counter, ct, before);
         await DisposeAsync();
         return new LiveChange(next, now.AddedSince(_start.Bindings), now.RemovedSince(_start.Bindings));
     }
 
-    private static async Task<LiveValues> SubscribeAsync(Start start, Counter counter, CancellationToken ct)
+    private static async Task<LiveValues> SubscribeAsync(Start start, Counter counter, CancellationToken ct,
+        IReadOnlyDictionary<Addressing.UaNodeAddress, LiveQuality>? before = null)
     {
         var (doc, client, dispatch, changed, publishingIntervalMs, _) = start;
         var (targets, problems, skipped) = await ValueSnapshot.ResolvedTargetsAsync(doc, client, ct);
@@ -115,7 +119,10 @@ public sealed class LiveValues : IAsyncDisposable
         var byAddress = targets.GroupBy(t => t.Address).ToDictionary(g => g.Key, g => g.ToList());
         // The first values arrive while the subscription is created, before this object exists.
         if (byAddress.Count == 0) return new LiveValues(start, new Nothing(), counter, 0, skipped, 0, problems);
-        var notCurrent = new Dictionary<Addressing.UaNodeAddress, LiveQuality>();
+        // What was not current before the bindings changed, as far as it is still bound.
+        var notCurrent = (before ?? new Dictionary<Addressing.UaNodeAddress, LiveQuality>())
+            .Where(b => byAddress.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value);
+        var heard = new HashSet<Addressing.UaNodeAddress>();
         // A server sends many values at once (a hundred every half second for the
         // MPS 500). Each one a call of its own on the editor's UI thread, through its
         // services one by one, made the editor hardly answer. They are gathered, the
@@ -125,20 +132,22 @@ public sealed class LiveValues : IAsyncDisposable
         var pending = new Dictionary<Addressing.UaNodeAddress, UaReadResult>();
         var qualities = new List<LiveQuality>();
         var flushQueued = 0;
-        // Told when a value's quality changes; the first value tells only when it is not Good.
+        // Told when a value's quality changes, and the first value of each node always: what the list shows of a
+        // subscription before (other elements, another quality) is set right by it.
         void Tell(UaReadResult result)
         {
             if (start.Quality is null) return;
             LiveQuality? told = null;
             lock (notCurrent)
             {
-                var was = notCurrent.TryGetValue(result.Address, out var before) ? before : null;
+                var first = heard.Add(result.Address);
+                var was = notCurrent.TryGetValue(result.Address, out var earlier) ? earlier : null;
                 if (result.Quality == UaQuality.Good)
                 {
-                    if (was == null) return;
+                    if (was == null && !first) return;
                     notCurrent.Remove(result.Address);
                 }
-                else if (was != null && was.Quality == result.Quality && was.Status == result.Status) return;
+                else if (!first && was != null && was.Quality == result.Quality && was.Status == result.Status) return;
                 told = new LiveQuality(result.Address, byAddress[result.Address].Select(t => t.What).ToList(), result.Quality,
                     result.Good ? "Good" : result.Status, result.SourceTimestamp);
                 if (result.Quality != UaQuality.Good) notCurrent[result.Address] = told;
