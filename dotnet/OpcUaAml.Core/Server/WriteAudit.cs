@@ -45,8 +45,11 @@ public sealed class WriteAudit(string folder)
     public static string UserFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AMLOpcUa", "audit");
 
-    /// <summary>Where a client logs when its options name no folder. Tests point it elsewhere.</summary>
-    public static string DefaultFolder { get; set; } = UserFolder;
+    /// <summary>
+    /// Where a client logs when its options name no folder (UaConnectOptions.AuditFolder). Only tests point it elsewhere:
+    /// no plugin or program may move the write log of all its clients away (whole-branch review, M7).
+    /// </summary>
+    public static string DefaultFolder { get; internal set; } = UserFolder;
 
     /// <summary>Told when a row after a write could not be written (the write was sent): for the plugin's log.</summary>
     public static event Action<string>? Trouble;

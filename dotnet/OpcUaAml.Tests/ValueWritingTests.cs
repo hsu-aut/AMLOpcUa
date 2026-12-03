@@ -43,6 +43,15 @@ public class ValueWritingTests
         Assert.Equal("{\"Running\":true}", element.Attribute["Value"]!.Value);
     }
 
+    // Whole-branch review, M7: any plugin or program could move the write log of all its clients away.
+    [Fact]
+    public void The_default_folder_of_the_write_log_cannot_be_moved_from_outside()
+    {
+        var setter = typeof(WriteAudit).GetProperty(nameof(WriteAudit.DefaultFolder))!.SetMethod;
+
+        Assert.True(setter == null || !setter.IsPublic);
+    }
+
     [Fact]
     public void An_array_gets_no_type_of_its_elements()
     {
