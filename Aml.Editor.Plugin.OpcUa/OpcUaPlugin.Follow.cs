@@ -81,6 +81,31 @@ public partial class OpcUaPlugin
 
     private readonly PlanCache _pagePlans = new(), _aasPlans = new();
 
+    /// <summary>What the shells served take from the document, kept while it and the element stay (industry round P3).</summary>
+    private sealed class ShellPlanCache
+    {
+        private (long Changes, CAEXDocument Document, InternalElementType Element, bool PerChild, AasShellPlan Plan)? _kept;
+
+        /// <summary>How many plans were made: for tests.</summary>
+        public int Made { get; private set; }
+
+        public AasShellPlan Get(CAEXDocument document, InternalElementType element, bool perChild, long changes)
+        {
+            if (_kept is { } k && k.Changes == changes && ReferenceEquals(k.Document, document) && ReferenceEquals(k.Element.Node, element.Node)
+                && k.PerChild == perChild)
+                return k.Plan;
+            var plan = AasExport.Plan(document, element, perChild);
+            Made++;
+            _kept = (changes, document, element, perChild, plan);
+            return plan;
+        }
+    }
+
+    private readonly ShellPlanCache _aasShells = new();
+
+    /// <summary>For tests: how often the shells served took what they need from the document.</summary>
+    internal int AasShellPlansMade => _aasShells.Made;
+
     /// <summary>For tests: how often the live page took what it reads from the document.</summary>
     internal int PagePlansMade => _pagePlans.Made;
 

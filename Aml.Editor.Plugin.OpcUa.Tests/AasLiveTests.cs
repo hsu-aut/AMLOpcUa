@@ -196,5 +196,38 @@ public class AasLiveTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
     }
 
+    // Industry round P3: each request walked the whole document on the UI thread to build the shells.
+    [Fact]
+    public void Served_live_the_shells_take_from_the_document_again_only_after_it_changed()
+    {
+        (int First, int Again, int Changed, string Body) seen = default;
+        Run(async (plugin, station) =>
+        {
+            plugin.ShowAas = async w =>
+            {
+                await w.StartServingAsync(port: 0);
+                async Task<string> Ask()
+                {
+                    // Past the second in which requests share one build.
+                    await Task.Delay(1200);
+                    return await Http.GetStringAsync(plugin.AasServer!.Urls[0] + ValuesPath(station));
+                }
+                await Ask();
+                var first = plugin.AasShellPlansMade;
+                await Ask();
+                var again = plugin.AasShellPlansMade;
+                var gate = station.InternalElement.Append("Gate");
+                gate.Attribute.Append("Value").AttributeDataType = "xs:double";
+                AnnexANodeId.Write(gate, new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.Numeric, "1074"));
+                var body = await Ask();
+                seen = (first, again, plugin.AasShellPlansMade, body);
+            };
+            await plugin.ShowAasWindowAsync();
+        });
+
+        Assert.Equal((1, 1, 2), (seen.First, seen.Again, seen.Changed));
+        Assert.Contains("Gate", seen.Body);
+    }
+
     private static void Run(Func<OpcUaPlugin, Task> body, bool plant) => Run((p, _) => body(p), plant);
 }

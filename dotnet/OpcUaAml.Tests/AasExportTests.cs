@@ -47,9 +47,15 @@ public class AasExportTests
 
     private static readonly AasServer Practice = new("Practice plant", "opc.tcp://127.0.0.1:4840/AMLOpcUa", Secured: false, Plant);
 
+    // Every export is built the way before the split too (industry round P3) and must come out the same.
     private static AasExportResult Export(CAEXDocument doc, InternalElementType element, bool perChild = true, BoundValueAnswer? values = null,
-        AimcVersion aimc = AimcVersion.V1_0, params AasServer[] servers) =>
-        AasExport.Build(doc, element, perChild, values, servers.Length == 0 ? [Practice] : servers, aimc);
+        AimcVersion aimc = AimcVersion.V1_0, params AasServer[] servers)
+    {
+        IReadOnlyList<AasServer> connected = servers.Length == 0 ? [Practice] : servers;
+        var result = AasExport.Build(doc, element, perChild, values, connected, aimc);
+        AasOnePass.AssertSame(AasOnePass.Build(doc, element, perChild, values, connected, aimc), result);
+        return result;
+    }
 
     /// <summary>The reference library reads the environment and finds nothing against the metamodel.</summary>
     private static Aas.IEnvironment Verified(JsonObject environment)

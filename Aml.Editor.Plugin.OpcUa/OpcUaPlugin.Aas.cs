@@ -87,8 +87,10 @@ public partial class OpcUaPlugin
     /// The shells as they are now, with the values read now: built on the UI thread, where the document may be read,
     /// at background priority so the editor's input comes first; what keeps them from being given says why.
     /// </summary>
-    private Task<JsonObject> EnvironmentForServerAsync(CancellationToken ct) =>
-        Dispatcher.InvokeAsync(async () =>
+    private async Task<JsonObject> EnvironmentForServerAsync(CancellationToken ct)
+    {
+        // Where the document may be read: what to read and what the shells take from it, kept until it changes (industry round P3).
+        var (document, element, values, shells, servers, aimc) = await Dispatcher.InvokeAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
             if (_released || _aasServed is not var (element, perChild, aimc)) throw new AasUnavailableException("The shells are no longer served.");
@@ -96,16 +98,22 @@ public partial class OpcUaPlugin
             if (document == null) throw new AasUnavailableException("No document is open.");
             Still(document, element);
             if (_connections.Count == 0) throw new AasUnavailableException("No server is connected: the values cannot be read.");
-            // What to read is taken from the document only after it changed (industry round P3).
-            var plan = await _aasPlans.GetAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
+            var values = await _aasPlans.GetAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
                 new BoundValueElement(element.ID, StationProfile.PathOf(element)), _documentChanges, ct);
-            var answer = await plan.ReadAsync(int.MaxValue, () => DateTimeOffset.Now, ct);
+            var shells = _aasShells.Get(document, element, perChild, _documentChanges);
+            return (document, element, values, shells, AasServers, aimc);
+        }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
+        // Only the servers are asked, and the shells built, off the UI thread.
+        var answer = await values.ReadAsync(int.MaxValue, () => DateTimeOffset.Now, ct);
+        await Dispatcher.InvokeAsync(() =>
+        {
             AasValuesRead?.Invoke();
             // While the servers were asked the editor went on: a command may run now, the element may be gone.
             Still(document, element);
-            if (answer.Refused != null) throw new AasUnavailableException(string.Join(" ", answer.Problems));
-            return AasExport.Build(document, element, perChild, answer, AasServers, aimc).Environment;
-        }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
+        }, System.Windows.Threading.DispatcherPriority.Background, ct);
+        if (answer.Refused != null) throw new AasUnavailableException(string.Join(" ", answer.Problems));
+        return AasExport.Build(shells, answer, servers, aimc).Environment;
+    }
 
     /// <summary>Throws when the shells cannot be built now: another document, the element gone, a command running.</summary>
     private void Still(CAEXDocument document, InternalElementType element)

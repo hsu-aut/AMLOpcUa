@@ -271,11 +271,14 @@ public class LargePlantMeasure
                     BoundValueAnswer read5000 = null!;
                     Add("AAS export: read 5000 values with it (each request after)", await Time(async () =>
                         read5000 = await Task.Run(() => plan5000.ReadAsync(10000, () => DateTimeOffset.Now))));
-                    Add("AAS export: build the shells (each request)", await Time(() =>
+                    AasShellPlan shells = null!;
+                    Add("AAS export: take what the shells need from the document (once until it changes)", await Time(() =>
                     {
-                        _ = AasExport.Json(AasExport.Build(document, line, true, read5000, [new AasServer("Large plant", host.EndpointUrl, false, client.ServerUri)]).Environment).Length;
+                        shells = AasExport.Plan(document, line, true);
                         return Task.CompletedTask;
                     }));
+                    Add("AAS export: build the shells with it (each request, off the UI thread)", await Time(() => Task.Run(() =>
+                        _ = AasExport.Json(AasExport.Build(shells, read5000, [new AasServer("Large plant", host.EndpointUrl, false, client.ServerUri)]).Environment).Length)));
                     }
                 }
                 finally
