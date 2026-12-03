@@ -430,7 +430,6 @@ public partial class OpcUaPlugin
         };
     }
 
-    /// <summary>What the status line says when a connection is lost, back, or refused; null for the attempts between.</summary>
     /// <summary>What is wrong with a certificate, in a few words for the dot of a connection not restored.</summary>
     private static string ProblemShort(CertificateProblem problem) => problem switch
     {
@@ -442,6 +441,7 @@ public partial class OpcUaPlugin
         _ => L.T("cannot be used"),
     };
 
+    /// <summary>What the status line says when a connection is lost, back, or refused; null for the attempts between.</summary>
     internal static string? ConnectionStateText(string server, UaConnectionState state, string? pkiRoot = null) => state.Kind switch
     {
         UaConnectionKind.Reconnecting when state.Attempt <= 1 =>
