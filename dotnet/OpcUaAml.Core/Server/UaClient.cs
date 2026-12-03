@@ -581,10 +581,11 @@ public sealed partial class UaClient : IAsyncDisposable
         }
         if (request.Count > 0)
         {
-            var response = await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, request, ct).ConfigureAwait(false);
-            for (var k = 0; k < response.Results.Count; k++)
+            // In parts the server takes (industry round P3, review I3).
+            var values = await ReadInPartsAsync(request, ct).ConfigureAwait(false);
+            for (var k = 0; k < values.Count; k++)
             {
-                var dv = response.Results[k];
+                var dv = values[k];
                 var i = map[k];
                 results[i] = new UaReadResult(addresses[i], Portable(dv.Value, _session.NamespaceUris), dv.WrappedValue.TypeInfo?.BuiltInType.ToString(),
                     StatusCode.IsGood(dv.StatusCode), StatusCode.LookupSymbolicId(dv.StatusCode.Code) ?? dv.StatusCode.ToString());

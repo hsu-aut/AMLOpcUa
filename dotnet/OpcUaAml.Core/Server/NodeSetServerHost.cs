@@ -52,6 +52,15 @@ public sealed class NodeSetServerOptions
     /// <summary>Locks added to the machine's policy, which always holds: serving to the network may be locked.</summary>
     public AdminPolicy Policy { get; init; } = AdminPolicy.Open;
 
+    /// <summary>
+    /// For tests: the largest message the server takes, as small PLCs have it (0: the stack's default). A client asking
+    /// more in one request than fits is refused before it sends (BadRequestTooLarge).
+    /// </summary>
+    internal int MaxMessageSize { get; init; }
+
+    /// <summary>For tests: the server's OperationLimits.MaxNodesPerWrite (0: none stated).</summary>
+    internal uint MaxNodesPerWrite { get; init; }
+
     /// <summary>Let the served values move (see <see cref="AmlServerOptions.Simulate"/>).</summary>
     public bool Simulate { get; init; }
 
@@ -132,6 +141,9 @@ public sealed class NodeSetServerHost : IAsyncDisposable
             name, options.Instance, $"CN={name}, O=AMLOpcUa",
             options.Port, options.Network, options.PkiRoot, ct).ConfigureAwait(false);
 
+        if (options.MaxMessageSize > 0) app.ApplicationConfiguration.TransportQuotas.MaxMessageSize = options.MaxMessageSize;
+        if (options.MaxNodesPerWrite > 0)
+            app.ApplicationConfiguration.ServerConfiguration.OperationLimits = new Opc.Ua.OperationLimits { MaxNodesPerWrite = options.MaxNodesPerWrite };
         var server = new PlantServer(files, options.PublishNodeSets, options.Simulate, options.Alarms, options.WatchedPace, options.HistoryEvery, options.HistoryKeep);
         try
         {
