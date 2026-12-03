@@ -487,15 +487,64 @@ internal sealed partial class AmlUaXsltTranslator
         foreach (var r in References(ei, Attr(ei, "ID"), nsId)) node.References.Add(r);
 
         // D20: a side that names an interface by its ID (CAEX 3.0) is that interface.
-        foreach (var link in _internalLinks.Where(l => l.InterfaceA != null ? l.InterfaceA == ei : l.InterfaceSideA == interfaceName && l.ParentSideA == parentId))
+        foreach (var link in LinksAt(sideA: true, ei, parentId, interfaceName))
             foreach (var partner in LinkPartners(link.InterfaceB, link.ParentSideB, link.InterfaceSideB, nsId))
                 node.Ref("HasAMLInternalLink", partner);
-        foreach (var link in _internalLinks.Where(l => l.InterfaceB != null ? l.InterfaceB == ei : l.InterfaceSideB == interfaceName && l.ParentSideB == parentId))
+        foreach (var link in LinksAt(sideA: false, ei, parentId, interfaceName))
             foreach (var partner in LinkPartners(link.InterfaceA, link.ParentSideA, link.InterfaceSideA, nsId))
                 node.Ref("HasAMLInternalLink", partner, forward: false);
         Emit(node);
         ApplyId(ei);
         ApplyChildren(ei);
+    }
+
+    /// <summary>One side of every InternalLink, indexed: by the interface it names by ID, else by element ID and interface name.</summary>
+    private sealed class LinkSideIndex
+    {
+        public readonly Dictionary<XElement, List<int>> ByInterface = new();
+        public readonly Dictionary<(string Parent, string Interface), List<int>> BySides = new();
+    }
+
+    private LinkSideIndex? _sideA;
+    private LinkSideIndex? _sideB;
+
+    /// <summary>
+    /// The InternalLinks whose side A (or B) is <paramref name="ei"/>, in
+    /// document order: those naming it by ID (D20), and those naming
+    /// "<paramref name="parentId"/>:<paramref name="interfaceName"/>". Looked up
+    /// in an index built once; going through every link for every interface
+    /// made the export quadratic (an Annex A document of 64 000 interfaces and
+    /// 51 000 links took two minutes, a larger one did not finish).
+    /// </summary>
+    private IEnumerable<InternalLinkSides> LinksAt(bool sideA, XElement ei, string? parentId, string? interfaceName)
+    {
+        var index = sideA ? _sideA ??= IndexSide(sideA: true) : _sideB ??= IndexSide(sideA: false);
+        var byId = index.ByInterface.GetValueOrDefault(ei);
+        var bySides = parentId != null && interfaceName != null ? index.BySides.GetValueOrDefault((parentId, interfaceName)) : null;
+        IEnumerable<int> positions = byId == null ? bySides ?? [] : bySides == null ? byId : byId.Concat(bySides).Order();
+        return positions.Select(i => _internalLinks[i]);
+    }
+
+    private LinkSideIndex IndexSide(bool sideA)
+    {
+        var index = new LinkSideIndex();
+        for (var i = 0; i < _internalLinks.Count; i++)
+        {
+            var link = _internalLinks[i];
+            var byId = sideA ? link.InterfaceA : link.InterfaceB;
+            List<int>? list;
+            if (byId != null)
+            {
+                if (!index.ByInterface.TryGetValue(byId, out list)) index.ByInterface[byId] = list = [];
+            }
+            else
+            {
+                var key = sideA ? (link.ParentSideA, link.InterfaceSideA) : (link.ParentSideB, link.InterfaceSideB);
+                if (!index.BySides.TryGetValue(key, out list)) index.BySides[key] = list = [];
+            }
+            list.Add(i);
+        }
+        return index;
     }
 
     /// <summary>

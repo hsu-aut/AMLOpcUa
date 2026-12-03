@@ -227,6 +227,10 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Export NodeSet of large documents** went through every InternalLink of the document for each
+  ExternalInterface, so the time grew with the square of the document: an Annex A import of OCT-MSS
+  (64 000 interfaces, 51 000 links) took 124 s to export, CleaningPretreatment did not finish in half an
+  hour. The links are looked up by their sides now (OCT-MSS: 33 s); the NodeSet is the same byte for byte.
 - **Two servers with the same ApplicationUri:** disconnecting the one holding the bindings no longer hands
   them to the other unasked; a question asks, and said no they go to no server and the status line says so.
   Connecting the first again does not take them back from the one they were given to. **Write model values
