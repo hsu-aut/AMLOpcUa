@@ -9,7 +9,7 @@ namespace OpcUaAml.Tests;
 /// <summary>
 /// Honest values (industry round P1b, 2026-12-03): a value comes with its quality (Good,
 /// Uncertain, Bad) and the times the source and the server gave it. Uncertain values are
-/// values and are written, marked; Bad ones leave the document's last good value and are
+/// values and are written, marked; Bad ones leave the value last written in the document and are
 /// told. The practice plant makes a value Bad or Uncertain as a PLC with a broken sensor does.
 /// </summary>
 [Trait("Speed", "Slow")]

@@ -21,7 +21,7 @@ public sealed record LiveUpdate(string What, string? Value, int Updates)
 }
 
 /// <summary>
-/// The quality of a bound value changed: Bad (the document keeps its last good value), Uncertain
+/// The quality of a bound value changed: Bad (the document keeps the value last written), Uncertain
 /// (written, to be used with care), or Good again. <paramref name="Elements"/> are the elements bound to it.
 /// </summary>
 public sealed record LiveQuality(Addressing.UaNodeAddress Address, IReadOnlyList<string> Elements, UaQuality Quality, string Status,

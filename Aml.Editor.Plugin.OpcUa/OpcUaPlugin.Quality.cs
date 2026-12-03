@@ -1,5 +1,5 @@
 // Honest values (industry round P1b): what the plugin shows of a value that is not
-// current. A Bad value keeps the document's last good one, an Uncertain one is written;
+// current. A Bad value keeps the value last written into the document, an Uncertain one is written;
 // both are named, with their element and status, in the list "Not current", the status
 // line and the log. While a server's connection is lost, its values (watched, checked,
 // watched for limits, kept live) turn "stale since …"; once restored, they are current again.

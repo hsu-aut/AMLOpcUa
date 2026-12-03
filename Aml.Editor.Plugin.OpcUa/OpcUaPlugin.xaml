@@ -1246,7 +1246,7 @@
                                 </ListView>
                             </DockPanel>
                         </TabItem>
-                        <!-- Values kept live that are not current: Bad (the document keeps the last good one), Uncertain (written,
+                        <!-- Values kept live that are not current: Bad (the document keeps the value last written), Uncertain (written,
                              marked), or stale while their server's connection is lost. -->
                         <TabItem x:Name="NotCurrentTab" Header="{l:T 'Not current'}" HeaderTemplate="{StaticResource SmallTabHeader}" Visibility="Collapsed">
                             <ListView x:Name="NotCurrentList" MaxHeight="220" BorderThickness="0"
