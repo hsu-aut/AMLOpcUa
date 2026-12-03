@@ -44,14 +44,17 @@ internal static class CertificateHosts
         if (options.AcceptCertificateSha256 is { } pin && UaClient.Fingerprint(pin) == sha)
             return true;
         var trusted = Read(Path.Combine(options.PkiRoot, "trusted", "certs"));
+        var issuers = new List<X509Certificate2>();
         try
         {
             if (trusted.Any(c => Convert.ToHexString(SHA256.HashData(c.RawData)) == sha)) return true;
-            return ChainTrusted(certificate, trusted, Read(Path.Combine(options.PkiRoot, "issuer", "certs")));
+            issuers = Read(Path.Combine(options.PkiRoot, "issuer", "certs"));
+            return ChainTrusted(certificate, trusted, issuers);
         }
         finally
         {
-            foreach (var c in trusted) c.Dispose();
+            // Every certificate read here, also where no CA was trusted (final review, M8).
+            foreach (var c in trusted.Concat(issuers)) c.Dispose();
         }
     }
 
@@ -75,10 +78,6 @@ internal static class CertificateHosts
         catch (CryptographicException)
         {
             return false;
-        }
-        finally
-        {
-            foreach (var c in issuers) c.Dispose();
         }
     }
 
