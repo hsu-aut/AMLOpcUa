@@ -336,4 +336,28 @@ public class HonestValuesPluginTests
         Assert.Equal(["Plant/Station/Speed"], stale.Rows);
         Assert.Equal("1 limit(s) watched, 0 out now, 0 without a valid value, 1 stale.", stale.Summary);
     }
+    // Review 2026-12-04 (P1b, minor): the check list told Uncertain and stale only by colour.
+    [Fact]
+    public void The_check_list_says_the_quality_in_words()
+    {
+        var german = L.German;
+        L.German = false;
+        try
+        {
+            BindingCheckRow Row(UaReadResult? read, DateTime? stale = null)
+            {
+                var row = new BindingCheckRow(null, "Station/Swivel", SwivelSpeed, "ST/Swivel/Speed");
+                if (read != null) row.Take(read, DateTime.Now);
+                if (stale is { } since) row.MarkStale(since);
+                return row;
+            }
+            var good = new UaReadResult(SwivelSpeed, 12.5, "Double", true, "Good");
+
+            Assert.Equal("12.5", OpcUaPlugin.CheckValueText(Row(good)));
+            Assert.Equal("12.5 (uncertain)", OpcUaPlugin.CheckValueText(Row(new UaReadResult(SwivelSpeed, 12.5, "Double", false, "UncertainLastUsableValue"))));
+            Assert.Equal("bad (BadSensorFailure)", OpcUaPlugin.CheckValueText(Row(new UaReadResult(SwivelSpeed, null, null, false, "BadSensorFailure"))));
+            Assert.Equal("12.5 (stale since 10:42:13)", OpcUaPlugin.CheckValueText(Row(good, new DateTime(2026, 12, 4, 10, 42, 13))));
+        }
+        finally { L.German = german; }
+    }
 }

@@ -123,8 +123,12 @@ public sealed class BindingCheckRow(InternalElementType? owner, string element, 
         Raise(null);
     }
 
-    /// <summary>What a screen reader says of the row.</summary>
-    public override string ToString() => $"{Element}: {Value}";
+    /// <summary>What a screen reader says of the row, the quality in words where it is not Good (review 2026-12-04).</summary>
+    public override string ToString() =>
+        StaleSince is { } since ? $"{Element}: {Value}, stale since {since.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}"
+        : Quality == UaQuality.Bad && Status.Length > 0 && Problem == null ? $"{Element}: bad ({Status})"
+        : Quality == UaQuality.Uncertain ? $"{Element}: {Value}, uncertain ({Status})"
+        : $"{Element}: {Value}";
 
     private void Raise(string? name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

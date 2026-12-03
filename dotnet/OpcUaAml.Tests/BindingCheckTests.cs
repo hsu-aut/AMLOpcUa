@@ -159,6 +159,26 @@ public class BindingCheckTests
         Assert.Equal("stale", line.Split(',')[^2]);
     }
 
+    // Review 2026-12-04 (P1b, minor): a screen reader heard an Uncertain or stale value as a good one; only the colour told.
+    [Fact]
+    public void A_row_names_its_quality_for_a_screen_reader()
+    {
+        var good = Row(SwivelSpeed);
+        good.Take(Read(SwivelSpeed, 12.5), DateTime.Now);
+        var uncertain = Row(SwivelSpeed);
+        uncertain.Take(new UaReadResult(SwivelSpeed, 12.5, "Double", false, "UncertainLastUsableValue"), DateTime.Now);
+        var bad = Row(SwivelSpeed);
+        bad.Take(new UaReadResult(SwivelSpeed, null, null, false, "BadSensorFailure"), DateTime.Now);
+        var stale = Row(SwivelSpeed);
+        stale.Take(Read(SwivelSpeed, 12.5), DateTime.Now);
+        stale.MarkStale(new DateTime(2026, 12, 4, 10, 42, 13));
+
+        Assert.Equal("Station/Swivel: 12.5", good.ToString());
+        Assert.Equal("Station/Swivel: 12.5, uncertain (UncertainLastUsableValue)", uncertain.ToString());
+        Assert.Equal("Station/Swivel: bad (BadSensorFailure)", bad.ToString());
+        Assert.Equal("Station/Swivel: 12.5, stale since 10:42:13", stale.ToString());
+    }
+
     // Review 2026-11-27: the value went through a double, "0012" became 12 and an integer above 2^53 was rounded.
     [Theory]
     [InlineData("0012", "0012")]

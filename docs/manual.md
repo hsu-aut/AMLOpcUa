@@ -1398,10 +1398,11 @@ A row whose value changes lights up for a moment and moves to the top. A
 value that changes all the time (a counter, a cycle time, a noisy measured
 value) shows by its count; once it changed more than three times it stays
 where it is, so it does not push away the signal just triggered. A value
-that turns bad shows the server's status in red; an Uncertain one shows its
-value in orange, with its status as the tooltip. The column **Source time**
-says when the source gave the value. While the server's connection is lost
-the values turn grey (not current) until it is back.
+that turns bad shows "bad" and the server's status in red; an Uncertain one
+shows its value in orange with "(uncertain)", its status as the tooltip. The
+column **Source time** says when the source gave the value. While the
+server's connection is lost the values turn grey with "(stale since …)" until
+it is back. The words are there for a screen reader too, not only the colour.
 
 The tick is yours: the plugin never sets it. **Only unchecked** hides the
 rows ticked already, the line above the list counts them. Clicking a row

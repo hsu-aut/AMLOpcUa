@@ -49,7 +49,7 @@ public static class FileTexts
         HistoryStopped, HistoryUntimed,
         Server, Element, Variable, NodeId, Value, Status, Time, Unit, Node, Attribute, Limit, State, Since, Times, Checked, CheckedAt, SavedAt,
         LastChange, Changes, BackAt, Change, Before, After, StatusBefore, StatusAfter, Yes, No, Out, Back, Changed, Added, Missing, NotRead, Same,
-        Quality, SourceTimestamp, QualityGood, QualityUncertain, QualityBad,
+        Quality, SourceTimestamp, QualityGood, QualityUncertain, QualityBad, QualityStale,
         SecurityTitle, SecurityChecked, SecurityApplication, SecurityDiscovery, SecurityResult, SecurityEndpoints, SecurityMode, SecurityPolicyColumn,
         SecurityUsers, SecurityUrl, SecurityCertificate, SecuritySubject, SecurityIssuer, SecuritySelfSigned, SecurityValid, SecuritySignature,
         SecurityNames, SecurityThumbprint, SecurityFindings, SecurityNone, SecurityRule, SecuritySeverity, SecurityWhere, SecurityFinding,

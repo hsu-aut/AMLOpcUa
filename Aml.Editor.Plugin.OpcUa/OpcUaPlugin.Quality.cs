@@ -68,6 +68,15 @@ internal sealed class NotCurrentRow(UaClient client, UaNodeAddress address, stri
     public override string ToString() => $"{Element}: {State}";
 }
 
+/// <summary>The text of a value in the check's list (<see cref="OpcUaPlugin.CheckValueText"/>), following the row's changes.</summary>
+internal sealed class CheckValueConverter : System.Windows.Data.IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture) =>
+        values.Length > 0 && values[0] is BindingCheckRow row ? OpcUaPlugin.CheckValueText(row) : "";
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
 /// <summary>
 /// A list whose many changes at once are one Reset, not one event each; a few still go one by
 /// one, so the list keeps its place (review 2026-12-04, C1).
@@ -122,6 +131,16 @@ public partial class OpcUaPlugin
     private static string QualityText(LiveQuality q) => q.Quality == UaQuality.Bad
         ? L.T("bad ({0})", q.Status)
         : L.T("uncertain ({0})", q.Status);
+
+    /// <summary>
+    /// The value of a row of the check, with its quality in words where it is not Good: the colour alone
+    /// tells nothing to whom cannot see it (review 2026-12-04).
+    /// </summary>
+    internal static string CheckValueText(BindingCheckRow row) =>
+        row.StaleSince is { } since ? L.T("{0} ({1})", row.Value, StaleText(since))
+        : row.Quality == UaQuality.Bad && row.Status.Length > 0 ? L.T("bad ({0})", row.Status)
+        : row.Quality == UaQuality.Uncertain ? L.T("{0} (uncertain)", row.Value)
+        : row.Value;
 
     /// <summary>The list empty: live values stopped.</summary>
     private void ClearNotCurrent()

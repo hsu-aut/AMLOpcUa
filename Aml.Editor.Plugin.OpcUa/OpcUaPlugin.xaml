@@ -8,6 +8,7 @@
     xmlns:bridge="clr-namespace:Aml.Editor.Plugin.OpcUa.Bridge"
     xmlns:guide="clr-namespace:Aml.Editor.Plugin.OpcUa.Guide"
     xmlns:l="clr-namespace:Aml.Editor.Plugin.OpcUa.Localization"
+    xmlns:local="clr-namespace:Aml.Editor.Plugin.OpcUa"
     mc:Ignorable="d"
     AllowDrop="True" PreviewDragEnter="Plugin_PreviewDragOver" PreviewDragOver="Plugin_PreviewDragOver"
     PreviewDragLeave="Plugin_PreviewDragLeave" PreviewDrop="Plugin_PreviewDrop"
@@ -19,6 +20,7 @@
          blue exchanges models, green creates, orange checks, purple links,
          grey is housekeeping. -->
     <aml:PluginViewBase.Resources>
+        <local:CheckValueConverter x:Key="CheckValueText"/>
         <Style x:Key="IconText" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
             <Setter Property="FontSize" Value="14"/>
@@ -1138,10 +1140,20 @@
                                             <GridViewColumn Header="{l:T 'Value'}" Width="120">
                                                 <GridViewColumn.CellTemplate>
                                                     <DataTemplate>
-                                                        <Border Style="{StaticResource LitCell}"><TextBlock x:Name="Value" Text="{Binding Value}" FontFamily="Consolas" ToolTip="{Binding Status}"/></Border>
+                                                        <!-- The quality in words too (uncertain, bad, stale since …), not only by colour. -->
+                                                        <Border Style="{StaticResource LitCell}"><TextBlock x:Name="Value" FontFamily="Consolas" ToolTip="{Binding Status}">
+                                                            <TextBlock.Text>
+                                                                <MultiBinding Converter="{StaticResource CheckValueText}">
+                                                                    <Binding/>
+                                                                    <Binding Path="Value"/>
+                                                                    <Binding Path="Quality"/>
+                                                                    <Binding Path="Status"/>
+                                                                    <Binding Path="StaleSince"/>
+                                                                </MultiBinding>
+                                                            </TextBlock.Text>
+                                                        </TextBlock></Border>
                                                         <DataTemplate.Triggers>
                                                             <DataTrigger Binding="{Binding Quality}" Value="Bad">
-                                                                <Setter TargetName="Value" Property="Text" Value="{Binding Status}"/>
                                                                 <Setter TargetName="Value" Property="Foreground" Value="#C03030"/>
                                                             </DataTrigger>
                                                             <!-- Uncertain: a value, marked; its status in the tooltip. -->

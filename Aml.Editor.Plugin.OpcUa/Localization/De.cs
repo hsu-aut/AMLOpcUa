@@ -593,6 +593,7 @@ internal static class De
         ["stale"] = "veraltet",
         ["Source time"] = "Zeit der Quelle",
         ["stale since {0}"] = "veraltet seit {0}",
+        ["{0} (uncertain)"] = "{0} (unsicher)",
         ["bad ({0})"] = "schlecht ({0})",
         ["uncertain ({0})"] = "unsicher ({0})",
         ["no valid value ({0})"] = "kein gültiger Wert ({0})",
