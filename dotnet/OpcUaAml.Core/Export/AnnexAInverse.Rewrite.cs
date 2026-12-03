@@ -1,4 +1,4 @@
-// The null round trip of the measurement (docs/roundtrip.md): a NodeSet
+﻿// The null round trip of the measurement (docs/roundtrip.md): a NodeSet
 // written again by the writer of the inverse, without AML in between. Every
 // node of the model goes through the same Node, Reference, NodeId, namespace
 // table, alias and document code as in the export; only what the export
@@ -62,6 +62,8 @@ public static partial class AnnexAInverse
                 {
                     var name = a.Name.LocalName;
                     if (name is "NodeId" or "BrowseName" || a.IsNamespaceDeclaration) continue;
+                    // An empty ParentNodeId (AMLBaseTypes) is no parent.
+                    if (name is "ParentNodeId" or "DataType" or "MethodDeclarationId" && string.IsNullOrWhiteSpace(a.Value)) continue;
                     node.SetAttributeValue(a.Name, name is "ParentNodeId" or "DataType" or "MethodDeclarationId" ? Reindexed(a.Value) : a.Value);
                 }
 

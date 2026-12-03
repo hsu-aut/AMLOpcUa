@@ -1,4 +1,4 @@
-// Structural comparison of two UANodeSets as graphs.
+﻿// Structural comparison of two UANodeSets as graphs.
 //
 // Two NodeSets are equal when they declare the same namespaces, aliases and
 // models and the same nodes with the same attributes and references. What
@@ -138,7 +138,8 @@ public sealed class NodeSetComparer
                 var type = ctx.NodeId((string?)reference.Attribute("ReferenceType") ?? "");
                 var forward = !string.Equals((string?)reference.Attribute("IsForward"), "false", StringComparison.OrdinalIgnoreCase);
                 var target = ctx.NodeId(reference.Value);
-                facts[Unique(facts, $"{p}/ref:{type}{(forward ? ">" : "<")}{target}")] = "";
+                // A reference is its source, type, target and direction: written twice, it is one.
+                facts.TryAdd($"{p}/ref:{type}{(forward ? ">" : "<")}{target}", "");
             }
         }
         return facts;
@@ -257,7 +258,7 @@ public sealed class NodeSetComparer
             return _resolve && index <= _uris.Count ? $"nsu={_uris[index - 1]};{m.Groups[2].Value}" : id;
         }
 
-        public string? NodeIdOrNull(string? raw) => raw == null ? null : NodeId(raw);
+        public string? NodeIdOrNull(string? raw) => string.IsNullOrWhiteSpace(raw) ? null : NodeId(raw);
 
         public string? BrowseName(string? raw)
         {

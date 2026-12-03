@@ -275,7 +275,7 @@ public static class Program
             uaaml itself uses only the NodeSet.
 
         uaaml roundtrip <file>... [--search <dir>]... [--inverse | --null] [-o <report.md>]
-                        [--extended] [--twice] [--load-check [--xsd <UANodeSet.xsd>] [--model-compiler <exe>]]
+                        [--extended] [--twice] [--load-check [--xsd <UANodeSet.xsd>] [--model-compiler <exe>] [--load-check-original]]
                         [--no-bundled-encodings]
             Run each file through both mappings and back and report what survives:
             a NodeSet (.xml) UA -> AML (Annex A) -> UA (AML-UA-XSLT rules),
@@ -297,6 +297,8 @@ public static class Program
                            the one shipped) and loaded by the OPC UA .NET stack
                            after the models it requires; with --model-compiler
                            also compiled by the OPC Foundation's ModelCompiler
+            --load-check-original  the same checks on the original NodeSet, so that
+                           what does not load as published is told apart
             --no-bundled-encodings  take no encodings from the bundled UA and DI
                            NodeSets (for UA and DI themselves)
 
@@ -1612,16 +1614,17 @@ public static class Program
     private static int RoundtripCommand(List<string> args)
     {
         var o = Options.Parse(args, valued: new[] { "--search", "-o", "--xsd", "--model-compiler" },
-            flags: new[] { "--inverse", "--null", "--extended", "--twice", "--load-check", "--no-bundled-encodings" });
+            flags: new[] { "--inverse", "--null", "--extended", "--twice", "--load-check", "--load-check-original", "--no-bundled-encodings" });
         if (o.Positional.Count == 0) throw new ArgumentException("roundtrip needs at least one file.");
         if (o.Has("--inverse") && o.Has("--null")) throw new ArgumentException("--inverse and --null are two chains; give one.");
         var measure = new OpcUaAml.Roundtrip.RoundtripOptions
         {
-            Extended = o.Has("--extended"), Twice = o.Has("--twice"), LoadCheck = o.Has("--load-check"),
+            Extended = o.Has("--extended"), Twice = o.Has("--twice"), LoadCheck = o.Has("--load-check"), LoadCheckOriginal = o.Has("--load-check-original"),
             Schema = o.One("--xsd"), UseBundledEncodings = !o.Has("--no-bundled-encodings"),
             ModelCompiler = o.One("--model-compiler"),
         };
         if (measure.ModelCompiler != null && !measure.LoadCheck) throw new ArgumentException("--model-compiler belongs to --load-check.");
+        if (measure.LoadCheckOriginal && !measure.LoadCheck) throw new ArgumentException("--load-check-original belongs to --load-check.");
         if (measure.ModelCompiler != null && !File.Exists(measure.ModelCompiler)) throw new ArgumentException($"--model-compiler: '{measure.ModelCompiler}' does not exist.");
         if ((measure.Any || !measure.UseBundledEncodings) && !o.Has("--inverse") && !o.Has("--null"))
             throw new ArgumentException("--extended, --twice, --load-check and --no-bundled-encodings belong to --inverse or --null.");

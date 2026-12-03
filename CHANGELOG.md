@@ -18,7 +18,8 @@ minor versions.
   serialization artefacts or model content, `--load-check` validates the
   written NodeSet against UANodeSet.xsd and loads it with the OPC UA .NET
   stack after its required models (with `--model-compiler`, the OPC
-  Foundation's ModelCompiler compiles it as well), and `--no-bundled-encodings` keeps the
+  Foundation's ModelCompiler compiles it as well; with `--load-check-original`
+  the original NodeSet is checked the same way), and `--no-bundled-encodings` keeps the
   bundled UA and DI NodeSets out of the export (docs/roundtrip.md,
   "Measurement checks"). They write `<report>.checks.md` and `.checks.csv`.
 - `uaaml aas`: the bindings below an element as Asset Administration Shells without the editor, AASX or JSON, AIMC 1.0 or 2.0, with the values read from a server or the document's (docs/aas.md).
@@ -111,6 +112,15 @@ minor versions.
 
 ### Fixed
 
+- `uaaml roundtrip`: the null round trip (`--null`) read the written NodeSet
+  back without text of white space, so a String of a line break and spaces
+  (ADI, CNC and others) or an EUInformation with such a Description (DEXPI)
+  counted as lost; it reads it as the originals are read now. A reference a
+  NodeSet lists several times counts once (MachineVision.AMCM lists one eight
+  times), an empty ParentNodeId counts as none, and the writer of the null
+  round trip no longer stops at one (AMLBaseTypes). The criteria of chain C
+  count the base model's own nodes when the base model itself is measured;
+  before they counted none of its facts.
 - The export by the inverse of Annex A wrote a value for a structure variable
   that has none: Opc2Aml gives its Value attribute the fields of the type
   without values, and the inverse wrote them as an ExtensionObject with empty

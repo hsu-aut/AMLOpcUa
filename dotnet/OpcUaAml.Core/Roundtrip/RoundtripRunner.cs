@@ -1,4 +1,4 @@
-// Runs the two chains and hands the results to the analyses. A step that
+﻿// Runs the two chains and hands the results to the analyses. A step that
 // fails does not throw: where a chain breaks is itself a result.
 
 using System.Diagnostics;
@@ -21,6 +21,9 @@ public sealed record RoundtripOptions
 
     /// <summary>Validate the written NodeSet against UANodeSet.xsd and load it with the OPC UA .NET stack after its required models.</summary>
     public bool LoadCheck { get; init; }
+
+    /// <summary>The load check on the original NodeSet as well, so that what does not load as published is not put down to the round trip.</summary>
+    public bool LoadCheckOriginal { get; init; }
 
     /// <summary>The schema of the load check; the one that ships with the tool when absent.</summary>
     public string? Schema { get; init; }
@@ -47,6 +50,7 @@ public static class RoundtripRunner
     public const string CheckExtended = "Extended criteria";
     public const string CheckFixedPoint = "Fixed point: chain C on the result of chain C, against that result";
     public const string CheckLoad = "Load check";
+    public const string CheckLoadOriginal = "Load check of the original";
 
     /// <summary>Chain C for a NodeSet: through Annex A and back through its inverse, compared node by node.</summary>
     public static RoundtripReport UaAmlUaInverse(string nodeSetPath, NodeSetCatalog catalog, RoundtripOptions? options = null)
@@ -80,6 +84,8 @@ public static class RoundtripRunner
                 checks.Add(Guarded(CheckFixedPoint, () => FixedPoint(exported, info, catalog, modelUri, options)));
             if (options.LoadCheck)
                 checks.Add(Guarded(CheckLoad, () => Load(exported, info, catalog, options)));
+            if (options.LoadCheck && options.LoadCheckOriginal)
+                checks.Add(Guarded(CheckLoadOriginal, () => Load(original, info, catalog, options, CheckLoadOriginal)));
             return new RoundtripReport(subject, ChainC, criteria, null, null, watch.Elapsed, notes, checks);
         }
         catch (Exception ex)
@@ -112,8 +118,10 @@ public static class RoundtripRunner
                 NamespaceUri = model.ModelUri, Version = model.Version, PublicationDate = model.PublicationDate,
                 UseBundledEncodings = options.UseBundledEncodings,
             });
-            // Through text, as a written file is read again.
-            written = XDocument.Parse(written.ToString(SaveOptions.DisableFormatting));
+            // Through text, as a written file is read again: by the same reader as the
+            // original, which keeps text of white space (a String of a line break is data).
+            using (var text = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(written.ToString(SaveOptions.DisableFormatting))))
+                written = SafeXml.Load(text);
 
             step = "analysis";
             var criteria = InverseAnalysis.Analyze(original, null, written, model.ModelUri);
@@ -177,7 +185,7 @@ public static class RoundtripRunner
         }
     }
 
-    private static RoundtripCheck Load(XDocument written, NodeSetInfo info, NodeSetCatalog catalog, RoundtripOptions options)
+    private static RoundtripCheck Load(XDocument written, NodeSetInfo info, NodeSetCatalog catalog, RoundtripOptions options, string name = CheckLoad)
     {
         var required = catalog.Dependencies(info)
             .Where(d => d.PrimaryModel.Model.ModelUri != NodeSetInfo.UaNamespace)
@@ -191,7 +199,7 @@ public static class RoundtripRunner
             $"Unresolved NodeIds: {result.Unresolved}" + (result.UnresolvedExamples.Count > 0 ? ", for example " + string.Join("; ", result.UnresolvedExamples.Take(5)) : ""),
         };
         if (options.ModelCompiler != null) notes.Add("ModelCompiler: " + Compile(written, info, catalog, options.ModelCompiler));
-        return new RoundtripCheck(CheckLoad, Array.Empty<Criterion>(), notes);
+        return new RoundtripCheck(name, Array.Empty<Criterion>(), notes);
     }
 
     /// <summary>

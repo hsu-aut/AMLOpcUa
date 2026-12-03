@@ -1,4 +1,4 @@
-// Criteria of chain C beyond the thirteen of InverseAnalysis, reported apart
+﻿// Criteria of chain C beyond the thirteen of InverseAnalysis, reported apart
 // so that those stay as they are (docs/roundtrip.md, "Measurement checks"):
 //
 //   node present and node class equal, which the first criterion counts as one;
@@ -161,7 +161,7 @@ public static class ExtendedAnalysis
         foreach (var node in root.Elements().Where(e => e.Name.Namespace == Ua && e.Name.LocalName.StartsWith("UA", StringComparison.Ordinal)))
         {
             var id = table.NodeId((string?)node.Attribute("NodeId") ?? "");
-            if (id.StartsWith($"nsu={modelUri};", StringComparison.Ordinal)) result.TryAdd(id, (node, table));
+            if (InverseAnalysis.IsOwn(id, modelUri)) result.TryAdd(id, (node, table));
         }
         return result;
     }

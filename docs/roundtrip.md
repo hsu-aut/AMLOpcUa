@@ -1,4 +1,4 @@
-# Round trip: both mappings and back
+﻿# Round trip: both mappings and back
 
 Two standardized mappings connect OPC UA and AutomationML, one per direction:
 
@@ -138,6 +138,13 @@ the root `Extensions`, the locale of a node's texts, and the version a
 file" has to add those. The ones Annex A maps are counted apart with
 `--extended` (below).
 
+A reference counts once: its source, type, target and direction make it, and a
+NodeSet that lists it several times (MachineVision.AMCM lists one eight times)
+holds one reference. An empty ParentNodeId, DataType or MethodDeclarationId
+counts as none. The facts of a model are those of its own namespace; for the
+base model, whose NodeIds carry no namespace URI, those without one (until
+2026-12-03 the base model itself counted no facts).
+
 Two losses the import now names rather than leaves to be discovered: a child
 that hangs off its type only through `Organizes` or a reference type the model
 defines itself (DI has two, AutoID two, 122 in the corpus, each taking its
@@ -158,7 +165,8 @@ criteria and the other checks of that NodeSet stay.
   of the inverse, without AML in between (`AnnexAInverse.Rewrite`): the same
   code for nodes, references, NodeIds, the namespace table, aliases and the
   document, with the content taken from the NodeSet instead of the AML. It is
-  read back from text and compared as chain C compares, with no loss put down
+  read back from text by the reader the originals are read with (it keeps
+  text of white space, which is data) and compared as chain C compares, with no loss put down
   to Annex A. What it loses, the writer or the comparison lose; for DI it
   loses nothing.
 - `--twice`, the fixed point: chain C again on the result of chain C, the
@@ -198,6 +206,9 @@ criteria and the other checks of that NodeSet stay.
   over, which the first loader counts. open62541's nodeset compiler was not
   taken: it turns a NodeSet into C code, and whether that loads needs a C
   build of open62541.
+- `--load-check-original` (with `--load-check`): the same checks, both loaders,
+  on the original NodeSet, reported as "Load check of the original"; what does
+  not load as published is no finding of the round trip.
 - `--no-bundled-encodings`: the inverse takes no XML encodings from the
   bundled UA and DI NodeSets (it does so to write values of their structures).
   For measuring UA and DI themselves, where the bundled file is the original.

@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 using OpcUaAml.Export;
 using OpcUaAml.Import;
 using OpcUaAml.NodeSets;
@@ -257,5 +257,150 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    private const string NoiseUri = "urn:test:noise";
+
+    /// <summary>The null round trip of a NodeSet of <see cref="NoiseUri"/> made of <paramref name="nodes"/>.</summary>
+    private static RoundtripReport NullOf(string nodes)
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-null-").FullName;
+        try
+        {
+            var file = Path.Combine(folder, "Noise.NodeSet2.xml");
+            File.WriteAllText(file, $"""
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>{NoiseUri}</Uri></NamespaceUris>
+                  <Models><Model ModelUri="{NoiseUri}" Version="1.0.0" PublicationDate="2026-12-03T00:00:00Z" /></Models>
+                  <Aliases><Alias Alias="EUInformation">i=887</Alias></Aliases>
+                {nodes}
+                </UANodeSet>
+                """);
+            return RoundtripRunner.Null(file, NodeSetCatalog.Create(Array.Empty<string>()));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static void NothingLost(RoundtripReport report)
+    {
+        Assert.True(report.Completed, report.Error);
+        Assert.All(report.Criteria, c => Assert.True(c.Kept == c.Total, $"{c.Name}: {c.Kept}/{c.Total} {string.Join(", ", c.LostExamples.Take(3))}"));
+    }
+
+    [Fact]
+    public void A_string_of_white_space_comes_back_in_the_null_round_trip()
+    {
+        // ADI, CNC and others: a String value of a line break and spaces, and in
+        // DEXPI an EUInformation whose Description holds only white space. The
+        // text is data; the written NodeSet was read back without it.
+        var report = NullOf("""
+            <UAVariable NodeId="ns=1;i=6001" BrowseName="1:Note" DataType="i=12">
+              <DisplayName>Note</DisplayName>
+              <References><Reference ReferenceType="i=40">i=63</Reference></References>
+              <Value>
+                <String xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                </String>
+              </Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6002" BrowseName="1:EngineeringUnits" DataType="EUInformation">
+              <DisplayName>EngineeringUnits</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference></References>
+              <Value>
+                <uax:ExtensionObject xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                  <uax:TypeId><uax:Identifier>i=888</uax:Identifier></uax:TypeId>
+                  <uax:Body>
+                    <uax:EUInformation>
+                      <uax:NamespaceUri />
+                      <uax:UnitId>-1</uax:UnitId>
+                      <uax:DisplayName><uax:Text>Length</uax:Text></uax:DisplayName>
+                      <uax:Description>
+                      </uax:Description>
+                    </uax:EUInformation>
+                  </uax:Body>
+                </uax:ExtensionObject>
+              </Value>
+            </UAVariable>
+            """);
+
+        NothingLost(report);
+        Assert.Equal(2, report.Criteria.Single(c => c.Name == "Values kept").Total);
+    }
+
+    [Fact]
+    public void A_reference_written_twice_is_one_reference()
+    {
+        // MachineVision.AMCM lists the HasSubtype of IVisionInfoType eight times.
+        // A reference is its source, type, target and direction; the comparison
+        // counted each copy, and no writer can keep copies of one reference.
+        var nodes = """
+            <UAObjectType NodeId="ns=1;i=1002" BrowseName="1:IVisionInfoType" IsAbstract="true">
+              <DisplayName>IVisionInfoType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=17602</Reference>
+                <Reference ReferenceType="i=45" IsForward="false">i=17602</Reference>
+                <Reference ReferenceType="i=45" IsForward="false">i=17602</Reference>
+              </References>
+            </UAObjectType>
+            """;
+        var report = NullOf(nodes);
+
+        NothingLost(report);
+        Assert.Equal(1, report.Criteria.Single(c => c.Name == "References kept").Total);
+    }
+
+    [Fact]
+    public void An_empty_ParentNodeId_is_no_parent()
+    {
+        // AML/Opc.Ua.AMLBaseTypes writes ParentNodeId="" on its folders; the writer
+        // stopped at it (FormatException: Empty NodeId).
+        var report = NullOf("""
+            <UAObject NodeId="ns=1;i=5006" BrowseName="1:AutomationMLFiles" ParentNodeId="">
+              <DisplayName>AutomationMLFiles</DisplayName>
+              <References><Reference ReferenceType="i=40">i=61</Reference></References>
+            </UAObject>
+            """);
+
+        NothingLost(report);
+    }
+
+    [Fact]
+    public void The_criteria_count_the_nodes_of_the_base_model_when_it_is_measured()
+    {
+        // The base model's NodeIds have no namespace URI ("i=58"); the criteria
+        // took only "nsu=<model URI>;" for the model's own, so chain C over the
+        // UA NodeSet itself counted nothing.
+        var ua = XDocument.Parse("""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+              <Models><Model ModelUri="http://opcfoundation.org/UA/" Version="1.05.07" PublicationDate="2026-07-30T00:00:00Z" /></Models>
+              <UAObjectType NodeId="i=58" BrowseName="BaseObjectType" IsAbstract="true">
+                <DisplayName>BaseObjectType</DisplayName>
+                <References />
+              </UAObjectType>
+              <UAObjectType NodeId="i=61" BrowseName="FolderType">
+                <DisplayName>FolderType</DisplayName>
+                <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+              </UAObjectType>
+            </UANodeSet>
+            """);
+
+        var criteria = InverseAnalysis.Analyze(ua, null, ua, NodeSetInfo.UaNamespace);
+        var extended = ExtendedAnalysis.Analyze(ua, null, ua, NodeSetInfo.UaNamespace);
+
+        Assert.Equal(2, criteria.Single(c => c.Name.StartsWith("Nodes present", StringComparison.Ordinal)).Total);
+        Assert.Equal(1, criteria.Single(c => c.Name == "References kept").Total);
+        Assert.Equal(2, Of(extended, ExtendedAnalysis.NodePresent).Total);
+    }
+
+    [Fact]
+    public void The_load_check_can_check_the_original_as_well()
+    {
+        // A NodeSet that does not load as published is no finding of the round trip.
+        var report = RoundtripRunner.UaAmlUaInverse(DiFile, di.Catalog, new RoundtripOptions { LoadCheck = true, LoadCheckOriginal = true });
+
+        Assert.Equal(new[] { RoundtripRunner.CheckLoad, RoundtripRunner.CheckLoadOriginal }, report.Checks!.Select(c => c.Name));
+        Assert.Contains("Result: loadable", report.Checks!.Single(c => c.Name == RoundtripRunner.CheckLoadOriginal).Notes);
     }
 }

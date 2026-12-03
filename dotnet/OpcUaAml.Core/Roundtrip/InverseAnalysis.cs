@@ -1,4 +1,4 @@
-// Chain C: an OPC UA NodeSet through OPC 10000-83 Annex A into AML and back
+﻿// Chain C: an OPC UA NodeSet through OPC 10000-83 Annex A into AML and back
 // out through the inverse of Annex A. Unlike chain A the result is meant to be
 // the same model, so the analysis compares node by node: every fact of the
 // original's own nodes (NodeSetComparer.Flatten) is either kept with the same
@@ -41,9 +41,9 @@ public static class InverseAnalysis
     /// </summary>
     public static (int Kind, string Node, string KindKey)? Classify(string key, string modelUri)
     {
-        var prefix = $"node:nsu={modelUri};";
-        if (!key.StartsWith(prefix, StringComparison.Ordinal)) return null;
-        var slash = new[] { "/@", "/ref:", "/definition" }.Select(m => key.IndexOf(m, prefix.Length, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
+        var own = OwnPrefix(key, modelUri);
+        if (own < 0) return null;
+        var slash = new[] { "/@", "/ref:", "/definition" }.Select(m => key.IndexOf(m, own, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
         var node = slash < 0 ? key[5..] : key[5..slash];
         var suffix = slash < 0 ? "" : key[slash..];
         var hash = suffix.IndexOf('#');
@@ -51,6 +51,24 @@ public static class InverseAnalysis
         var i = Array.FindIndex(Kinds, k => k.Matches(kindKey));
         return i < 0 ? null : (i, node, kindKey);
     }
+
+    /// <summary>
+    /// The length of the node prefix of a fact of <see cref="NodeSetComparer.Flatten"/>
+    /// when the fact belongs to a node of the model's own namespace, -1 otherwise.
+    /// The base model's NodeIds carry no namespace URI ("node:i=58").
+    /// </summary>
+    public static int OwnPrefix(string key, string modelUri)
+    {
+        var prefix = $"node:nsu={modelUri};";
+        if (key.StartsWith(prefix, StringComparison.Ordinal)) return prefix.Length;
+        return modelUri == OpcUaAml.NodeSets.NodeSetInfo.UaNamespace && key.StartsWith("node:", StringComparison.Ordinal)
+               && !key.StartsWith("node:nsu=", StringComparison.Ordinal) ? "node:".Length : -1;
+    }
+
+    /// <summary>A NodeId as the comparison writes it ("nsu=uri;i=1", the base model's bare) of the model's own namespace.</summary>
+    public static bool IsOwn(string nodeId, string modelUri) =>
+        nodeId.StartsWith($"nsu={modelUri};", StringComparison.Ordinal)
+        || (modelUri == OpcUaAml.NodeSets.NodeSetInfo.UaNamespace && !nodeId.StartsWith("nsu=", StringComparison.Ordinal));
 
     /// <summary>
     /// The criteria for a round trip. <paramref name="aml"/> is the AML in
@@ -76,14 +94,14 @@ public static class InverseAnalysis
                 .Select(a => AnnexAInverse.NodeIdsIn(a.Parent!.Parent!).FirstOrDefault())
                 .OfType<string>())
             .ToHashSet(StringComparer.Ordinal);
-        var prefix = $"node:nsu={modelUri};";
         var totals = Kinds.Select(k => (k.Name, Total: 0, Kept: 0, Lost: new List<string>(), NotInAml: 0)).ToArray();
 
         foreach (var (key, value) in left)
         {
-            if (!key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var own = OwnPrefix(key, modelUri);
+            if (own < 0) continue;
             // String NodeIds may hold slashes themselves; the fact starts at a known marker.
-            var slash = new[] { "/@", "/ref:", "/definition" }.Select(m => key.IndexOf(m, prefix.Length, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
+            var slash = new[] { "/@", "/ref:", "/definition" }.Select(m => key.IndexOf(m, own, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
             var node = slash < 0 ? key[5..] : key[5..slash];
             var suffix = slash < 0 ? "" : key[slash..];
             // A repeated fact ("#2") belongs to the kind of its first occurrence.
