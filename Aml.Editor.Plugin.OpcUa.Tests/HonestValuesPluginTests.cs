@@ -360,4 +360,30 @@ public class HonestValuesPluginTests
         }
         finally { L.German = german; }
     }
+    // Review 2026-12-04 (P1b, minor): with Keep document values live hidden under Features, its list Not current still showed.
+    [Fact]
+    public void Not_current_hides_with_the_live_values_feature()
+    {
+        (Visibility Shown, Visibility Hidden) tab = default;
+        Run(async line =>
+        {
+            var element = line.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Station"]!.InternalElement.Append("Swivel");
+            AnnexANodeId.Write(element, SwivelSpeed);
+            element.Attribute.Append("Value");
+            Click(line.Plugin.LiveButton);
+            await Until(() => line.Plugin.LiveRunning, 15);
+            line.Host.SetStatus(SwivelSpeed, StatusCodes.BadSensorFailure);
+            await Until(() => line.Plugin.NotCurrentRows.Count == 1, 15);
+            try
+            {
+                tab.Shown = line.Plugin.NotCurrentTab.Visibility;
+                line.Plugin.SetFeatures(new HashSet<Aml.Editor.Plugin.OpcUa.Diagnostics.PluginFeature> { Aml.Editor.Plugin.OpcUa.Diagnostics.PluginFeature.Watch });
+                tab.Hidden = line.Plugin.NotCurrentTab.Visibility;
+            }
+            finally { line.Plugin.SetFeatures(Aml.Editor.Plugin.OpcUa.Diagnostics.PluginFeatures.All.ToHashSet()); }
+        });
+
+        Assert.Equal(Visibility.Visible, tab.Shown);
+        Assert.Equal(Visibility.Collapsed, tab.Hidden);
+    }
 }

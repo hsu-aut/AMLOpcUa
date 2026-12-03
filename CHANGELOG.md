@@ -236,6 +236,8 @@ What changes for you after the update, beyond the new commands:
   it as a good one. The value says "(uncertain)", "bad (status)" or "(stale since …)" now, and so does
   the row's name for a screen reader (`BindingCheckRow.ToString`). The CSV files' "stale" has its
   German word.
+- The list **Not current** still showed with **Keep document values live** hidden under
+  **Features**; it goes with it now.
 - **Bind model…** below a selected object, and `uaaml bind --below`, rated a
   station's values far lower than against the whole server, though the
   variables proposed were the same: of the 37 values of the AAS example 1

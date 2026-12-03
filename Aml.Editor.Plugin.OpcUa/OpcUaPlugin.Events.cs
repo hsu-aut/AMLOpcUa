@@ -526,7 +526,8 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         if (!watch && _limitClient != null) _ = StopLimitWatchAsync();
         var checking = watch && _checkRows.Count > 0;
         var limits = watch && _limitAll.Count > 0;
-        var notCurrent = _notCurrentRows.Count > 0;
+        // The list of Keep document values live goes with it when it is hidden (review 2026-12-04).
+        var notCurrent = Shown(PluginFeature.LiveValues) && _notCurrentRows.Count > 0;
         var any = (watch && _watchRows.Count > 0) || checking || limits || notCurrent || (Shown(PluginFeature.Events) && (ReceivingEvents || _events.Count > 0));
         LiveTabs.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         WatchTab.Header = _watchRows.Count == 0 ? L.T("Watched") : L.T("Watched ({0})", _watchRows.Count);
