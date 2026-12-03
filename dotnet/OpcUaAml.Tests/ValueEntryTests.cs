@@ -43,7 +43,7 @@ public class ValueEntryTests
     [InlineData("Boolean", "maybe", "true or false")]
     [InlineData("Double", "1.2.3", "number")]
     [InlineData("DateTime", "tomorrow", "2026-11-24T10:00:00Z")]
-    [InlineData("ExtensionObject", "x", "cannot be typed")]
+    [InlineData("ExtensionObject", "x", "cannot be written as a whole")]
     public void A_text_that_is_not_a_value_of_the_type_says_what_is(string type, string text, string hint)
     {
         var ex = Assert.Throws<ValueEntryException>(() => ValueEntry.Parse(type, -1, text));
