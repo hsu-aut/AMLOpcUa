@@ -1297,8 +1297,8 @@ dialog "Trust this server?".
 | Command | What it does |
 |---|---|
 | **Read values into document** | Reads the current value of every element bound to this server once and writes it into the document: every element with a `NodeId` and a `Value` attribute, every AutomationML BPR 007 DataVariable and every attribute with an `aml-opcua-variable` sub-attribute. Bindings to another server are skipped: a `NodeId` whose `ServerInstanceUri` names another server, and a DataVariable or `aml-opcua-variable` of another endpoint. A `NodeId` without `ServerInstanceUri` is read from the connected server. |
-| **Keep document values live** | The same bindings, subscribed: every change the server reports is written into the document until you click **Stop keeping values live**, disconnect, or close the document. The status line shows the last change. An element you bind, copy or delete meanwhile is followed or dropped within two seconds, and the status line names it ("Live: now also Blinker"); a copy of a bound element gets values of its own, no mirror needed. The document is not saved; Ctrl+S keeps the last values. |
-| **Watch (view only)** | Shows the value of the selected variable in a list below the tree (**Node**, **Value**, **Unit** where the server states one, **Status**, **Received**) as it changes. Nothing is written into the document. The button beside it stops watching and clears the list. **Save values…** writes every value the watch received since it started, with the time it arrived, as a CSV file (see below). |
+| **Keep document values live** | The same bindings, subscribed: every change the server reports is written into the document until you click **Stop keeping values live**, disconnect, or close the document. The status line shows the last change. An element you bind, copy or delete meanwhile is followed or dropped within two seconds, and the status line names it ("Live: now also Blinker"); a copy of a bound element gets values of its own, no mirror needed. The document is not saved; Ctrl+S keeps the last values. A value the server reports as Bad (a broken sensor) is not written: the document keeps the last good one. An Uncertain value is a value and is written. Either is named, with its element and status, in the status line, the log and the list **Not current** below the address space; while a server's connection is lost, its elements are listed there as "stale since …" until it is back. |
+| **Watch (view only)** | Shows the value of the selected variable in a list below the tree (**Node**, **Value**, **Unit** where the server states one, **Status** with a dot: green Good, orange Uncertain, red Bad, grey "stale since …" while the server's connection is lost; **Source time**, when the PLC gave the value; **Received**) as it changes. Nothing is written into the document. The button beside it stops watching and clears the list. **Save values…** writes every value the watch received since it started, with the time it arrived, as a CSV file (see below). |
 
 Both bring the unit along where the server states one (the property
 EngineeringUnits of the variable) and the `Value` attribute has none yet: it
@@ -1310,9 +1310,14 @@ into the document does the same for the variables it takes.
 one row per value received, in the order they arrived:
 
 ```
-Time;Node;NodeId;Value;Unit;Status
-2026-11-24T10:00:00.000+01:00;Speed;"nsu=http://hsu-hh.de/UA/MPS500/;i=1035";1200,5;min⁻¹;Good
+Time;Node;NodeId;Value;Unit;Status;Quality;Source timestamp (UTC)
+2026-11-24T10:00:00.000+01:00;Speed;"nsu=http://hsu-hh.de/UA/MPS500/;i=1035";1200,5;min⁻¹;Good;good;2026-11-24T09:00:00.000Z
 ```
+
+**Quality** is good, uncertain or bad; **Source timestamp (UTC)** is when the
+source (the PLC, the sensor) gave the value, in ISO 8601 UTC, empty where the
+server does not say. Both are the last columns, so a spreadsheet that reads
+the columns before by position finds them where they were.
 
 Times are ISO 8601 with the offset to UTC. The list separator and the
 decimal sign are those of Windows' regional format, as the spreadsheet on the
@@ -1345,7 +1350,10 @@ server. The details grey the button out when the server keeps no history
 for the variable (HistoryRead is not in its AccessLevel); the menu asks the
 server when clicked and says so in the status line.
 
-The window reads the last 10 minutes at first; **last hour**, **today** and
+The window reads the last 10 minutes at first, counted with the server's
+clock (its Server/ServerStatus/CurrentTime): when the server's clock and
+this computer's differ by more than a minute, the line below says by how
+much, and the log too. **last hour**, **today** and
 **from … to …** (local times as `2026-11-26 10:30`, the first before the
 second) read another time. A
 curve shows numbers, and booleans as steps; texts and other values are
@@ -1386,7 +1394,10 @@ A row whose value changes lights up for a moment and moves to the top. A
 value that changes all the time (a counter, a cycle time, a noisy measured
 value) shows by its count; once it changed more than three times it stays
 where it is, so it does not push away the signal just triggered. A value
-that turns bad shows the server's status in red.
+that turns bad shows the server's status in red; an Uncertain one shows its
+value in orange, with its status as the tooltip. The column **Source time**
+says when the source gave the value. While the server's connection is lost
+the values turn grey (not current) until it is back.
 
 The tick is yours: the plugin never sets it. **Only unchecked** hides the
 rows ticked already, the line above the list counts them. Clicking a row
@@ -1395,12 +1406,13 @@ usual; the list follows a binding changed meanwhile, and that row loses its
 tick. **Start again** counts every change from zero and keeps the ticks.
 **Save…** writes the list as CSV with the server, the time and each
 row's server and status, a simple record, not a commissioning protocol.
-The row's server is the last column: its name where several are checked,
+The row's server comes after the status: its name where several are checked,
 the address otherwise, empty for a binding of none of them; a value is
 written as the server gave it (`0012` stays `0012`, long integers keep every
 digit), with the decimal sign of the spreadsheet. Excel itself turns `0012`
 into `12` when it opens the file; the file is right, import it as text to
-keep the zeros. **End** closes the list;
+keep the zeros. The last two columns are **Quality** and **Source timestamp
+(UTC)**, as in **Save values…**. **End** closes the list;
 disconnecting or opening another document ends it too.
 
 Nothing is written into the document. The check belongs to the feature
@@ -1424,12 +1436,17 @@ first and the status line says so: "Limit out: Plant/ST30/Spindle/Speed =
 element, the value now (red while out), the limit, the state ("out", or
 "back at" and the time) and how often it went out since the watch began.
 Only limits that were out are listed; the line above says how many are
-watched. A value out already when the watch begins went out then. A bad
-value, or one that cannot tell (a text for a range), changes nothing.
+watched. A value out already when the watch begins went out then. An
+Uncertain value is judged and marked: "out (uncertain)". A Bad value judges
+nothing: the state says "no valid value" with the server's status. A value
+that cannot tell (a text for a range) changes nothing. While the server's
+connection is lost the state says "stale since …" until it is back. The
+column **Source time** says when the source gave the value.
 
 Clicking a row selects its element in the editor. **Save…** writes the
 rows as CSV with the server and the time, each row with its server and the
-value as the server gave it, as **Check bindings** does. Limits and bindings changed in
+value as the server gave it, and **Quality** and **Source timestamp (UTC)**
+last, as **Check bindings** does. Limits and bindings changed in
 the plugin or the editor are followed within two seconds. Disconnecting or
 opening another document ends the watch. Nothing is written into the
 document or the plant: an alarm made with **Create alarm…** is raised only
