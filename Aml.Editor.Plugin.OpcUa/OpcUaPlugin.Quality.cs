@@ -115,6 +115,9 @@ public partial class OpcUaPlugin
     /// <summary>The servers whose connection is lost now: their values turn stale once, when it is lost.</summary>
     private readonly HashSet<UaClient> _lostClients = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>For tests: how many servers count as lost now.</summary>
+    internal int LostClients => _lostClients.Count;
+
     /// <summary>For tests: the values kept live that are not current.</summary>
     internal IReadOnlyList<NotCurrentRow> NotCurrentRows => _notCurrentRows;
 

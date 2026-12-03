@@ -229,6 +229,44 @@ public class HonestValuesPluginTests
         Assert.Equal(1, afterAttempts);
         Assert.Equal(2, afterSecondLoss);
     }
+    // Whole-branch review, I3: Not current kept the rows of a server disconnected or replaced while its values were stale,
+    // and the plugin kept that server among the lost ones for good.
+    [Fact]
+    public void Not_current_lets_go_of_a_server_connected_anew_in_place_of_one_being_restored()
+    {
+        var spindle = new UaNodeAddress(Mps500, UaIdType.Numeric, "1167");
+        string[] stale = [], after = [];
+        var lostAfter = -1;
+        Run(async line =>
+        {
+            var station = line.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Station"]!;
+            var element = station.InternalElement.Append("Spindle");
+            OpcUaAml.Addressing.AnnexANodeId.Write(element, spindle with { ServerUri = line.Client.ServerUri });
+            element.Attribute.Append("Value");
+            Click(line.Plugin.LiveButton);
+            await Until(() => line.Plugin.LiveRunning && !string.IsNullOrEmpty(element.Attribute["Value"]?.Value), 20);
+
+            // Lost: the values of the server are stale.
+            line.Relay.Drop();
+            await Until(() => line.Plugin.NotCurrentRows.Any(r => r.Stale), 15);
+            stale = line.Plugin.NotCurrentRows.Select(r => $"{r.Element}: {r.Stale}").ToArray();
+
+            // Connected again by hand, past the line cut, while it is being restored: the new connection replaces the old one.
+            var again = await UaClient.ConnectAsync(new UaConnectOptions
+            {
+                EndpointUrl = line.Host.EndpointUrl, UseSecurity = false, AcceptUntrustedServerCertificates = true,
+                PkiRoot = line.Plugin.ClientPkiRoot!, AuditFolder = System.IO.Path.Combine(line.Plugin.ClientPkiRoot!, "audit"),
+            });
+            await line.Plugin.AttachClientAsync(again, line.Host.EndpointUrl);
+            await Until(() => line.Plugin.NotCurrentRows.Count == 0, 20);
+            after = line.Plugin.NotCurrentRows.Select(r => $"{r.Element}: {r.Stale} ({r.Client.EndpointUrl})").ToArray();
+            lostAfter = line.Plugin.LostClients;
+        });
+
+        Assert.Contains("Spindle: True", stale);
+        Assert.Empty(after);
+        Assert.Equal(0, lostAfter);
+    }
     // Review 2026-12-04 (P1b, I2): the list kept the rows of elements bound anew, unbound or deleted while kept live.
     [Fact]
     public void Not_current_follows_elements_bound_anew_and_deleted_while_kept_live()

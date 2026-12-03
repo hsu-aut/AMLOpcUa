@@ -294,6 +294,7 @@ public partial class OpcUaPlugin
         _boundValueReads++;
         ShareUnnamedBindings();
         if (ReferenceEquals(_checkedOn, connection)) LetCheckedGo();
+        _lostClients.Remove(client);
         SetBusy(true, L.T("Disconnecting …"));
         try
         {
@@ -536,6 +537,8 @@ public partial class OpcUaPlugin
         if (ReferenceEquals(_checkedOn, existing)) LetCheckedGo();
         FollowConnection(client);
         foreach (var row in _watchRows.Where(r => ReferenceEquals(r.Client, old))) row.Client = client;
+        // The old connection is no lost server any more: it ended (whole-branch review, I3).
+        _lostClients.Remove(old);
         await StopEventsAsync(old);
         await old.DisposeAsync();
         PluginLog.Info($"Connected to {url} ({client.SecurityMode}) in place of the connection to {existing.Name} that was being restored.");

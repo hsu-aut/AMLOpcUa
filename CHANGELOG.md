@@ -269,6 +269,8 @@ What changes for you after the update, beyond the new commands:
   counts the values without an answer (they may have reached the plant) and those not sent on their own, and
   says when the plant could not be read again afterwards instead of "the table shows what it holds now". The
   write log of values not sent while the connection is being restored is written in one go.
+- **Not current** kept the stale rows of a server disconnected, or replaced by connecting again while its
+  connection was being restored; they go now when live values start anew.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

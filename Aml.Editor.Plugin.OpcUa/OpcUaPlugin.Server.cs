@@ -834,6 +834,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         // or start a second disconnect.
         var clients = _connections.Select(c => c.Client).ToList();
         _connections.Clear();
+        _lostClients.Clear();
         if (_checkedOn != null) LetCheckedGo();
         AddressTree.Items.Clear();
         RefreshConnectionsBar();
@@ -1723,6 +1724,8 @@ public partial class OpcUaPlugin : ISupportsSelection
             _live = live = new LiveSet(lives);
             // Values written from now on are no change of bindings (whole-branch review, C1).
             KeepTargets(live);
+            // Rows of a server no longer kept live (disconnected, replaced) leave Not current (whole-branch review, I3).
+            PruneNotCurrent();
             foreach (var p in live.Problems) PluginLog.Warn(p);
             var message = LiveStartText(live.Count, live.Skipped, live.NotOnServer, Servers(), live.Refusals);
             PluginLog.Info(message);
