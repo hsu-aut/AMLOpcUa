@@ -63,6 +63,8 @@ public enum ModelValueStop
     LogUnavailable,
     /// <summary>The administrator locked writing.</summary>
     Locked,
+    /// <summary>The connection was lost: values were not sent, or got no answer and may have reached the plant (whole-branch review, I1).</summary>
+    ConnectionLost,
 }
 
 /// <summary>What writing model values one after another gave: the rows attempted with the server's answers, the rows not attempted, and why it stopped.</summary>
@@ -70,7 +72,15 @@ public sealed record ModelValueWriteReport(IReadOnlyList<(ModelValueRow Row, UaW
     ModelValueStop Stopped, string? Problem = null)
 {
     public int Written => Results.Count(r => r.Result.Good);
-    public int Refused => Results.Count - Written;
+
+    /// <summary>Refused by the server: not those that got no answer or were not sent.</summary>
+    public int Refused => Results.Count(r => !r.Result.Good && !r.Result.Unknown && !r.Result.NotSent);
+
+    /// <summary>Sent without an answer: they may have reached the plant.</summary>
+    public int Unanswered => Results.Count(r => r.Result.Unknown);
+
+    /// <summary>Not sent, the connection lost.</summary>
+    public int NotSent => Results.Count(r => r.Result.NotSent);
 }
 
 public static class ModelValues
@@ -246,10 +256,13 @@ public static class ModelValues
             try { answers = await send(asked, stopAtFirstRefusal, CancellationToken.None); }
             catch (WriteAuditException ex) { return Stopped(i, ModelValueStop.LogUnavailable, ex.Message); }
             catch (PolicyLockedException ex) { return Stopped(i, ModelValueStop.Locked, ex.Message); }
+            // Lost before anything of this request went out: none of it is sent, nothing more is tried.
+            catch (UaConnectionException ex) when (ex.Reconnecting || ex.Refusal != UaRefusal.None) { return Stopped(i, ModelValueStop.ConnectionLost, ex.Message); }
             catch (Exception ex) { answers = asked.Select(_ => (UaWriteResult?)new UaWriteResult(false, StatusOf(ex))).ToList(); }
             for (var k = 0; k < asked.Count; k++)
                 if (answers[k] is { } answer) written[asked[k]] = answer;
             var refused = false;
+            var lost = false;
             for (var k = 0; k < chunk.Count; k++)
             {
                 var row = chunk[k];
@@ -257,8 +270,11 @@ public static class ModelValues
                 if (!written.TryGetValue((row.Address, row.ModelText ?? ""), out var result)) return Stopped(i + k, ModelValueStop.Refused);
                 results.Add((row, result));
                 each?.Invoke(row, result);
-                refused |= !result.Good;
+                refused |= !result.Good && !result.Unknown && !result.NotSent;
+                lost |= result.Unknown || result.NotSent;
             }
+            // No answer, or not sent: the connection is gone, and what follows would not be sent either.
+            if (lost) return Stopped(i + chunk.Count, ModelValueStop.ConnectionLost, "the connection to the server was lost");
             // The rows sent in the same request as a refusal are written; those after it are not attempted.
             if (refused && stopAtFirstRefusal && i + chunk.Count < rows.Count) return Stopped(i + chunk.Count, ModelValueStop.Refused);
         }

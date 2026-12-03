@@ -17,6 +17,9 @@ public sealed record UaWriteResult(bool Good, string Status)
 {
     /// <summary>No answer came: the value may have reached the plant (review 2026-12-02); read it back.</summary>
     public bool Unknown { get; init; }
+
+    /// <summary>Not sent: the connection was lost before it went out, or an earlier request got no answer (whole-branch review, I1).</summary>
+    public bool NotSent { get; init; }
 }
 
 /// <summary>An argument of a method (OPC 10000-3, Argument).</summary>
@@ -94,6 +97,14 @@ public sealed partial class UaClient
     /// A write, call or acknowledgement asked for while the connection is being restored or was refused:
     /// it fails at once, as every request does then, and the write log has its row, "Not sent".
     /// </summary>
+    /// <summary>Why nothing is sent now: the connection is being restored, or was refused; null while it is up.</summary>
+    private UaConnectionException? LostNow()
+    {
+        if (ConnectionState.Reachable) return null;
+        try { _ = Online; return null; }
+        catch (UaConnectionException ex) { return ex; }
+    }
+
     private void NotSentWhileLost(string action, string nodeId, string? newValue, string? onObject, bool throwAfter = true)
     {
         if (ConnectionState.Reachable) return;

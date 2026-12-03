@@ -1625,18 +1625,24 @@ public partial class OpcUaPlugin : ISupportsSelection
                 PluginLog.Warn($"Writing model values stopped ({report.Stopped}{(report.Problem != null ? ": " + report.Problem : "")}); {report.NotAttempted.Count} not attempted.");
             // Written is written: comparing again failing (the server gone, say) keeps the rows as they were.
             IReadOnlyList<ModelValueRow> again;
+            var readAgain = true;
             try { again = await ModelValues.CompareAsync(document, client, under); }
             catch (Exception ex)
             {
                 PluginLog.Warn($"Comparing again after writing failed: {ex.Message}");
                 again = rows;
+                readAgain = false;
             }
-            return new ModelValuesWritten(again, results, report.NotAttempted, report.Stopped, report.Problem);
+            return new ModelValuesWritten(again, results, report.NotAttempted, report.Stopped, report.Problem) { ReadAgain = readAgain };
         }) { Owner = Window.GetWindow(this) };
         await (ShowModelValues ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
         // Closed, or another document opened, while the window was open: what it says is not of this one (review 2026-12-02).
         if (_released || !ReferenceEquals(_document, document)) return;
-        SetStatus(window.NotAttempted > 0
+        SetStatus(window.Unanswered + window.NotSent > 0
+            // The connection lost: what got no answer may have reached the plant (whole-branch review, I1).
+            ? L.T("Wrote {0} value(s) into the plant, {1} refused, {2} without an answer (they may have reached the plant), {3} not sent.",
+                window.Written, window.Refused, window.Unanswered, window.NotSent + window.NotAttempted)
+            : window.NotAttempted > 0
             ? L.T("Wrote {0} value(s) into the plant, {1} refused, {2} not attempted.", window.Written, window.Refused, window.NotAttempted)
             : window.Written + window.Refused > 0
             ? L.T("Wrote {0} value(s) into the plant, {1} refused.", window.Written, window.Refused)

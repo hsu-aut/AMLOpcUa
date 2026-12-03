@@ -16,7 +16,11 @@ namespace Aml.Editor.Plugin.OpcUa;
 
 /// <summary>What writing gave: the rows compared again, the server's answer for each row written, the rows not attempted and why.</summary>
 public sealed record ModelValuesWritten(IReadOnlyList<ModelValueRow> Rows, IReadOnlyList<(ModelValueRow Row, UaWriteResult Result)> Results,
-    IReadOnlyList<ModelValueRow>? NotAttempted = null, ModelValueStop Stopped = ModelValueStop.None, string? Problem = null);
+    IReadOnlyList<ModelValueRow>? NotAttempted = null, ModelValueStop Stopped = ModelValueStop.None, string? Problem = null)
+{
+    /// <summary>The plant's values were read again after writing; false keeps those from before (whole-branch review, I2).</summary>
+    public bool ReadAgain { get; init; } = true;
+}
 
 /// <summary>A row of the table: a value of the model, whether it is written, and what to say about it.</summary>
 public sealed class ModelValueItem : INotifyPropertyChanged
@@ -92,6 +96,8 @@ public static class ModelValueTexts
         result.Good ? L.T("written")
         // No answer: written perhaps (review 2026-12-02); the plant's column, read again, says what it holds.
         : result.Unknown ? L.T("no answer ({0}): may have reached the plant", UnknownCode(result.Status))
+        // Not sent: the connection was lost first (whole-branch review, I1).
+        : result.NotSent ? L.T("not sent: the connection to the server was lost")
         : L.T("refused: {0}", result.Status switch
         {
             "BadNotWritable" or "BadUserAccessDenied" => L.T("the server does not let it be written"),
@@ -135,6 +141,9 @@ public sealed class ModelValuesWindow : Window
     public int Refused { get; private set; }
     public int NotAttempted { get; private set; }
     public int Unanswered { get; private set; }
+
+    /// <summary>Values not sent: the connection was lost first.</summary>
+    public int NotSent { get; private set; }
 
     /// <summary>The window of earlier tests: the endpoint stands for the server's name, writing goes on after a refusal.</summary>
     public ModelValuesWindow(IReadOnlyList<ModelValueRow> rows, string server, string scope,
@@ -253,15 +262,20 @@ public sealed class ModelValuesWindow : Window
             _stop = null;
         }
         Written = written.Results.Count(r => r.Result.Good);
-        Refused = written.Results.Count - Written;
+        // Refused by the server: not what got no answer or was not sent (whole-branch review, I1).
+        Refused = written.Results.Count(r => !r.Result.Good && !r.Result.Unknown && !r.Result.NotSent);
         Unanswered = written.Results.Count(r => r.Result.Unknown);
+        NotSent = written.Results.Count(r => r.Result.NotSent);
         var notAttempted = written.NotAttempted ?? [];
         NotAttempted = notAttempted.Count;
         // One element may hold two bindings to one variable (a NodeId and a BPR DataVariable): both rows, one key.
         var results = written.Results.GroupBy(r => Key(r.Row)).ToDictionary(g => g.Key, g => g.First().Result);
         var skipped = notAttempted.Select(Key).ToHashSet();
-        _done = Done(written.Stopped, Written, Refused, NotAttempted, written.Problem)
-            + (Unanswered > 0 ? " " + L.T("{0} without an answer may have reached the plant: the table shows what it holds now.", Unanswered) : "");
+        _done = Done(written.Stopped, Written, Refused, NotAttempted + NotSent, written.Problem, Unanswered)
+            + (Unanswered == 0 ? ""
+                : written.ReadAgain ? " " + L.T("{0} without an answer may have reached the plant: the table shows what it holds now.", Unanswered)
+                // The plant could not be read again: the table shows what it held before (whole-branch review, I2).
+                : " " + L.T("{0} without an answer may have reached the plant; the plant could not be read again: read it back once the server answers.", Unanswered));
         Show(written.Rows.Select(r => results.TryGetValue(Key(r), out var result)
             ? new ModelValueItem(r, ModelValueTexts.Result(result)) { Write = false }
             : skipped.Contains(Key(r)) ? new ModelValueItem(r, L.T("not attempted")) { Write = false }
@@ -285,8 +299,10 @@ public sealed class ModelValuesWindow : Window
     }
 
     /// <summary>What the footer says once written: how many written, refused and not attempted, and why it stopped.</summary>
-    internal static string Done(ModelValueStop stopped, int written, int refused, int notAttempted, string? problem = null) => stopped switch
+    internal static string Done(ModelValueStop stopped, int written, int refused, int notAttempted, string? problem = null, int unanswered = 0) => stopped switch
     {
+        ModelValueStop.ConnectionLost => L.T("Stopped: the connection to the server was lost. Wrote {0} value(s) into the plant, {1} refused, {2} without an answer, {3} not sent.",
+            written, refused, unanswered, notAttempted),
         ModelValueStop.None when notAttempted == 0 => L.T("Wrote {0} value(s) into the plant, {1} refused.", written, refused),
         ModelValueStop.Refused => L.T("Stopped at the first refusal: wrote {0} value(s) into the plant, {1} refused, {2} not attempted.", written, refused, notAttempted),
         ModelValueStop.LogUnavailable => L.T("Stopped: the write log cannot be written ({3}). Wrote {0} value(s) into the plant, {1} refused, {2} not attempted.", written, refused, notAttempted, problem ?? ""),

@@ -794,6 +794,13 @@ internal static class De
             "An {0} gebundene Werte gehen jetzt an keinen Server: {1} nennt sich auch so und wurde nicht gewählt. Trenne ihn und verbinde neu, um zu wählen.",
         ["{0} is not chosen to take the values bound to {1}, as another server calls itself so too. Disconnect it and connect again to choose. Nothing was written."] =
             "{0} ist nicht gewählt, die an {1} gebundenen Werte zu nehmen, denn ein anderer Server nennt sich auch so. Trenne ihn und verbinde neu, um zu wählen. Nichts wurde geschrieben.",
+        ["not sent: the connection to the server was lost"] = "nicht gesendet: die Verbindung zum Server ist verloren",
+        ["Stopped: the connection to the server was lost. Wrote {0} value(s) into the plant, {1} refused, {2} without an answer, {3} not sent."] =
+            "Angehalten: die Verbindung zum Server ist verloren. {0} Wert(e) in die Anlage geschrieben, {1} abgelehnt, {2} ohne Antwort, {3} nicht gesendet.",
+        ["{0} without an answer may have reached the plant; the plant could not be read again: read it back once the server answers."] =
+            "{0} ohne Antwort können die Anlage erreicht haben; die Anlage ließ sich nicht wieder lesen: Lies sie zurück, sobald der Server antwortet.",
+        ["Wrote {0} value(s) into the plant, {1} refused, {2} without an answer (they may have reached the plant), {3} not sent."] =
+            "{0} Wert(e) in die Anlage geschrieben, {1} abgelehnt, {2} ohne Antwort (sie können die Anlage erreicht haben), {3} nicht gesendet.",
         ["A structure cannot be written as a whole: write its fields one by one, where the server has them as variables of their own."] =
             "Eine Struktur lässt sich nicht als Ganzes schreiben: schreib ihre Felder einzeln, wo der Server sie als eigene Variablen hat.",
         ["For the modeler or a file; an import takes the types, the objects come in through 'Take into document'."] = "Für den Modeler oder eine Datei; ein Import übernimmt nur die Typen, die Objekte kommen über 'Ins Dokument übernehmen' hinzu.",

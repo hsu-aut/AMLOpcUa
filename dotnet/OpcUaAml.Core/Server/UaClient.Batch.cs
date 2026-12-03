@@ -210,11 +210,13 @@ public sealed partial class UaClient
         Policy.Demand(PolicyAction.Write);
         var results = new UaWriteResult?[values.Count];
         if (values.Count == 0) return results;
-        // While the connection is being restored (or was refused) none is sent; each has its row, "Not sent".
-        if (!ConnectionState.Reachable)
+        // While the connection is being restored (or was refused) none is sent; each has its row, "Not sent", all in one
+        // write of the log (whole-branch review, I1: one write of the log for each value).
+        if (!ConnectionState.Reachable && LostNow() is { } lostNow)
         {
-            foreach (var (variable, text) in values.Take(values.Count - 1)) NotSentWhileLost("Write", variable.ToString(), text, null, throwAfter: false);
-            NotSentWhileLost("Write", values[^1].Variable.ToString(), values[^1].Text, null);
+            var notSent = Audit.BeforeMany(AuditTarget, "Write", values.Select(v => (v.Variable.ToString(), "", (string?)null, (string?)v.Text)).ToList());
+            Audit.AfterMany(notSent, notSent.Select(_ => NotSent(lostNow)).ToList());
+            throw lostNow;
         }
         var described = await DescribeForWriteManyAsync(values.Select(v => v.Variable).ToList(), ct).ConfigureAwait(false);
         var send = new List<(int Index, WriteValue Write, string DisplayName, string? Before, string After)>();
@@ -251,7 +253,7 @@ public sealed partial class UaClient
             void NotSentAfter(string why)
             {
                 Audit.AfterMany(entries.Skip(at + n).ToList(), entries.Skip(at + n).Select(_ => why).ToList());
-                foreach (var s in send.Skip(at + n)) results[s.Index] = new UaWriteResult(false, why);
+                foreach (var s in send.Skip(at + n)) results[s.Index] = new UaWriteResult(false, why) { NotSent = true };
             }
             WriteResponse response;
             try { response = await Online.WriteAsync(null, new WriteValueCollection(part.Select(s => s.Write)), ct).ConfigureAwait(false); }
@@ -265,7 +267,7 @@ public sealed partial class UaClient
                 Audit.AfterMany(rows, rows.Select(_ => "Not sent (the session was closed)").ToList());
                 NotSentAfter("Not sent (the session was closed)");
                 if (at == 0) throw;
-                foreach (var s in part) results[s.Index] = new UaWriteResult(false, "Not sent (the session was closed)");
+                foreach (var s in part) results[s.Index] = new UaWriteResult(false, "Not sent (the session was closed)") { NotSent = true };
                 return results;
             }
             catch (UaConnectionException ex) when (ex.Reconnecting || ex.Refusal != UaRefusal.None)
@@ -274,7 +276,7 @@ public sealed partial class UaClient
                 Audit.AfterMany(rows, rows.Select(_ => NotSent(ex)).ToList());
                 NotSentAfter(NotSent(ex));
                 if (at == 0) throw;
-                foreach (var s in part) results[s.Index] = new UaWriteResult(false, NotSent(ex));
+                foreach (var s in part) results[s.Index] = new UaWriteResult(false, NotSent(ex)) { NotSent = true };
                 return results;
             }
             catch (Exception ex) when (LostAnswer(ex) is { } lost)

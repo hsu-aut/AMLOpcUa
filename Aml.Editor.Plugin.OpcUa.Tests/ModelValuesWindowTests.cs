@@ -194,6 +194,44 @@ public class ModelValuesWindowTests
         Assert.Equal("Wrote 1 value(s) into the plant, 1 refused.", footer);
     }
 
+    // Whole-branch review, I1 and I2: a connection lost while writing was "refused: UaConnectionException", counted as
+    // refused, and the footer said "the table shows what it holds now" though the plant could not be read again.
+    [Fact]
+    public void A_connection_lost_while_writing_counts_no_answer_and_not_sent_apart_and_says_the_plant_was_not_read_again()
+    {
+        string footer = "";
+        string[] notes = [];
+        (int Written, int Refused, int Unanswered, int NotSent) counts = default;
+        var german = L.German;
+        L.German = false;
+        try
+        {
+            OnUiThread(async () =>
+            {
+                var speed = Row("Speed", 1, ModelValueState.Differs, "7.5", "1.5");
+                var limit = Row("Limit", 2, ModelValueState.Differs, "900", "10");
+                var count = Row("Count", 3, ModelValueState.Differs, "4", "3");
+                var window = new ModelValuesWindow([speed, limit, count], "opc.tcp://localhost:4840", "all bound values", _ =>
+                    Task.FromResult(new ModelValuesWritten([speed, limit, count],
+                        [(speed, new UaWriteResult(true, "Good")),
+                         (limit, new UaWriteResult(false, "Unknown (BadConnectionClosed): may have reached the plant") { Unknown = true })],
+                        [count], ModelValueStop.ConnectionLost, "the connection to the server was lost") { ReadAgain = false }));
+                window.ConfirmWrite = _ => true;
+                await window.WriteAsync();
+                footer = window.Summary.Text;
+                notes = window.Items.Select(i => i.Note).ToArray();
+                counts = (window.Written, window.Refused, window.Unanswered, window.NotSent + window.NotAttempted);
+            });
+        }
+        finally { L.German = german; }
+
+        Assert.Equal((1, 0, 1, 1), counts);
+        Assert.StartsWith("Stopped: the connection to the server was lost. Wrote 1 value(s) into the plant, 0 refused, 1 without an answer, 1 not sent.", footer);
+        Assert.Contains("the plant could not be read again", footer);
+        Assert.DoesNotContain("refused:", notes[1]);
+        Assert.Contains("may have reached the plant", notes[1]);
+    }
+
     // Cleanup 2026-12-01 (model-to-plant M4): closed while writing, the result was lost; the window waits for it.
     [Fact]
     public void The_window_stays_open_while_writing()

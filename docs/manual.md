@@ -1623,8 +1623,13 @@ window then stays open, compares again and notes for each row written
 `written` or why the server refused it (`refused: the server does not let it
 be written`, or its status code), `no answer (BadRequestTimeout): may have
 reached the plant` for a value whose answer was lost (the column **In the
-plant**, read again, shows what it holds now), and `not attempted` for those
-left. The line
+plant**, read again, shows what it holds now), `not sent: the connection to
+the server was lost` for a value that never went out, and `not attempted` for
+those left. A connection lost while writing stops it: the line below says
+"Stopped: the connection to the server was lost" and counts the values
+without an answer and those not sent apart from those refused. Where the plant
+cannot be read again then, it says so, and the column **In the plant** keeps
+what it showed before: read it back once the server answers. The line
 below and the status line say how many were written, refused and not
 attempted, and why it stopped; closed without writing, that nothing was
 written. While the window is open the status line says how many values differ
