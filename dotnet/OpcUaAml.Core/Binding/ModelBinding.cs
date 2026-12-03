@@ -342,9 +342,11 @@ public static class ModelBinder
             // A number of the signal's name or its parent's must be in the variable's path (Score): only those
             // that have them all are scored (industry round P3: Value001 scored all 10 000 variables of a plant).
             var numbered = corpus.WithAll(words.Where(w => w.Level <= 1 && IsNumber(w.Word)).Select(w => w.Word).Distinct().ToList());
-            foreach (var v in corpus.Near(words.Where(w => w.Level == 0).Select(w => w.Word)))
+            var (near, at) = corpus.Near(words.Where(w => w.Level == 0).Select(w => w.Word).ToList());
+            // In the order Near found them, so that equal scores fall as they did.
+            IEnumerable<ServerVariable> pool = numbered == null ? near : numbered.Where(at.ContainsKey).OrderBy(v => at[v]);
+            foreach (var v in pool)
             {
-                if (numbered != null && !numbered.Contains(v)) continue;
                 var (score, shared) = Score(words, signals[i].DataType, corpus.WordsOf(v), v.DataType, corpus);
                 if (score > 0) raw[i].Add((v, score, shared));
             }
@@ -360,11 +362,14 @@ public static class ModelBinder
         for (var i = 0; i < signals.Count; i++)
         {
             candidates[i] = [];
+            // The objects the signal's parents stand for, once per signal, not once per candidate.
+            var within = stands.Where(s => s.Stands && IsBelow(signals[i].Path, s.Prefix)).Select(s => s.Object + "/").ToList();
             foreach (var (v, first, shared) in raw[i])
             {
                 var score = first;
-                foreach (var (prefix, obj, _, _) in stands.Where(s => s.Stands && IsBelow(signals[i].Path, s.Prefix)))
-                    if (!v.PathText.StartsWith(obj + "/", StringComparison.Ordinal)) score *= Elsewhere;
+                var path = v.PathText;
+                foreach (var obj in within)
+                    if (!path.StartsWith(obj, StringComparison.Ordinal)) score *= Elsewhere;
                 if (score < Least) continue;
                 candidates[i].Add((v, score, shared));
             }
@@ -611,15 +616,24 @@ public static class ModelBinder
             return all;
         }
 
-        /// <summary>The variables whose own name or parent's name has a word that matches one of these.</summary>
-        public IEnumerable<ServerVariable> Near(IEnumerable<string> words)
+        private readonly Dictionary<string, (List<ServerVariable>, Dictionary<ServerVariable, int>)> _nearOf = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The variables whose own name or parent's name has a word that matches one of these, in the order found,
+        /// with the place of each; the same words are looked up once (a thousand signals named Speed).
+        /// </summary>
+        public (List<ServerVariable> Found, Dictionary<ServerVariable, int> At) Near(IReadOnlyList<string> words)
         {
-            var found = new HashSet<ServerVariable>(ReferenceEqualityComparer.Instance);
+            var key = string.Join("|", words);
+            if (_nearOf.TryGetValue(key, out var known)) return known;
+            var at = new Dictionary<ServerVariable, int>(ReferenceEqualityComparer.Instance);
+            var found = new List<ServerVariable>();
             foreach (var w in words)
-                foreach (var (key, list) in _near)
-                    if (Words.Match(w, key) > 0)
-                        foreach (var v in list) found.Add(v);
-            return found;
+                foreach (var (word, list) in _near)
+                    if (Words.Match(w, word) > 0)
+                        foreach (var v in list)
+                            if (at.TryAdd(v, found.Count)) found.Add(v);
+            return _nearOf[key] = (found, at);
         }
     }
 
