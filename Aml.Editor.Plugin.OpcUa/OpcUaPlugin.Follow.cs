@@ -19,6 +19,9 @@ public partial class OpcUaPlugin
     /// <summary>What the followers of live values and of the binding check saw last; -1 looks at once.</summary>
     private long _liveSeen = -1, _checkSeen = -1;
 
+    /// <summary>How long following trusts the XML events alone: then it looks at the whole document (review 2026-12-03, M6).</summary>
+    internal TimeSpan FullLook { get; set; } = TimeSpan.FromSeconds(45);
+
     /// <summary>For tests: how often following read the document's bindings to compare.</summary>
     internal int BindingLooks { get; private set; }
 
@@ -66,7 +69,7 @@ public partial class OpcUaPlugin
     /// </summary>
     private sealed class PlanCache
     {
-        private (long Changes, CAEXDocument Document, BoundValueElement? Element, BoundValuePlan Plan)? _kept;
+        private (long Changes, CAEXDocument Document, BoundValueElement? Element, BoundValuePlan Plan, DateTime At)? _kept;
 
         /// <summary>How many plans were made: for tests.</summary>
         public int Made { get; private set; }
@@ -74,23 +77,27 @@ public partial class OpcUaPlugin
         public async Task<BoundValuePlan> GetAsync(CAEXDocument document, IReadOnlyList<(UaClient Client, string Name)> servers,
             BoundValueElement? element, long changes, CancellationToken ct)
         {
-            if (_kept is { } k && k.Changes == changes && ReferenceEquals(k.Document, document) && Equals(k.Element, element) && k.Plan.Fits(servers))
+            if (_kept is { } k && k.Changes == changes && ReferenceEquals(k.Document, document) && Equals(k.Element, element) && k.Plan.Fits(servers)
+                && DateTime.UtcNow - k.At < KeptFor)
                 return k.Plan;
             var plan = await BoundValuePlan.PrepareAsync(document, servers, element, ct);
             ct.ThrowIfCancellationRequested();
             Made++;
             // One with a server that failed or a browse path not resolved is taken again at the next read.
-            _kept = plan.Complete ? (changes, document, element, plan) : null;
+            _kept = plan.Complete ? (changes, document, element, plan, DateTime.UtcNow) : null;
             return plan;
         }
     }
 
     private readonly PlanCache _pagePlans = new(), _aasPlans = new();
 
+    /// <summary>How long a plan is kept at most, for a change the XML events do not tell (review 2026-12-03, M6).</summary>
+    private static readonly TimeSpan KeptFor = TimeSpan.FromSeconds(60);
+
     /// <summary>What the shells served take from the document, kept while it and the element stay (industry round P3).</summary>
     private sealed class ShellPlanCache
     {
-        private (long Changes, CAEXDocument Document, InternalElementType Element, bool PerChild, AasShellPlan Plan)? _kept;
+        private (long Changes, CAEXDocument Document, InternalElementType Element, bool PerChild, AasShellPlan Plan, DateTime At)? _kept;
 
         /// <summary>How many plans were made: for tests.</summary>
         public int Made { get; private set; }
@@ -98,11 +105,11 @@ public partial class OpcUaPlugin
         public AasShellPlan Get(CAEXDocument document, InternalElementType element, bool perChild, long changes)
         {
             if (_kept is { } k && k.Changes == changes && ReferenceEquals(k.Document, document) && ReferenceEquals(k.Element.Node, element.Node)
-                && k.PerChild == perChild)
+                && k.PerChild == perChild && DateTime.UtcNow - k.At < KeptFor)
                 return k.Plan;
             var plan = AasExport.Plan(document, element, perChild);
             Made++;
-            _kept = (changes, document, element, perChild, plan);
+            _kept = (changes, document, element, perChild, plan, DateTime.UtcNow);
             return plan;
         }
     }
@@ -115,11 +122,19 @@ public partial class OpcUaPlugin
     /// <summary>For tests: how often the live page took what it reads from the document.</summary>
     internal int PagePlansMade => _pagePlans.Made;
 
-    /// <summary>Whether the bindings may have changed since <paramref name="seen"/>; the count now to remember when the look succeeded.</summary>
-    private bool BindingsMayHaveChanged(long seen, out long now)
+    /// <summary>When the followers of live values and of the binding check last read the whole document.</summary>
+    private DateTime _liveLookedAt, _checkLookedAt;
+
+    /// <summary>
+    /// Whether the bindings may have changed since <paramref name="seen"/>, or the last look is <see cref="FullLook"/> ago (a
+    /// change the XML events do not tell); the count now to remember when the look succeeded.
+    /// </summary>
+    private bool BindingsMayHaveChanged(long seen, ref DateTime lookedAt, out long now)
     {
         now = _bindingChanges;
-        if (now == seen) return false;
+        var at = DateTime.UtcNow;
+        if (now == seen && at - lookedAt < FullLook) return false;
+        lookedAt = at;
         BindingLooks++;
         return true;
     }

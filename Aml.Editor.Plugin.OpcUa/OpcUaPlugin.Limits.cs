@@ -79,6 +79,7 @@ public partial class OpcUaPlugin
 
     /// <summary>The document changed since the watch last compared its limits and bindings.</summary>
     private bool _limitDirty = true;
+    private DateTime _limitLookedAt;
 
     /// <summary>When the status line last named a limit out; a value going in and out takes it once in this time.</summary>
     private readonly Dictionary<LimitRow, DateTime> _limitTold = new();
@@ -383,8 +384,10 @@ public partial class OpcUaPlugin
     {
         if (_limitFollowing || _limitDocument is not { } document || _limitClient == null) return;
         // Unchanged, or only values written: nothing to compare.
-        if (!_limitDirty && _limitBindings != null) return;
+        // Now and then the whole document all the same: a change the XML events do not tell (review 2026-12-03, M6).
+        if (!_limitDirty && _limitBindings != null && DateTime.UtcNow - _limitLookedAt < FullLook) return;
         _limitDirty = false;
+        _limitLookedAt = DateTime.UtcNow;
         try
         {
             LimitLooks++;

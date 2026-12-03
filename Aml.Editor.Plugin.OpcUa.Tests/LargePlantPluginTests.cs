@@ -323,4 +323,29 @@ public class LargePlantPluginTests
             await plugin.StopLivePageAsync();
         });
     }
+
+    // Review 2026-12-03 (P3, M6): a change the XML events do not tell (a NodeId's text removed comes without its parent)
+    // was never followed; following looks at the whole document now and then all the same.
+    [Fact]
+    public void Live_values_look_at_the_bindings_now_and_then_even_without_a_change_told()
+    {
+        var document = LargePlant.Document(1, 10, bound: 3, limitEvery: 0);
+        Run(1, 10, document, async (plugin, _) =>
+        {
+            plugin.FullLook = TimeSpan.FromSeconds(3);
+            var first = Station(document, 1).InternalElement["Value001"]!;
+            Click(plugin.LiveButton);
+            await Until(() => plugin.LiveRunning && !string.IsNullOrEmpty(first.Attribute["Value"]?.Value), 60);
+            await Task.Delay(2500);
+            var looks = plugin.BindingLooks;
+
+            // The NodeId's number taken away: the text leaves without a word of where it was.
+            var number = first.Attribute[AnnexANodeId.AttributeName]!.Attribute["RootNodeId"]!.Attribute["NumericId"]!.Node.Elements().First(e => e.Name.LocalName == "Value");
+            number.RemoveNodes();
+            await Until(() => plugin.BindingLooks > looks, 10);
+
+            Assert.True(plugin.BindingLooks > looks, "no look at the bindings");
+            Click(plugin.LiveButton);
+        });
+    }
 }

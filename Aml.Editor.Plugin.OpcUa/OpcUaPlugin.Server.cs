@@ -1663,7 +1663,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         var live = _live;
         if (live == null || _liveStarting || _liveChecking || _busy || _document == null) return;
         // Nothing but values written since the last look: no element to read (industry round P3).
-        if (!BindingsMayHaveChanged(_liveSeen, out var seen)) return;
+        if (!BindingsMayHaveChanged(_liveSeen, ref _liveLookedAt, out var seen)) return;
         _liveChecking = true;
         try
         {

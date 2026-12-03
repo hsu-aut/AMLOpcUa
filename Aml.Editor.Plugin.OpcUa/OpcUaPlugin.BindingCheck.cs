@@ -367,7 +367,7 @@ public partial class OpcUaPlugin
     {
         if (_checkFollowing || _checkDocument is not { } document || _checkBindings is not { } bindings) return;
         // Nothing but values written since the last look: no element to read (industry round P3).
-        if (!BindingsMayHaveChanged(_checkSeen, out var seen)) return;
+        if (!BindingsMayHaveChanged(_checkSeen, ref _checkLookedAt, out var seen)) return;
         try
         {
             if (BindingSet.Of(document).SameAs(bindings)) { _checkSeen = seen; return; }
