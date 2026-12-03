@@ -2561,9 +2561,8 @@ languages: NodeSet, NodeId, InstanceHierarchy, SystemUnitClass, ModellingRule.
 
 Some texts stay English whatever the language: messages that come from the
 OPC UA stack or from the conversion, the texts of the plugin's core (such as
-the warnings of an import), the notes of the live values page about servers
-and bindings (a server that did not answer in time, a binding not resolved),
-most lines of the log, the command line tool and the [manual](manual.md). The status line, the dialogs, the import summary,
+the warnings of an import), most lines of the log, the command line tool and
+the [manual](manual.md). The status line, the dialogs, the import summary,
 the findings on the **Check** tab and the help behind each **?** follow the
 plugin's language. So do the files saved for people: the CSV of **Check
 bindings**, **Watch limits**, **Before and after** and **History** (columns

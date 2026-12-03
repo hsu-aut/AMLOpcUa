@@ -81,6 +81,20 @@ public class LivePageTests
         Assert.False(string.IsNullOrEmpty(row.Value));
     }
 
+    // Whole-branch review, M8: the page's problem lines follow the plugin's language, as its other texts do.
+    [Fact]
+    public void The_problem_lines_of_the_page_are_German_in_German()
+    {
+        var german = Aml.Editor.Plugin.OpcUa.Localization.L.German;
+        Aml.Editor.Plugin.OpcUa.Localization.L.German = true;
+        try
+        {
+            Assert.Equal("PLC1 antwortet nicht.", OpcUaPlugin.PageText("{0} does not answer.", ["PLC1"]));
+            Assert.Equal("PLC1 hat nicht rechtzeitig geantwortet.", OpcUaPlugin.PageText("{0} did not answer in time.", ["PLC1"]));
+        }
+        finally { Aml.Editor.Plugin.OpcUa.Localization.L.German = german; }
+    }
+
     [Fact]
     public void Without_a_server_the_page_says_so()
     {

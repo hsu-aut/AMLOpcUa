@@ -59,6 +59,9 @@ public partial class OpcUaPlugin
         return page;
     }
 
+    /// <summary>A problem line of the page in the plugin's language, as the page's other texts (whole-branch review, M8).</summary>
+    internal static string PageText(string english, object?[] args) => L.T(english, args);
+
     internal async Task StopLivePageAsync()
     {
         if (_livePage is not { } page) return;
@@ -87,9 +90,9 @@ public partial class OpcUaPlugin
         }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
         if (refused != null) return refused;
         // Only the servers are asked: off the UI thread.
-        var answer = await plan!.ReadAsync(1000, () => DateTimeOffset.Now, ct);
+        var answer = await plan!.ReadAsync(1000, () => DateTimeOffset.Now, ct, PageText);
         // Another document opened while the servers were asked: the answer is of one no longer shown.
-        if (!ReferenceEquals(document, _document)) return BoundValueAnswer.Refuse("busy", "Another document was opened meanwhile.").ToJson();
+        if (!ReferenceEquals(document, _document)) return BoundValueAnswer.Refuse("busy", L.T("Another document was opened meanwhile.")).ToJson();
         return answer.ToJson();
     }
 }

@@ -79,6 +79,25 @@ public class BoundValueQueryTests
         await body(client);
     }
 
+    // Whole-branch review, M8: the live page showed its problem lines in English whatever the plugin's language.
+    [Fact]
+    public async Task The_problems_of_a_read_are_said_in_the_words_given()
+    {
+        var (doc, station) = NewDocument();
+        Bound(station, "Speed", Node(1074));
+        BoundValueAnswer answer = null!;
+        using var late = new CancellationTokenSource();
+
+        await Served(async client =>
+        {
+            var plan = await BoundValuePlan.PrepareAsync(doc, [(client, "ST10")], null);
+            late.Cancel();
+            answer = await plan.ReadAsync(200, () => DateTimeOffset.Now, late.Token, (format, args) => "[de] " + string.Format(CultureInfo.InvariantCulture, format, args));
+        });
+
+        Assert.Equal(["[de] ST10 did not answer in time."], answer.Problems);
+    }
+
     [Fact]
     public async Task The_bound_values_are_read_fresh_from_the_server_and_the_document_stays()
     {

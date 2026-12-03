@@ -98,6 +98,14 @@ public sealed class BoundValueAnswer
         JsonSerializer.Deserialize<BoundValueAnswer>(json, BoundValuePipe.Json) ?? throw new JsonException("The answer is empty.");
 }
 
+/// <summary>The problems a read of bound values words itself, by their English, for the plugin to say them in its language.</summary>
+public static class BoundValueTexts
+{
+    public const string NoAnswer = "{0} does not answer.";
+    public const string Late = "{0} did not answer in time.";
+    public static IReadOnlyList<string> All { get; } = [NoAnswer, Late];
+}
+
 public static class BoundValueQuery
 {
     /// <summary>
@@ -223,11 +231,15 @@ public sealed class BoundValuePlan
 
     /// <summary>
     /// The values now, read from the servers as planned; touches no document. <paramref name="ct"/> is the deadline: a server
-    /// not done by then is named in the problems, and what was read is answered.
+    /// not done by then is named in the problems, and what was read is answered. <paramref name="say"/> words the problems
+    /// that are the plan's own ("{0} does not answer."), for the live page in the plugin's language (whole-branch review,
+    /// M8); English without it, as the pipe for assistants answers.
     /// </summary>
-    public async Task<BoundValueAnswer> ReadAsync(int limit, Func<DateTimeOffset> now, CancellationToken ct = default)
+    public async Task<BoundValueAnswer> ReadAsync(int limit, Func<DateTimeOffset> now, CancellationToken ct = default,
+        Func<string, object?[], string>? say = null)
     {
         if (_refused != null) return BoundValueAnswer.Refuse(_refused, _refusal);
+        string Say(string format, params object?[] args) => say != null ? say(format, args) : string.Format(CultureInfo.InvariantCulture, format, args);
         var rows = new List<(BoundValueRow Row, XElement? Key)>();
         var problems = new List<string>();
         for (var s = 0; s < _servers.Count; s++)
@@ -235,12 +247,12 @@ public sealed class BoundValuePlan
             var (client, name) = _servers[s];
             if (ct.IsCancellationRequested)
             {
-                problems.Add($"{name} did not answer in time.");
+                problems.Add(Say(BoundValueTexts.Late, name));
                 continue;
             }
             if (_parts[s] is not { } part || !client.Reachable)
             {
-                problems.Add($"{name} does not answer.");
+                problems.Add(Say(BoundValueTexts.NoAnswer, name));
                 continue;
             }
             if (part.Failure != null)
@@ -262,7 +274,7 @@ public sealed class BoundValuePlan
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                problems.Add($"{name} did not answer in time.");
+                problems.Add(Say(BoundValueTexts.Late, name));
             }
             catch (Exception ex)
             {

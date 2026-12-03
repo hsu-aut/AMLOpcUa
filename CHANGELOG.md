@@ -281,6 +281,8 @@ What changes for you after the update, beyond the new commands:
   until `--for` or Ctrl+C and ended with 0; it ends at once with exit code 1 now.
 - A lost connection listed its stale limits under **Watch limits** one by one, a change of the list for each; they
   are listed together now, as **Not current** does.
+- The live values page said a server that does not answer, or did not answer in time, in English whatever the
+  plugin's language; it says so in the plugin's language now, as its other texts.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".
