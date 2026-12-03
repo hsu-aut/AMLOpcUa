@@ -506,38 +506,10 @@ public sealed partial class UaClient : IAsyncDisposable
         var viewDescription = view == null ? null : new ViewDescription { ViewId = ToNodeId(view) };
         var items = new List<UaBrowseItem>();
         var seen = new Dictionary<UaNodeAddress, int>();
-        // A PLC keeps few continuation points and drops the oldest when more are asked (an S7-1500 five per
-        // session), or lets one expire: the rest of the list is then lost. The browse is made again once from the
-        // start; lost again, the list is said to be cut off rather than shown short (industry round P2b).
-        for (var attempt = 1; ; attempt++)
-        {
-            items.Clear();
-            seen.Clear();
-            var response = await Online.BrowseAsync(null, viewDescription, 0, new BrowseDescriptionCollection { browser }, ct).ConfigureAwait(false);
-            var result = response.Results[0];
-            if (StatusCode.IsBad(result.StatusCode)) throw new UaConnectionException($"Browsing {start} failed: {result.StatusCode}.");
-            Add(result.References);
-            var continuation = result.ContinuationPoint;
-            string? lost = null;
-            while (continuation != null && continuation.Length > 0)
-            {
-                if (items.Count > MaxReferencesPerNode)
-                    throw new UaConnectionException($"Browsing {start}: the server keeps sending references (more than {MaxReferencesPerNode}).");
-                var next = (await Online.BrowseNextAsync(null, false, new ByteStringCollection { continuation }, ct).ConfigureAwait(false)).Results[0];
-                if (StatusCode.IsBad(next.StatusCode))
-                {
-                    lost = Symbol(next.StatusCode);
-                    break;
-                }
-                Add(next.References);
-                continuation = next.ContinuationPoint;
-            }
-            if (lost == null) return items;
-            if (attempt >= 2)
-                throw new UaConnectionException($"Browsing {start}: the server ended the list after {items.Count} reference(s) ({lost}), twice; it would be cut off. Try again later.");
-        }
+        Add(await BrowseAllAsync(() => Online, viewDescription, browser, start.ToString(), ct).ConfigureAwait(false));
+        return items;
 
-        void Add(ReferenceDescriptionCollection refs)
+        void Add(IEnumerable<ReferenceDescription> refs)
         {
             foreach (var r in refs)
             {
@@ -561,6 +533,45 @@ public sealed partial class UaClient : IAsyncDisposable
                 seen[item.Address] = items.Count;
                 items.Add(item);
             }
+        }
+    }
+
+    /// <summary>
+    /// Every reference a Browse of one node gives, following its continuation points. A PLC keeps few of them and
+    /// drops the oldest when more are asked (an S7-1500 five per session), or lets one expire: the rest of the list is
+    /// then lost. The browse is made again once from the start; lost again, the list is said to be cut off rather than
+    /// given short (industry round P2b). Used by the client and the server check.
+    /// </summary>
+    internal static async Task<IReadOnlyList<ReferenceDescription>> BrowseAllAsync(Func<ISession> session, ViewDescription? view,
+        BrowseDescription browser, string what, CancellationToken ct, bool refusedIsEmpty = false)
+    {
+        var references = new List<ReferenceDescription>();
+        for (var attempt = 1; ; attempt++)
+        {
+            references.Clear();
+            var response = await session().BrowseAsync(null, view, 0, new BrowseDescriptionCollection { browser }, ct).ConfigureAwait(false);
+            var result = response.Results[0];
+            if (StatusCode.IsBad(result.StatusCode))
+                return refusedIsEmpty ? [] : throw new UaConnectionException($"Browsing {what} failed: {result.StatusCode}.");
+            references.AddRange(result.References);
+            var continuation = result.ContinuationPoint;
+            string? lost = null;
+            while (continuation != null && continuation.Length > 0)
+            {
+                if (references.Count > MaxReferencesPerNode)
+                    throw new UaConnectionException($"Browsing {what}: the server keeps sending references (more than {MaxReferencesPerNode}).");
+                var next = (await session().BrowseNextAsync(null, false, new ByteStringCollection { continuation }, ct).ConfigureAwait(false)).Results[0];
+                if (StatusCode.IsBad(next.StatusCode))
+                {
+                    lost = Symbol(next.StatusCode);
+                    break;
+                }
+                references.AddRange(next.References);
+                continuation = next.ContinuationPoint;
+            }
+            if (lost == null) return references;
+            if (attempt >= 2)
+                throw new UaConnectionException($"Browsing {what}: the server ended the list after {references.Count} reference(s) ({lost}), twice; it would be cut off. Try again later.");
         }
     }
 

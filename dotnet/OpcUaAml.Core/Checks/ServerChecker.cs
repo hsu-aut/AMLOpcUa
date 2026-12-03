@@ -184,20 +184,14 @@ public static class ServerChecker
                 ResultMask = (uint)BrowseResultMask.All,
             };
             var children = new List<Child>();
-            var response = await _s.BrowseAsync(null, null, 0, new BrowseDescriptionCollection { browse }, ct).ConfigureAwait(false);
-            var result = response.Results[0];
-            if (StatusCode.IsBad(result.StatusCode)) return children;
-            Take(result.References);
-            var continuation = result.ContinuationPoint;
-            while (continuation is { Length: > 0 } && children.Count <= UaClient.MaxReferencesPerNode)
-            {
-                var next = await _s.BrowseNextAsync(null, false, new ByteStringCollection { continuation }, ct).ConfigureAwait(false);
-                Take(next.Results[0].References);
-                continuation = next.Results[0].ContinuationPoint;
-            }
+            // A continuation point the server dropped: browsed again once, and a list cut off twice fails the check
+            // rather than counting children as missing (industry round P2b). A node the server does not let be
+            // browsed has no children to check, as before.
+            var references = await UaClient.BrowseAllAsync(() => _s, null, browse, node.ToString(), ct, refusedIsEmpty: true).ConfigureAwait(false);
+            Take(references);
             return children;
 
-            void Take(ReferenceDescriptionCollection refs)
+            void Take(IEnumerable<ReferenceDescription> refs)
             {
                 foreach (var r in refs)
                 {

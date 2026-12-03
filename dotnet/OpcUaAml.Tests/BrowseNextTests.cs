@@ -63,6 +63,21 @@ public class BrowseNextTests : IAsyncLifetime
         Assert.Contains("BadContinuationPointInvalid", ex.Message);
         Assert.Contains("cut off", ex.Message);
     }
+
+    [Fact]
+    public async Task The_server_check_browses_again_once_and_says_a_list_cut_off_twice()
+    {
+        var plain = await OpcUaAml.Checks.ServerChecker.CheckAsync(_client, LargePlant.Station(1));
+        var once = UaClient.Over(DroppingSession.Over(_client.Session, drops: 1), _client.EndpointUrl);
+        var always = UaClient.Over(DroppingSession.Over(_client.Session, drops: int.MaxValue), _client.EndpointUrl);
+
+        var again = await OpcUaAml.Checks.ServerChecker.CheckAsync(once, LargePlant.Station(1));
+        var ex = await Assert.ThrowsAsync<UaConnectionException>(() => OpcUaAml.Checks.ServerChecker.CheckAsync(always, LargePlant.Station(1)));
+
+        Assert.Equal(26, plain.Checked);
+        Assert.Equal(plain.Checked, again.Checked);
+        Assert.Contains("cut off", ex.Message);
+    }
 }
 
 /// <summary>A session whose first BrowseNext calls answer BadContinuationPointInvalid, as a PLC that dropped the point.</summary>
