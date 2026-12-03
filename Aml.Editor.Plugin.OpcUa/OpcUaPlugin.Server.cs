@@ -333,6 +333,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         var first = _connections.Count == 0;
         var connection = new ServerConnection(client, url, NameOf(client, url));
         _connections.Add(connection);
+        if (Twins(connection).Count == 0) _bindingOwners.Add(connection);
         _boundValueReads++;
         ShareUnnamedBindings();
         FollowConnection(client);
@@ -351,11 +352,11 @@ public partial class OpcUaPlugin : ISupportsSelection
             await FollowConnectionsAsync();
             RefreshDocumentServers();
             // Said last, so no other line covers it.
-            if (TwinBefore(connection) is { } twin)
+            if (Twins(connection).Count > 0)
             {
-                var warning = TwinText(twin.Name, connection.Name, client.ServerUri ?? "");
-                PluginLog.Warn(warning);
-                SetStatus(warning);
+                TakeTwinPlace(connection);
+                _boundValueReads++;
+                await FollowConnectionsAsync();
             }
             WarnOfCertificateHost(client, url);
             return;
@@ -1569,6 +1570,12 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (LockedNow(PolicyAction.Write)) return;
         var client = ClientFor(L.T("Write model values to the plant"));
         if (client == null) return;
+        // A twin not chosen takes no bound value: written there, they would reach another machine (review of P2b, I1).
+        if (TwinNotChosen(client))
+        {
+            SetStatus(TwinNotChosenText(NameOfServer(client), client.ServerUri ?? ""));
+            return;
+        }
         var under = ElementSelectedInEditor(document);
         SetBusy(true, L.T("Comparing the model's values with the plant …"));
         var token = BeginCancellable();

@@ -71,20 +71,87 @@ public partial class OpcUaPlugin
     /// </summary>
     private void ShareUnnamedBindings()
     {
+        _bindingOwners.RemoveAll(o => !_connections.Contains(o));
         foreach (var c in _connections)
         {
             c.Client.TakesUnnamedBindings = _connections.Count == 1;
-            // Of servers that call themselves the same, the first connected takes the bindings naming them (industry round P2b).
-            c.Client.TakesBindingsNamingItsServer = TwinBefore(c) == null;
+            // Of servers that call themselves the same, only the one holding the bindings takes them: the one connected
+            // before any twin, or the one the user gave them to; none is promoted unasked (review of P2b, I1).
+            c.Client.TakesBindingsNamingItsServer = _bindingOwners.Contains(c);
         }
         _boundIndexes.Clear();
         _takenIndexes.Clear();
     }
 
-    /// <summary>An earlier connection whose server calls itself as <paramref name="connection"/>'s does (the same ApplicationUri); null for none.</summary>
-    private ServerConnection? TwinBefore(ServerConnection connection) =>
-        _connections.TakeWhile(c => !ReferenceEquals(c, connection))
-            .FirstOrDefault(c => c.Client.ServerUri != null && connection.Client.ServerUri != null && OwnApplicationUris.Same(c.Client.ServerUri, connection.Client.ServerUri));
+    /// <summary>
+    /// The connections that hold the values bound to their server's ApplicationUri: one connected with no twin, and of
+    /// twins the one connected first or the one the user gave them to. One the user did not give them to stays without,
+    /// also once its twin has left.
+    /// </summary>
+    private readonly List<ServerConnection> _bindingOwners = new();
+
+    /// <summary>The other connections whose server calls itself as <paramref name="connection"/>'s does (the same ApplicationUri).</summary>
+    private List<ServerConnection> Twins(ServerConnection connection) =>
+        _connections.Where(c => !ReferenceEquals(c, connection) && c.Client.ServerUri != null && connection.Client.ServerUri != null
+                                && OwnApplicationUris.Same(c.Client.ServerUri, connection.Client.ServerUri)).ToList();
+
+    /// <summary>The twin of <paramref name="connection"/> that holds the values bound to their name; null for none.</summary>
+    private ServerConnection? TwinOwner(ServerConnection connection) => Twins(connection).FirstOrDefault(_bindingOwners.Contains);
+
+    /// <summary>Whether <paramref name="client"/> was not chosen to take the values bound to its name, as a twin of another.</summary>
+    private bool TwinNotChosen(UaClient client) =>
+        client.ServerUri != null && _connections.FirstOrDefault(c => ReferenceEquals(c.Client, client)) is { } c && !_bindingOwners.Contains(c);
+
+    /// <summary>
+    /// A server calling itself as others do joins: with no twin it holds the values bound to its name; with a twin
+    /// holding them, it does not and the plugin says so; with twins none of which holds them, the user is asked.
+    /// </summary>
+    private void TakeTwinPlace(ServerConnection connection)
+    {
+        var twins = Twins(connection);
+        if (twins.Count == 0)
+        {
+            _bindingOwners.Add(connection);
+            return;
+        }
+        if (TwinOwner(connection) is { } owner)
+        {
+            var warning = TwinText(owner.Name, connection.Name, connection.Client.ServerUri ?? "");
+            PluginLog.Warn(warning);
+            SetStatus(warning);
+            return;
+        }
+        OfferTwinBindings(connection, null);
+    }
+
+    /// <summary>
+    /// The server holding the values bound to a name left (or none held them): the next twin is offered them, and takes
+    /// them only when the user says so; else they go to no server, and the status line says so.
+    /// </summary>
+    private void OfferTwinBindings(ServerConnection candidate, string? left)
+    {
+        var uri = candidate.Client.ServerUri ?? "";
+        var question = left != null
+            ? L.T("{0} held the values bound to {1}. {2} calls itself {1} as well, but is another machine. Read and write the values bound to {1} from {2} now?", left, uri, candidate.Name)
+            : L.T("{0} calls itself {1}, as another server connected does, and no server holds the values bound to {1}. Read and write them from {0}?", candidate.Name, uri);
+        var yes = AskTwinOwner != null ? AskTwinOwner(question) : DialogKit.Confirm(Window.GetWindow(this), "", DialogKit.Danger,
+            L.T("Give the bound values to {0}?", candidate.Name), question, L.T("Give them to {0}", candidate.Name), risky: true);
+        if (yes)
+        {
+            _bindingOwners.Add(candidate);
+            ShareUnnamedBindings();
+            PluginLog.Info($"Values bound to {uri} now go to {candidate.Name} ({candidate.Url}), as the user chose.");
+            SetStatus(L.T("Values bound to {0} now go to {1}.", uri, candidate.Name));
+            return;
+        }
+        ShareUnnamedBindings();
+        PluginLog.Warn($"Values bound to {uri} go to no server: {candidate.Name} ({candidate.Url}) calls itself so too and was not chosen.");
+        SetStatus(L.T("Values bound to {0} go to no server now: {1} calls itself so too and was not chosen. Disconnect it and connect again to choose.", uri, candidate.Name));
+    }
+
+    /// <summary>The text when writing the model's values to a twin not chosen to take them.</summary>
+    internal static string TwinNotChosenText(string server, string uri) =>
+        L.T("{0} is not chosen to take the values bound to {1}, as another server calls itself so too. Disconnect it and connect again to choose. Nothing was written.", server, uri);
 
     /// <summary>
     /// What is said when a server calls itself as an earlier one does: two PLCs of a series from one TIA Portal
@@ -122,9 +189,16 @@ public partial class OpcUaPlugin
     /// their certificates differ, and they are two servers (industry round P2b).
     /// </summary>
     private static bool SameServer(UaClient a, string urlA, UaClient b, string urlB) =>
+        SameServer(urlA, a.ServerUri, a.ServerCertificateSha256, urlB, b.ServerUri, b.ServerCertificateSha256);
+
+    internal static bool SameServer(string urlA, string? uriA, string? shaA, string urlB, string? uriB, string? shaB) =>
         string.Equals(urlA.TrimEnd('/'), urlB.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
-        || (a.ServerUri != null && b.ServerUri != null && OwnApplicationUris.Same(a.ServerUri, b.ServerUri)
-            && (a.ServerCertificateSha256 == null || b.ServerCertificateSha256 == null || a.ServerCertificateSha256 == b.ServerCertificateSha256));
+        || (uriA != null && uriB != null && OwnApplicationUris.Same(uriA, uriB)
+            // A certificate not known on one side is no sign of one server: two addresses then are two servers (review of P2b, I1).
+            && shaA != null && shaA == shaB);
+
+    /// <summary>For tests: answers whether a server that calls itself as another takes the values bound to that name; true gives them.</summary>
+    internal Func<string, bool>? AskTwinOwner { get; set; }
 
     /// <summary>The name of a new connection: the server's own, with its address where another connection has it already.</summary>
     private string NameOf(UaClient client, string url)
@@ -215,6 +289,7 @@ public partial class OpcUaPlugin
             await DisconnectAsync();
             return;
         }
+        var held = _bindingOwners.Remove(connection);
         _connections.Remove(connection);
         _boundValueReads++;
         ShareUnnamedBindings();
@@ -236,6 +311,14 @@ public partial class OpcUaPlugin
         RefreshDocumentServers();
         PluginLog.Info($"Disconnected from {connection.Name} ({connection.Url}).");
         SetStatus(L.T("Disconnected from {0}; {1} server(s) still connected.", connection.Name, _connections.Count));
+        // The values bound to its name go to a twin only when the user says so (review of P2b, I1).
+        if (held && _connections.FirstOrDefault(c => c.Client.ServerUri != null && connection.Client.ServerUri != null
+                && OwnApplicationUris.Same(c.Client.ServerUri, connection.Client.ServerUri)) is { } twin)
+        {
+            OfferTwinBindings(twin, connection.Name);
+            _boundValueReads++;
+            await FollowConnectionsAsync();
+        }
     }
 
     /// <summary>The checked parts of a server no longer connected are let go.</summary>
@@ -447,6 +530,7 @@ public partial class OpcUaPlugin
         var index = _connections.IndexOf(existing);
         var replacement = new ServerConnection(client, url, existing.Name);
         _connections[index] = replacement;
+        if (_bindingOwners.Remove(existing)) _bindingOwners.Add(replacement);
         _boundValueReads++;
         ShareUnnamedBindings();
         if (ReferenceEquals(_checkedOn, existing)) LetCheckedGo();

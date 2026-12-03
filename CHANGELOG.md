@@ -220,6 +220,11 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Two servers with the same ApplicationUri:** disconnecting the one holding the bindings no longer hands
+  them to the other unasked; a question asks, and said no they go to no server and the status line says so.
+  Connecting the first again does not take them back from the one they were given to. **Write model values
+  to the plant…** on a server not chosen is refused with a plain text. Two servers without a known
+  certificate at different addresses count as two, not as one connected twice.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

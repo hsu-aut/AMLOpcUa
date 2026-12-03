@@ -871,7 +871,9 @@ them. While connected, the button **+** beside **Disconnect** (**Connect one
 more server…**) asks for the address, **Secure**, the user and the password
 of one more server and connects it as well; the servers connected stay. A
 server connected already is not connected twice: the same address, or the same
-ApplicationUri with the same certificate (one server reached by two names).
+ApplicationUri with the same certificate (one server reached by two names). A
+server whose certificate is not known (one without secured endpoints) counts as
+another server when its address differs.
 
 Two PLCs of a series, loaded from one TIA Portal project, often give their OPC
 UA servers the same ApplicationUri. Both are connected, but a binding names its
@@ -879,8 +881,12 @@ server by the ApplicationUri and cannot tell them apart: the bindings naming it
 belong to the one connected first, which is read and written; the other gets
 none of them. The status line and the log say so: "… and … both call themselves
 …". Give the PLCs different application names (in TIA Portal, the name of the
-OPC UA server of each CPU), then connect again. Disconnecting the first hands
-the bindings to the other.
+OPC UA server of each CPU), then connect again. Disconnecting the first does not
+hand the bindings to the other unasked: a question asks whether the values bound
+to that name are to be read from and written to the other now. Said no, they go
+to no server, and the status line says so; connecting the first again later does
+not take them back from one they were given to. **Write model values to the
+plant…** on a server not chosen so is refused with a text that says why.
 
 From the second server on, the connection band shows a dot for each server,
 with its name and address: green while it answers, orange while its connection

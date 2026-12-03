@@ -26,12 +26,9 @@ public class SameApplicationUriPluginTests
         throw new DirectoryNotFoundException("AMLOpcUa.sln was not found above the test folder.");
     }
 
-    [Fact]
-    public void Two_servers_with_the_same_ApplicationUri_are_both_connected_and_the_first_takes_the_bindings()
+    /// <summary>Two servers with the same ApplicationUri, the plugin, and how the question about the bindings is answered.</summary>
+    private static void WithTwins(Func<OpcUaPlugin, Func<NodeSetServerHost, Task<UaClient>>, NodeSetServerHost, NodeSetServerHost, Task> act)
     {
-        int connections = 0;
-        string status = "";
-        (bool First, bool Second) serves = default, afterFirstLeft = default;
         ProvideConverter();
         var pki = Directory.CreateTempSubdirectory("opcuaaml-twins-").FullName;
         var german = L.German;
@@ -60,14 +57,7 @@ public class SameApplicationUriPluginTests
                         await plugin.AttachClientAsync(client, host.EndpointUrl);
                         return client;
                     }
-                    var first = await Connect(one);
-                    var second = await Connect(two);
-                    connections = plugin.Connections.Count;
-                    status = plugin.StatusText.Text;
-                    serves = (first.Serves(Uri), second.Serves(Uri));
-
-                    await plugin.DisconnectAsync(first);
-                    afterFirstLeft = (first.Serves(Uri), second.Serves(Uri));
+                    await act(plugin, Connect, one, two);
                 }
                 finally
                 {
@@ -81,12 +71,79 @@ public class SameApplicationUriPluginTests
             L.German = german;
             try { Directory.Delete(pki, recursive: true); } catch (IOException) { }
         }
+    }
+
+    [Fact]
+    public void Two_servers_with_the_same_ApplicationUri_are_both_connected_and_the_first_takes_the_bindings()
+    {
+        int connections = 0;
+        string status = "", afterLeft = "", write = "";
+        string? asked = null;
+        (bool First, bool Second) serves = default;
+        bool secondAfterFirstLeft = true;
+        WithTwins(async (plugin, connect, one, two) =>
+        {
+            plugin.AskTwinOwner = question => { asked = question; return false; };
+            var first = await connect(one);
+            var second = await connect(two);
+            connections = plugin.Connections.Count;
+            status = plugin.StatusText.Text;
+            serves = (first.Serves(Uri), second.Serves(Uri));
+
+            // The first leaves: its bindings are not handed to the other without asking (review of P2b, I1).
+            await plugin.DisconnectAsync(first);
+            secondAfterFirstLeft = second.Serves(Uri);
+            afterLeft = plugin.StatusText.Text;
+            // Writing the model's values to the twin not chosen is refused with a plain text.
+            await plugin.WriteModelValuesAsync();
+            write = plugin.StatusText.Text;
+        });
 
         Assert.Equal(2, connections);
         Assert.Contains($"both call themselves {Uri}", status);
         Assert.Contains("Give the PLCs different application names", status);
         Assert.Equal((true, false), serves);
-        // The second is the only one with that name now: the bindings are its.
-        Assert.True(afterFirstLeft.Second);
+        Assert.NotNull(asked);
+        Assert.False(secondAfterFirstLeft);
+        Assert.Contains($"Values bound to {Uri} go to no server now", afterLeft);
+        Assert.Contains("not chosen to take the values bound to", write);
     }
+
+    [Fact]
+    public void The_twin_takes_the_bindings_only_when_the_user_says_so_and_keeps_them_when_the_first_comes_back()
+    {
+        string afterLeft = "";
+        bool secondAfterFirstLeft = false;
+        (bool First, bool Second) afterBack = default;
+        WithTwins(async (plugin, connect, one, two) =>
+        {
+            plugin.AskTwinOwner = _ => true;
+            var first = await connect(one);
+            var second = await connect(two);
+            await plugin.DisconnectAsync(first);
+            secondAfterFirstLeft = second.Serves(Uri);
+            afterLeft = plugin.StatusText.Text;
+            // The first connected again: the one chosen keeps the bindings, the first does not take them back unasked.
+            var again = await connect(one);
+            afterBack = (again.Serves(Uri), second.Serves(Uri));
+        });
+
+        Assert.True(secondAfterFirstLeft);
+        Assert.Contains($"Values bound to {Uri} now go to", afterLeft);
+        Assert.Equal((false, true), afterBack);
+    }
+
+    [Theory]
+    // The same address: one server.
+    [InlineData("opc.tcp://a:4840", "urn:x", null, "opc.tcp://a:4840/", "urn:x", null, true)]
+    // The same ApplicationUri and certificate at two addresses: one server reached by two names.
+    [InlineData("opc.tcp://a:4840", "urn:x", "AB", "opc.tcp://b:4840", "urn:x", "AB", true)]
+    // Certificates differ: two machines of a series.
+    [InlineData("opc.tcp://a:4840", "urn:x", "AB", "opc.tcp://b:4840", "urn:x", "CD", false)]
+    // A certificate not known on one side, two addresses: two servers, not one (review of P2b, I1).
+    [InlineData("opc.tcp://a:4840", "urn:x", null, "opc.tcp://b:4840", "urn:x", null, false)]
+    [InlineData("opc.tcp://a:4840", "urn:x", "AB", "opc.tcp://b:4840", "urn:x", null, false)]
+    public void Two_connections_are_one_server_only_by_address_or_by_the_same_known_certificate(
+        string urlA, string uriA, string? shaA, string urlB, string uriB, string? shaB, bool same) =>
+        Assert.Equal(same, OpcUaPlugin.SameServer(urlA, uriA, shaA, urlB, uriB, shaB));
 }

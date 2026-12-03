@@ -783,6 +783,17 @@ internal static class De
             "Das Zertifikat von {0} taugt nicht für diese Verbindung. Prüfe es mit Sicherheit prüfen, oder lass die Steuerung ein neues machen.",
         ["{0} and {1} both call themselves {2}. Bindings name a server by this ApplicationUri and cannot tell the two apart: values bound to it are read from {0} only and written there only. Give the PLCs different application names (in TIA Portal, the name of the OPC UA server of each CPU), then connect again."] =
             "{0} und {1} nennen sich beide {2}. Bindungen nennen einen Server bei dieser ApplicationUri und können die beiden nicht unterscheiden: an sie gebundene Werte werden nur von {0} gelesen und nur dorthin geschrieben. Gib den Steuerungen verschiedene Anwendungsnamen (im TIA Portal den Namen des OPC-UA-Servers jeder CPU) und verbinde neu.",
+        ["{0} held the values bound to {1}. {2} calls itself {1} as well, but is another machine. Read and write the values bound to {1} from {2} now?"] =
+            "{0} hatte die an {1} gebundenen Werte. {2} nennt sich auch {1}, ist aber eine andere Maschine. Die an {1} gebundenen Werte jetzt von {2} lesen und dorthin schreiben?",
+        ["{0} calls itself {1}, as another server connected does, and no server holds the values bound to {1}. Read and write them from {0}?"] =
+            "{0} nennt sich {1}, wie ein anderer verbundener Server, und kein Server hat die an {1} gebundenen Werte. Sie von {0} lesen und dorthin schreiben?",
+        ["Give the bound values to {0}?"] = "Gebundene Werte an {0} geben?",
+        ["Give them to {0}"] = "An {0} geben",
+        ["Values bound to {0} now go to {1}."] = "An {0} gebundene Werte gehen jetzt an {1}.",
+        ["Values bound to {0} go to no server now: {1} calls itself so too and was not chosen. Disconnect it and connect again to choose."] =
+            "An {0} gebundene Werte gehen jetzt an keinen Server: {1} nennt sich auch so und wurde nicht gewählt. Trenne ihn und verbinde neu, um zu wählen.",
+        ["{0} is not chosen to take the values bound to {1}, as another server calls itself so too. Disconnect it and connect again to choose. Nothing was written."] =
+            "{0} ist nicht gewählt, die an {1} gebundenen Werte zu nehmen, denn ein anderer Server nennt sich auch so. Trenne ihn und verbinde neu, um zu wählen. Nichts wurde geschrieben.",
         ["A structure cannot be written as a whole: write its fields one by one, where the server has them as variables of their own."] =
             "Eine Struktur lässt sich nicht als Ganzes schreiben: schreib ihre Felder einzeln, wo der Server sie als eigene Variablen hat.",
         ["For the modeler or a file; an import takes the types, the objects come in through 'Take into document'."] = "Für den Modeler oder eine Datei; ein Import übernimmt nur die Typen, die Objekte kommen über 'Ins Dokument übernehmen' hinzu.",
