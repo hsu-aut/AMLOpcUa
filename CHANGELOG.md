@@ -260,6 +260,10 @@ What changes for you after the update, beyond the new commands:
   BadCertificateTimeInvalid for an expired client certificate) was told as a problem of the PLC's certificate.
   Where the PLC's own certificate passes the checks here, the status is the PLC's about ours, and the text says
   so and where this computer's certificate is.
+- **Editing a large document while it was open in the plugin** read the whole document at every change of its XML
+  to tell a value written from a binding changed: creating and binding 20 elements in a document of 10 000
+  variables took a minute. A change is now told apart without reading the document; values written while the
+  bound attributes are not known are told apart at the next look, with one read for all of them.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

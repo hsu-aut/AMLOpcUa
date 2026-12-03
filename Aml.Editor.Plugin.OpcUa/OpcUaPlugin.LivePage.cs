@@ -82,7 +82,7 @@ public partial class OpcUaPlugin
             // A command changing the document between two of its steps would be read half done.
             if (_busy) return (null, document, BoundValueAnswer.Refuse("busy").ToJson());
             // What to read is taken from the document only after it changed (industry round P3).
-            var plan = await _pagePlans.GetAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(), null, _documentChanges, ct);
+            var plan = await _pagePlans.GetAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(), null, DocumentChanges, ct);
             return ((BoundValuePlan?)plan, document, (string?)null);
         }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
         if (refused != null) return refused;

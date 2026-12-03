@@ -99,8 +99,8 @@ public partial class OpcUaPlugin
             Still(document, element);
             if (_connections.Count == 0) throw new AasUnavailableException("No server is connected: the values cannot be read.");
             var values = await _aasPlans.GetAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
-                new BoundValueElement(element.ID, StationProfile.PathOf(element)), _documentChanges, ct);
-            var shells = _aasShells.Get(document, element, perChild, _documentChanges);
+                new BoundValueElement(element.ID, StationProfile.PathOf(element)), DocumentChanges, ct);
+            var shells = _aasShells.Get(document, element, perChild, DocumentChanges);
             return (document, element, values, shells, AasServers, aimc);
         }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
         // Only the servers are asked, and the shells built, off the UI thread.

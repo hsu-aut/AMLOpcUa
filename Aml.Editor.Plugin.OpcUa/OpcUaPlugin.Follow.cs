@@ -27,16 +27,93 @@ public partial class OpcUaPlugin
 
     /// <summary>Counts every change of the document but a value written (a unit or a name counts): what a read of bound values takes from it.</summary>
     private long _documentChanges;
-    /// <summary>The attributes whose Value text live values write (each binding's bound attribute); taken again after a change.</summary>
+    /// <summary>
+    /// The attributes whose Value text live values write (each binding's bound attribute), as live values found them at
+    /// their last look; null after a change that may change them, until live values look again.
+    /// </summary>
     private HashSet<XElement>? _boundTargets;
 
-    /// <summary>Called for every change of the watched XML (and with null for another document).</summary>
+    /// <summary>For tests: how often the changes of the XML had the whole document read (once per look at most since the whole-branch review, C1).</summary>
+    internal int TargetWalks { get; private set; }
+
+    /// <summary>Attributes whose Value changed while the bound attributes were not known: told apart at the next look.</summary>
+    private readonly HashSet<XElement> _valuesPending = new();
+
+    /// <summary>
+    /// Called for every change of the watched XML (and with null for another document). Never reads the document: each
+    /// XML event did (BindingSet.Of, 170 ms on a document of 10 000 variables), and creating and binding 20 elements
+    /// took a minute (whole-branch review, C1). A Value written is told apart by the attributes bound (as live values
+    /// found them, or as read once at the next look); while they are not known, it waits for that look.
+    /// </summary>
     private void NoteBindingChange(XObject? changed)
     {
-        if (changed != null && ValueWritten(changed, _boundTargets ??= BoundTargets(_document))) return;
+        // Text replaced comes as the old text removed, without its parent by then, and the new text added under it.
+        if (changed is XText { Parent: null }) return;
+        // Another document: what waited was of the one before.
+        if (changed == null) _valuesPending.Clear();
+        if (changed != null && ValueOf(changed) is { } attribute)
+        {
+            if (_boundTargets is { } targets)
+            {
+                if (targets.Contains(attribute)) return;
+            }
+            else
+            {
+                _valuesPending.Add(attribute);
+                return;
+            }
+        }
+        Count(changed);
+    }
+
+    private void Count(XObject? changed)
+    {
         _documentChanges++;
+        // A unit or a data type changes no binding, nor which attributes are bound.
+        if (changed != null && UnitOrType(changed)) return;
+        _bindingChanges++;
         _boundTargets = null;
-        if (changed == null || !UnitOrType(changed)) _bindingChanges++;
+    }
+
+    /// <summary>The attribute whose Value a change writes (the Value element or its text); null for any other change.</summary>
+    private static XElement? ValueOf(XObject changed)
+    {
+        var value = changed as XElement ?? changed.Parent;
+        return value?.Name.LocalName == "Value" && value.Parent?.Name.LocalName == "Attribute" ? value.Parent : null;
+    }
+
+    /// <summary>
+    /// Tells apart the Values written while the bound attributes were not known: one read of the document for all of them.
+    /// Called before the counts are read; a Value of an attribute not bound (a NodeId's part, a data source) is a change.
+    /// </summary>
+    internal void SettleChanges()
+    {
+        if (_valuesPending.Count == 0) return;
+        if (_boundTargets == null)
+        {
+            TargetWalks++;
+            _boundTargets = BoundTargets(_document);
+        }
+        var changed = _valuesPending.Any(a => !_boundTargets.Contains(a));
+        _valuesPending.Clear();
+        if (changed) Count(null);
+    }
+
+    /// <summary>The changes of the document but a value written, once the Values written meanwhile are told apart.</summary>
+    private long DocumentChanges
+    {
+        get
+        {
+            SettleChanges();
+            return _documentChanges;
+        }
+    }
+
+    /// <summary>Takes the bound attributes from what live values follow now: values written there are no change.</summary>
+    private void KeepTargets(LiveSet? live)
+    {
+        if (live?.Lives.Values.FirstOrDefault() is not { } first) return;
+        _boundTargets = first.Bindings.Bindings.Select(b => b.Attribute?.Node).OfType<XElement>().ToHashSet();
     }
 
     /// <summary>The attributes that hold bound values (a NodeId's Value attribute, an aml-opcua-variable's, a DataVariable).</summary>
@@ -131,6 +208,7 @@ public partial class OpcUaPlugin
     /// </summary>
     private bool BindingsMayHaveChanged(long seen, ref DateTime lookedAt, out long now)
     {
+        SettleChanges();
         now = _bindingChanges;
         var at = DateTime.UtcNow;
         if (now == seen && at - lookedAt < FullLook) return false;

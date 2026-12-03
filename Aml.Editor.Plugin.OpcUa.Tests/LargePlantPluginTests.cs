@@ -114,6 +114,31 @@ public class LargePlantPluginTests
         Assert.True(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)), "NameSpaceTable");
     }
 
+    // Whole-branch review, C1: each XML event walked the whole document for the bound attributes before looking whether it
+    // wrote a value at all; creating and binding 20 elements in a 10 000-variable document took 63 s and 402 walks.
+    [Fact]
+    public void Creating_and_binding_elements_walks_the_document_a_few_times_at_most()
+    {
+        var document = LargePlant.Document(2, 20, bound: 20, limitEvery: 0);
+        Run(2, 20, document, (plugin, _) =>
+        {
+            var walks = plugin.TargetWalks;
+            var station = Station(document, 1);
+            for (var i = 0; i < 20; i++)
+            {
+                var added = station.InternalElement.Append($"Added{i:00}");
+                AnnexANodeId.Write(added, LargePlant.Variable(2, 1 + i, 20));
+                added.Attribute.Append("Value").Value = "0";
+                added.Attribute["Value"]!.Unit = "mm";
+            }
+
+            // The next look (live values, the check, the live page) tells the values written apart: one read for all.
+            plugin.SettleChanges();
+            Assert.InRange(plugin.TargetWalks - walks, 0, 2);
+            return Task.CompletedTask;
+        });
+    }
+
     // Measured 2026-12-03: with 5000 bindings, following live values read every element every two seconds on the UI thread.
     [Fact]
     public void Live_values_read_the_bindings_again_only_when_they_changed_and_follow_a_new_one()

@@ -1715,6 +1715,8 @@ public partial class OpcUaPlugin : ISupportsSelection
                 lives.Remove(gone);
             }
             _live = live = new LiveSet(lives);
+            // Values written from now on are no change of bindings (whole-branch review, C1).
+            KeepTargets(live);
             foreach (var p in live.Problems) PluginLog.Warn(p);
             var message = LiveStartText(live.Count, live.Skipped, live.NotOnServer, Servers(), live.Refusals);
             PluginLog.Info(message);
@@ -1773,7 +1775,11 @@ public partial class OpcUaPlugin : ISupportsSelection
         {
             var change = await live.FollowChangesAsync();
             _liveSeen = seen;
-            if (change is not { } c) return;
+            if (change is not { } c)
+            {
+                if (ReferenceEquals(_live, live)) KeepTargets(live);
+                return;
+            }
             if (!ReferenceEquals(_live, live))
             {
                 // Stopped meanwhile: the new subscriptions have no one to stop them.
@@ -1781,6 +1787,7 @@ public partial class OpcUaPlugin : ISupportsSelection
                 return;
             }
             _live = c.Set;
+            KeepTargets(_live);
             PruneNotCurrent();
             foreach (var p in _live.Problems) PluginLog.Warn(p);
             var text = LiveChangeText(c.Added, c.Removed, _live.Count, _live.NotOnServer, _live.Refusals);
