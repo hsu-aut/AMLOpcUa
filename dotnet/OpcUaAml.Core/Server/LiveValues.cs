@@ -79,13 +79,14 @@ public sealed class LiveValues : IAsyncDisposable
     /// Subscribes to every bound value the client's server serves.
     /// <paramref name="dispatch"/> runs a write where the document may be
     /// changed; <paramref name="changed"/> hears of each write, after it;
-    /// <paramref name="quality"/>, through <paramref name="dispatch"/>, of each value
-    /// that turns Bad or Uncertain, and back to Good. A Good or Uncertain value is
-    /// written; a Bad one is not: the document keeps the last value it had.
+    /// <paramref name="quality"/>, through <paramref name="dispatch"/>, of the values
+    /// that turned Bad or Uncertain, or back to Good: gathered, in the order they came,
+    /// in the same call that writes the values, so thousands of them are one call. A Good
+    /// or Uncertain value is written; a Bad one is not: the document keeps the last value it had.
     /// </summary>
     public static Task<LiveValues> FollowAsync(CAEXDocument doc, UaClient client, Action<Action> dispatch,
         Action<LiveUpdate>? changed = null, int publishingIntervalMs = 1000, CancellationToken ct = default,
-        Action<LiveQuality>? quality = null) =>
+        Action<IReadOnlyList<LiveQuality>>? quality = null) =>
         SubscribeAsync(new Start(doc, client, dispatch, changed, publishingIntervalMs, BindingSet.Of(doc)) { Quality = quality }, new Counter(), ct);
 
     /// <summary>
@@ -115,10 +116,19 @@ public sealed class LiveValues : IAsyncDisposable
         // The first values arrive while the subscription is created, before this object exists.
         if (byAddress.Count == 0) return new LiveValues(start, new Nothing(), counter, 0, skipped, 0, problems);
         var notCurrent = new Dictionary<Addressing.UaNodeAddress, LiveQuality>();
+        // A server sends many values at once (a hundred every half second for the
+        // MPS 500). Each one a call of its own on the editor's UI thread, through its
+        // services one by one, made the editor hardly answer. They are gathered, the
+        // newest per node, and written together in one call; the changes of quality
+        // with them, all of them in order (review 2026-12-04, C1: a gateway dropping
+        // 5000 tags was 5000 calls).
+        var pending = new Dictionary<Addressing.UaNodeAddress, UaReadResult>();
+        var qualities = new List<LiveQuality>();
+        var flushQueued = 0;
         // Told when a value's quality changes; the first value tells only when it is not Good.
         void Tell(UaReadResult result)
         {
-            if (start.Quality is not { } quality) return;
+            if (start.Quality is null) return;
             LiveQuality? told = null;
             lock (notCurrent)
             {
@@ -133,23 +143,21 @@ public sealed class LiveValues : IAsyncDisposable
                     result.Good ? "Good" : result.Status, result.SourceTimestamp);
                 if (result.Quality != UaQuality.Good) notCurrent[result.Address] = told;
             }
-            dispatch(() => quality(told));
+            lock (pending) qualities.Add(told);
         }
-        // A server sends many values at once (a hundred every half second for the
-        // MPS 500). Each one a call of its own on the editor's UI thread, through its
-        // services one by one, made the editor hardly answer. They are gathered, the
-        // newest per node, and written together in one call.
-        var pending = new Dictionary<Addressing.UaNodeAddress, UaReadResult>();
-        var flushQueued = 0;
         void Flush()
         {
             Interlocked.Exchange(ref flushQueued, 0);
             List<UaReadResult> batch;
+            List<LiveQuality> told;
             lock (pending)
             {
                 batch = pending.Values.ToList();
                 pending.Clear();
+                told = qualities.ToList();
+                qualities.Clear();
             }
+            if (told.Count > 0) start.Quality?.Invoke(told);
             if (batch.Count == 0) return;
             var written = new List<(string What, string? Value, int Count, Addressing.UaNodeAddress Address)>();
             Import.EditorServices.WithoutUndo(doc, () =>
@@ -173,9 +181,14 @@ public sealed class LiveValues : IAsyncDisposable
             if (!byAddress.ContainsKey(result.Address)) return;
             Tell(result);
             // A Bad value is no value: the document keeps the last one. An Uncertain one is written.
-            if (result.Quality == UaQuality.Bad || result.Value == null) return;
-            lock (pending) pending[result.Address] = result;
-            if (Interlocked.Exchange(ref flushQueued, 1) == 0) dispatch(Flush);
+            var write = result.Quality != UaQuality.Bad && result.Value != null;
+            bool any;
+            lock (pending)
+            {
+                if (write) pending[result.Address] = result;
+                any = pending.Count > 0 || qualities.Count > 0;
+            }
+            if (any && Interlocked.Exchange(ref flushQueued, 1) == 0) dispatch(Flush);
         }, publishingIntervalMs, ct);
         // A node the server refused is never heard of again: named here, not counted as followed.
         var notOnServer = 0;
@@ -195,7 +208,7 @@ public sealed class LiveValues : IAsyncDisposable
     private sealed record Start(CAEXDocument Doc, UaClient Client, Action<Action> Dispatch, Action<LiveUpdate>? Changed,
         int PublishingIntervalMs, BindingSet Bindings)
     {
-        public Action<LiveQuality>? Quality { get; init; }
+        public Action<IReadOnlyList<LiveQuality>>? Quality { get; init; }
     }
 
     public ValueTask DisposeAsync() => _watch.DisposeAsync();

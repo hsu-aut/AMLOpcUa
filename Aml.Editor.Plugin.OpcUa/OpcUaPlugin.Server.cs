@@ -1602,7 +1602,7 @@ public partial class OpcUaPlugin : ISupportsSelection
                             if (!_statusLine.MayShowLive(DateTime.Now)) return;
                             ShowStatus(L.T("Live: {0} = {1}  ·  {2} value(s) written.", update.What, update.Value, _live?.Updates ?? update.Updates));
                         },
-                        quality: q => { if (ReferenceEquals(_liveToken, token)) TakeLiveQuality(client, q); });
+                        quality: q => { if (ReferenceEquals(_liveToken, token)) TakeLiveQualities(client, q); });
                 }
                 catch (Exception ex) when (!_released)
                 {
@@ -1746,7 +1746,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         var live = _live;
         _live = null;
         _liveToken = null;
-        _notCurrentRows.Clear();
+        ClearNotCurrent();
         if (live != null)
         {
             PluginLog.Info($"Live values stopped after {live.Updates} value(s).");

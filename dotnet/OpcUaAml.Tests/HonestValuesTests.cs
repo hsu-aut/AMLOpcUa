@@ -110,7 +110,7 @@ public class HonestValuesTests : IAsyncLifetime
         var value = element.Attribute.Append("Value");
         var told = new List<LiveQuality>();
         await using var live = await LiveValues.FollowAsync(doc, client, write => { lock (doc) write(); },
-            quality: q => { lock (told) told.Add(q); }, publishingIntervalMs: 100);
+            quality: q => { lock (told) told.AddRange(q); }, publishingIntervalMs: 100);
         string? Value() { lock (doc) return value.Value; }
         Assert.True(await Until(() => Value() is { Length: > 0 }));
 

@@ -602,6 +602,7 @@ internal static class De
         ["not current: the connection to its server is lost"] = "nicht aktuell: die Verbindung zu seinem Server ist verloren",
         ["Live: {0} has no valid value ({1}); the document keeps the last one."] = "Live: {0} hat keinen gültigen Wert ({1}); das Dokument behält den letzten.",
         ["Live: {0} is uncertain ({1}); the value was written and is marked."] = "Live: {0} ist unsicher ({1}); der Wert wurde geschrieben und ist markiert.",
+        ["Live: {0} value(s) without a valid value, {1} uncertain; see Not current."] = "Live: {0} Wert(e) ohne gültigen Wert, {1} unsicher; siehe Nicht aktuell.",
         ["{0} h {1} min"] = "{0} h {1} min",
         ["{0} min {1} s"] = "{0} min {1} s",
         ["The server's clock is {0} ahead of this computer's; the times are the server's."] = "Die Uhr des Servers geht {0} vor gegenüber diesem Rechner; die Zeiten sind die des Servers.",

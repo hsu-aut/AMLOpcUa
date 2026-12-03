@@ -16,7 +16,10 @@ namespace PluginTests;
 /// </summary>
 public class LargePlantPluginTests
 {
-    private static void Run(int stations, int perStation, CAEXDocument document, Func<OpcUaPlugin, UaClient, Task> body)
+    private static void Run(int stations, int perStation, CAEXDocument document, Func<OpcUaPlugin, UaClient, Task> body) =>
+        Run(stations, perStation, document, (plugin, client, _) => body(plugin, client));
+
+    private static void Run(int stations, int perStation, CAEXDocument document, Func<OpcUaPlugin, UaClient, NodeSetServerHost, Task> body)
     {
         ProvideConverter();
         var folder = Directory.CreateTempSubdirectory("opcuaaml-largeplant-plugin-").FullName;
@@ -41,7 +44,7 @@ public class LargePlantPluginTests
                         EndpointUrl = host.EndpointUrl, UseSecurity = false, PkiRoot = Path.Combine(folder, "client"),
                     });
                     await plugin.AttachClientAsync(client, host.EndpointUrl);
-                    await body(plugin, client);
+                    await body(plugin, client, host);
                 }
                 finally
                 {
@@ -369,5 +372,43 @@ public class LargePlantPluginTests
             Assert.Contains("the proposer broke", window.SummaryText);
             window.Close();
         });
+    }
+    // Review 2026-12-04 (P1b, C1): each change of quality was a call of its own on the UI thread, with a search of the list,
+    // a refresh of it, a log line and the status line; a gateway dropping 5000 tags froze the editor.
+    [Fact]
+    public void Five_thousand_values_turning_bad_are_taken_in_few_calls_with_few_log_lines()
+    {
+        const int stations = 10, perStation = 500, bound = stations * perStation;
+        var document = LargePlant.Document(stations, perStation, bound, limitEvery: 0);
+        int calls = -1, lines = -1, rows = -1, bad = -1;
+        Run(stations, perStation, document, async (plugin, _, host) =>
+        {
+            var logged = 0;
+            void Count(string l) { if (l.Contains("Live:", StringComparison.Ordinal)) Interlocked.Increment(ref logged); }
+            Click(plugin.LiveButton);
+            await Until(() => plugin.LiveRunning, 120);
+            await Task.Delay(3000);
+            Aml.Editor.Plugin.OpcUa.Diagnostics.PluginLog.OnLine += Count;
+            try
+            {
+                var before = plugin.LiveQualityCalls;
+                for (var s = 1; s <= stations; s++)
+                    for (var v = 1; v <= perStation; v++)
+                        host.SetStatus(LargePlant.Variable(s, v, perStation), Opc.Ua.StatusCodes.BadSensorFailure);
+                await Until(() => plugin.NotCurrentRows.Count == bound, 60);
+                await Task.Delay(2000);
+                calls = plugin.LiveQualityCalls - before;
+                lines = logged;
+                rows = plugin.NotCurrentRows.Count;
+                bad = plugin.NotCurrentRows.Count(r => r.State == "bad (BadSensorFailure)");
+            }
+            finally { Aml.Editor.Plugin.OpcUa.Diagnostics.PluginLog.OnLine -= Count; }
+            Click(plugin.LiveButton);
+        });
+
+        Assert.Equal(bound, rows);
+        Assert.Equal(bound, bad);
+        Assert.True(calls is > 0 and <= 100, $"{calls} calls on the UI thread");
+        Assert.True(lines <= 100, $"{lines} log lines");
     }
 }

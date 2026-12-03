@@ -5,6 +5,8 @@
 // watched for limits, kept live) turn "stale since …"; once restored, they are current again.
 
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using Aml.Editor.Plugin.OpcUa.Diagnostics;
@@ -15,32 +17,103 @@ using OpcUaAml.Server;
 namespace Aml.Editor.Plugin.OpcUa;
 
 /// <summary>A value kept live that is not current: Bad, Uncertain, or stale while its server's connection is lost.</summary>
-internal sealed class NotCurrentRow(UaClient client, UaNodeAddress address, string element, string server)
+internal sealed class NotCurrentRow(UaClient client, UaNodeAddress address, string element, string server) : INotifyPropertyChanged
 {
     public UaClient Client { get; } = client;
     public UaNodeAddress Address { get; } = address;
     public string Element { get; } = element;
     public string Server { get; } = server;
 
-    /// <summary>"bad (BadSensorFailure)", "uncertain (…)" or "stale since 10:42:13".</summary>
-    public string State { get; set; } = "";
+    /// <summary>"bad (BadSensorFailure)" or "uncertain (…)"; null while the last value was Good.</summary>
+    public string? Quality { get; private set; }
 
-    /// <summary>Stale: its server's connection was lost; it goes when the connection is back.</summary>
-    public bool Stale { get; set; }
+    /// <summary>Since when its server's connection is lost; null while it is not.</summary>
+    public DateTime? StaleSince { get; private set; }
+
+    /// <summary>"stale since 10:42:13" while the connection is lost, else the quality.</summary>
+    public string State => StaleSince is { } since ? OpcUaPlugin.StaleText(since) : Quality ?? "";
+
+    /// <summary>Stale: its server's connection was lost; that goes when the connection is back.</summary>
+    public bool Stale => StaleSince != null;
 
     /// <summary>When the source gave the value, in this computer's time; empty where unknown.</summary>
-    public string SourceTime { get; set; } = "";
+    public string SourceTime { get; private set; } = "";
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>A value came, Bad or Uncertain: the connection is up.</summary>
+    public void Take(string quality, DateTime? source)
+    {
+        Quality = quality;
+        StaleSince = null;
+        SourceTime = source?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "";
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    public void MarkStale(DateTime since)
+    {
+        if (StaleSince != null) return;
+        StaleSince = since;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    public void ClearStale()
+    {
+        if (StaleSince == null) return;
+        StaleSince = null;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
 
     /// <summary>What a screen reader says of the row.</summary>
     public override string ToString() => $"{Element}: {State}";
 }
 
+/// <summary>
+/// A list whose many changes at once are one Reset, not one event each; a few still go one by
+/// one, so the list keeps its place (review 2026-12-04, C1).
+/// </summary>
+internal sealed class RowCollection<T> : ObservableCollection<T>
+{
+    private const int OneByOne = 32;
+
+    public void Apply(IReadOnlySet<T> remove, IReadOnlyList<T> add)
+    {
+        if (remove.Count == 0 && add.Count == 0) return;
+        if (remove.Count + add.Count <= OneByOne)
+        {
+            foreach (var r in remove) Remove(r);
+            foreach (var a in add) Add(a);
+            return;
+        }
+        CheckReentrancy();
+        var keep = Items.Where(i => !remove.Contains(i)).ToList();
+        Items.Clear();
+        foreach (var k in keep) Items.Add(k);
+        foreach (var a in add) Items.Add(a);
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+}
+
 public partial class OpcUaPlugin
 {
-    private readonly ObservableCollection<NotCurrentRow> _notCurrentRows = new();
+    private readonly RowCollection<NotCurrentRow> _notCurrentRows = new();
+
+    /// <summary>The rows by server, variable and element: thousands are found without a search of the list.</summary>
+    private readonly Dictionary<(UaClient Client, UaNodeAddress Address, string Element), NotCurrentRow> _notCurrentIndex = new();
+
+    /// <summary>The servers whose connection is lost now: their values turn stale once, when it is lost.</summary>
+    private readonly HashSet<UaClient> _lostClients = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>For tests: the values kept live that are not current.</summary>
     internal IReadOnlyList<NotCurrentRow> NotCurrentRows => _notCurrentRows;
+
+    /// <summary>For tests: how often changes of quality were taken on the UI thread.</summary>
+    internal int LiveQualityCalls { get; private set; }
+
+    /// <summary>For tests: how often the values of a server were made stale.</summary>
+    internal int StaleMarks { get; private set; }
 
     /// <summary>"stale since 10:42:13": a value shown whose server's connection was lost then.</summary>
     internal static string StaleText(DateTime since) =>
@@ -50,59 +123,120 @@ public partial class OpcUaPlugin
         ? L.T("bad ({0})", q.Status)
         : L.T("uncertain ({0})", q.Status);
 
-    /// <summary>A value kept live turned Bad or Uncertain, or Good again: the list, the status line and the log follow.</summary>
-    private void TakeLiveQuality(UaClient client, LiveQuality q)
+    /// <summary>The list empty: live values stopped.</summary>
+    private void ClearNotCurrent()
     {
+        _notCurrentRows.Clear();
+        _notCurrentIndex.Clear();
+    }
+
+    private void ChangeNotCurrent(HashSet<NotCurrentRow> remove, List<NotCurrentRow> add)
+    {
+        foreach (var r in remove) _notCurrentIndex.Remove((r.Client, r.Address, r.Element));
+        foreach (var a in add) _notCurrentIndex[(a.Client, a.Address, a.Element)] = a;
+        _notCurrentRows.Apply(remove, add);
+    }
+
+    /// <summary>
+    /// Values kept live turned Bad or Uncertain, or Good again, as many as came together: the list,
+    /// the status line and the log follow, the log and the status line once for all of them.
+    /// </summary>
+    private void TakeLiveQualities(UaClient client, IReadOnlyList<LiveQuality> batch)
+    {
+        LiveQualityCalls++;
         var server = NameOfServer(client);
-        foreach (var element in q.Elements)
-        {
-            var row = _notCurrentRows.FirstOrDefault(r => ReferenceEquals(r.Client, client) && r.Address == q.Address && r.Element == element);
-            if (q.Quality == UaQuality.Good)
+        var remove = new HashSet<NotCurrentRow>();
+        var add = new List<NotCurrentRow>();
+        var added = new Dictionary<(UaClient, UaNodeAddress, string), NotCurrentRow>();
+        var bad = new List<(string Element, string Status)>();
+        var uncertain = new List<(string Element, string Status)>();
+        var again = new List<string>();
+        foreach (var q in batch)
+            foreach (var element in q.Elements)
             {
-                if (row != null) _notCurrentRows.Remove(row);
-                continue;
+                var key = (client, q.Address, element);
+                var row = added.TryGetValue(key, out var fresh) ? fresh
+                    : _notCurrentIndex.TryGetValue(key, out var shown) && !remove.Contains(shown) ? shown : null;
+                if (q.Quality == UaQuality.Good)
+                {
+                    if (row == null) continue;
+                    if (row.Quality != null) again.Add(element);
+                    if (added.Remove(key)) add.Remove(row);
+                    else remove.Add(row);
+                    continue;
+                }
+                if (row == null)
+                {
+                    row = new NotCurrentRow(client, q.Address, element, server);
+                    added[key] = row;
+                    add.Add(row);
+                }
+                var text = QualityText(q);
+                if (row.Quality == text && !row.Stale) continue;
+                row.Take(text, q.SourceTimestamp);
+                (q.Quality == UaQuality.Bad ? bad : uncertain).Add((element, q.Status));
             }
-            if (row == null) _notCurrentRows.Add(row = new NotCurrentRow(client, q.Address, element, server));
-            row.State = QualityText(q);
-            row.Stale = false;
-            row.SourceTime = q.SourceTimestamp?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "";
-        }
-        NotCurrentList.Items.Refresh();
-        var names = string.Join(", ", q.Elements);
-        if (q.Quality == UaQuality.Good)
-        {
-            PluginLog.Info($"Live: {names} current again ({server}).");
-        }
-        else
-        {
-            PluginLog.Warn($"Live: {names} {(q.Quality == UaQuality.Bad ? "has no valid value, the document keeps the last one" : "is uncertain, written")} ({q.Status}, {server}).");
-            SetStatus(q.Quality == UaQuality.Bad
-                ? L.T("Live: {0} has no valid value ({1}); the document keeps the last one.", names, q.Status)
-                : L.T("Live: {0} is uncertain ({1}); the value was written and is marked.", names, q.Status));
-        }
+        ChangeNotCurrent(remove, add);
+        if (bad.Count + uncertain.Count + again.Count > 0) TellQualities(server, bad, uncertain, again);
         UpdateLiveTabs();
+    }
+
+    /// <summary>One line in the log and one in the status line for the changes of quality that came together.</summary>
+    private void TellQualities(string server, List<(string Element, string Status)> bad, List<(string Element, string Status)> uncertain,
+        List<string> again)
+    {
+        static string Few(IEnumerable<string> names)
+        {
+            var all = names.ToList();
+            return all.Count <= 5 ? string.Join(", ", all) : string.Join(", ", all.Take(5)) + $" and {all.Count - 5} more";
+        }
+        static string Statuses(List<(string Element, string Status)> rows) => string.Join(", ", rows.Select(r => r.Status).Distinct());
+        var parts = new List<string>();
+        if (bad.Count > 0)
+            parts.Add($"{Few(bad.Select(b => b.Element))} {(bad.Count == 1 ? "has" : "have")} no valid value, the document keeps the last one ({Statuses(bad)})");
+        if (uncertain.Count > 0)
+            parts.Add($"{Few(uncertain.Select(u => u.Element))} {(uncertain.Count == 1 ? "is" : "are")} uncertain, written ({Statuses(uncertain)})");
+        if (again.Count > 0) parts.Add($"{Few(again)} current again");
+        var line = $"Live: {string.Join("; ", parts)} ({server}).";
+        if (bad.Count + uncertain.Count == 0)
+        {
+            PluginLog.Info(line);
+            return;
+        }
+        PluginLog.Warn(line);
+        SetStatus(bad.Count == 1 && uncertain.Count == 0
+            ? L.T("Live: {0} has no valid value ({1}); the document keeps the last one.", bad[0].Element, bad[0].Status)
+            : bad.Count == 0 && uncertain.Count == 1
+                ? L.T("Live: {0} is uncertain ({1}); the value was written and is marked.", uncertain[0].Element, uncertain[0].Status)
+                : L.T("Live: {0} value(s) without a valid value, {1} uncertain; see Not current.", bad.Count, uncertain.Count));
     }
 
     /// <summary>
     /// A server's connection was lost: every value of it shown in the lists turns stale, and the
-    /// elements kept live from it are named as not current.
+    /// elements kept live from it are named as not current. Once per loss, not at every attempt to restore it.
     /// </summary>
     private void MarkStale(UaClient client, DateTime since)
     {
+        if (!_lostClients.Add(client)) return;
+        StaleMarks++;
         foreach (var row in _watchRows.Where(r => ReferenceEquals(r.Client, client))) row.MarkStale(since);
         foreach (var (row, of) in _checkClientOf) if (ReferenceEquals(of, client)) row.MarkStale(since);
         foreach (var (row, of) in _limitClientOf) if (ReferenceEquals(of, client)) row.MarkStale(since);
         if (_live?.Lives.TryGetValue(client, out var live) == true)
         {
             var server = NameOfServer(client);
+            var add = new List<NotCurrentRow>();
             foreach (var (element, address) in live.Followed)
             {
-                var row = _notCurrentRows.FirstOrDefault(r => ReferenceEquals(r.Client, client) && r.Address == address && r.Element == element);
-                if (row == null) _notCurrentRows.Add(row = new NotCurrentRow(client, address, element, server));
-                row.State = StaleText(since);
-                row.Stale = true;
+                if (!_notCurrentIndex.TryGetValue((client, address, element), out var row))
+                {
+                    row = new NotCurrentRow(client, address, element, server);
+                    _notCurrentIndex[(client, address, element)] = row;
+                    add.Add(row);
+                }
+                row.MarkStale(since);
             }
-            NotCurrentList.Items.Refresh();
+            _notCurrentRows.Apply(new HashSet<NotCurrentRow>(), add);
         }
         UpdateLiveTabs();
     }
@@ -110,7 +244,8 @@ public partial class OpcUaPlugin
     /// <summary>A server's connection is back: its values kept live are current again, as far as they were good.</summary>
     private void ClearStale(UaClient client)
     {
-        foreach (var row in _notCurrentRows.Where(r => ReferenceEquals(r.Client, client) && r.Stale).ToList()) _notCurrentRows.Remove(row);
+        _lostClients.Remove(client);
+        ChangeNotCurrent(_notCurrentRows.Where(r => ReferenceEquals(r.Client, client) && r.Stale).ToHashSet(), []);
         UpdateLiveTabs();
     }
 

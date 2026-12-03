@@ -208,4 +208,25 @@ public class HonestValuesPluginTests
         }
         finally { L.German = german; }
     }
+    // Review 2026-12-04 (P1b, C1): every attempt to restore a connection made all its values stale again, a walk over all lists.
+    [Fact]
+    public void Values_turn_stale_once_per_loss_not_at_every_attempt_to_restore()
+    {
+        int afterAttempts = -1, afterSecondLoss = -1;
+        Run(async line =>
+        {
+            await WatchSpeedAsync(line.Plugin);
+            var lost = DateTime.UtcNow;
+            var before = line.Plugin.StaleMarks;
+            for (var attempt = 1; attempt <= 5; attempt++)
+                line.Plugin.ShowConnectionState(line.Client, new UaConnectionState(UaConnectionKind.Reconnecting, lost) { Attempt = attempt });
+            afterAttempts = line.Plugin.StaleMarks - before;
+            line.Plugin.ShowConnectionState(line.Client, new UaConnectionState(UaConnectionKind.Restored, DateTime.UtcNow) { Attempt = 5 });
+            line.Plugin.ShowConnectionState(line.Client, new UaConnectionState(UaConnectionKind.Reconnecting, DateTime.UtcNow) { Attempt = 1 });
+            afterSecondLoss = line.Plugin.StaleMarks - before;
+        });
+
+        Assert.Equal(1, afterAttempts);
+        Assert.Equal(2, afterSecondLoss);
+    }
 }
