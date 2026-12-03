@@ -18,7 +18,8 @@ internal static class ServerStartup
     /// <returns>The application, the endpoint it listens at, and whether the certificate had to be made anew.</returns>
     public static async Task<(ApplicationInstance App, string Url, bool CertificateReplaced)> PrepareAsync(
         string applicationName, string applicationSuffix, string subjectName,
-        int port, bool network, string pkiRoot, CancellationToken ct, string? applicationUri = null)
+        int port, bool network, string pkiRoot, CancellationToken ct, string? applicationUri = null,
+        System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null)
     {
         OpcUaStack.UseOwnTypes();
         // The stack listens on every address for a host name, on that address alone for an IP address.
@@ -46,6 +47,13 @@ internal static class ServerStartup
         // The certificate names the addresses it was made for (the computer's name, or
         // 127.0.0.1); served under another, the stack refuses it. It is the server's
         // own, so a new one is made then; clients that trusted the old one are asked again.
+        if (certificate != null)
+        {
+            // A test's certificate, shown as it is.
+            foreach (var id in app.ApplicationConfiguration.SecurityConfiguration.ApplicationCertificates)
+                if (id.CertificateType == null || id.CertificateType == Opc.Ua.ObjectTypeIds.RsaSha256ApplicationCertificateType) id.Certificate = certificate;
+            return (app, url, false);
+        }
         var replaced = await OwnCertificate.EnsureAsync(app, subjectName, pkiRoot, ct).ConfigureAwait(false);
         return (app, url, replaced);
     }

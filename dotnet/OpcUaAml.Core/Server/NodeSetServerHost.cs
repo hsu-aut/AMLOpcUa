@@ -105,6 +105,12 @@ public sealed class NodeSetServerOptions
     /// </summary>
     internal int? MinSessionTimeoutMs { get; init; }
     internal int? MinSubscriptionLifetimeMs { get; init; }
+
+    /// <summary>
+    /// For tests of a client's certificate checks: the certificate the server shows, with its private key, used as it
+    /// is (expired, made for another host, signed by a CA), not made anew as the server's own would be.
+    /// </summary>
+    internal System.Security.Cryptography.X509Certificates.X509Certificate2? Certificate { get; init; }
 }
 
 public sealed partial class NodeSetServerHost : IAsyncDisposable
@@ -157,7 +163,7 @@ public sealed partial class NodeSetServerHost : IAsyncDisposable
         var name = options.ApplicationName ?? (options.Instance == "NodeSetServer" ? "AMLOpcUa NodeSet server" : "AMLOpcUa " + options.Instance);
         var (app, url, replaced) = await ServerStartup.PrepareAsync(
             name, options.Instance, $"CN={name}, O=AMLOpcUa",
-            options.Port, options.Network, options.PkiRoot, ct, options.ApplicationUri).ConfigureAwait(false);
+            options.Port, options.Network, options.PkiRoot, ct, options.ApplicationUri, options.Certificate).ConfigureAwait(false);
         options.Like?.Limits.ApplyTo(app.ApplicationConfiguration);
         if (options.MinSessionTimeoutMs is { } session) app.ApplicationConfiguration.ServerConfiguration.MinSessionTimeout = session;
         if (options.MinSubscriptionLifetimeMs is { } lifetime) app.ApplicationConfiguration.ServerConfiguration.MinSubscriptionLifetime = lifetime;

@@ -80,6 +80,12 @@ public sealed class UaConnectionException : Exception
 
     /// <summary>The request was not sent: the connection was refused for good when it was to be restored.</summary>
     public UaRefusal Refusal { get; init; }
+
+    /// <summary>What is wrong with the server's certificate beyond its not being trusted: trusting it would not help (P2b).</summary>
+    public CertificateProblem CertificateProblem { get; init; }
+
+    /// <summary>The server's certificate, where <see cref="CertificateProblem"/> is about it.</summary>
+    public ServerCertificate? ProblemCertificate { get; init; }
 }
 
 /// <summary>A server's certificate, as the user checks it before trusting it.</summary>
@@ -259,14 +265,22 @@ public sealed partial class UaClient : IAsyncDisposable
                 Audit = new WriteAudit(options.AuditFolder ?? WriteAudit.DefaultFolder),
             };
         }
-        catch (ServiceResultException ex) when (ex.StatusCode == StatusCodes.BadCertificateUntrusted
-                                                 || ex.StatusCode == StatusCodes.BadCertificateChainIncomplete)
+        catch (ServiceResultException ex) when (CertificateProblems.Statuses(ex) is { Count: > 0 } statuses)
         {
+            var shown = endpoint.ServerCertificate is { Length: > 0 } raw ? ServerCertificate.From(raw) : null;
+            // A wrong clock, a missing issuer or revocation list: trusting the certificate would not help, so it is not
+            // offered; the text says what does (P2b: a CA-signed certificate was "not trusted", and once trusted the
+            // failure was taken for the server refusing this computer's certificate).
+            if (CertificateProblems.Of(statuses) is var problem and not CertificateProblem.None)
+                throw new UaConnectionException(CertificateProblems.Text(problem, options.EndpointUrl, shown, options.PkiRoot, DateTime.UtcNow), ex)
+                {
+                    CertificateProblem = problem, ProblemCertificate = shown,
+                };
             throw new UaConnectionException(
                 $"The server certificate of '{options.EndpointUrl}' is not trusted. Trust it, or copy it into " +
                 $"'{Path.Combine(options.PkiRoot, "trusted", "certs")}'.", ex)
             {
-                UntrustedCertificate = endpoint.ServerCertificate is { Length: > 0 } raw ? ServerCertificate.From(raw) : null,
+                UntrustedCertificate = shown,
             };
         }
         catch (Exception ex)

@@ -754,6 +754,21 @@ internal static class De
         ["only over a secured connection"] = "nur über eine gesicherte Verbindung",
         ["not a variable"] = "keine Variable",
         ["not watched: {0} ({1})"] = "nicht beobachtet: {0} ({1})",
+        ["its issuer"] = "seinem Aussteller",
+        ["The certificate of {0} is not valid now."] = "Das Zertifikat von {0} ist jetzt nicht gültig.",
+        ["The certificate of {0} is valid from {1} to {2}, not now."] = "Das Zertifikat von {0} gilt vom {1} bis {2}, nicht jetzt.",
+        ["Check the clock of the PLC and of this computer: a PLC whose clock was not set makes its certificate in the past or the future. If both clocks are right, the certificate has expired: make the PLC a new one. Trusting it does not help."] =
+            "Prüfe die Uhr der Steuerung und dieses Computers: eine Steuerung mit nicht gestellter Uhr macht ihr Zertifikat in der Vergangenheit oder Zukunft. Gehen beide Uhren richtig, ist das Zertifikat abgelaufen: lass die Steuerung ein neues machen. Vertrauen hilft hier nicht.",
+        ["The certificate of {0} is issued by '{1}', whose certificate this computer lacks. Copy the issuer's certificate (the CA of the plant) into '{2}' and its revocation list into '{3}'. Trusting the server's certificate alone does not help."] =
+            "Das Zertifikat von {0} ist von '{1}' ausgestellt, dessen Zertifikat diesem Computer fehlt. Kopiere das Zertifikat des Ausstellers (der CA der Anlage) nach '{2}' und seine Sperrliste nach '{3}'. Dem Zertifikat des Servers allein zu vertrauen hilft nicht.",
+        ["The certificate of {0} is issued by '{1}', whose revocation list (CRL) this computer lacks, so it cannot tell whether the certificate was revoked. Copy the CA's revocation list into '{2}' (into '{3}' where the CA is trusted)."] =
+            "Das Zertifikat von {0} ist von '{1}' ausgestellt, dessen Sperrliste (CRL) diesem Computer fehlt; er kann nicht sagen, ob das Zertifikat widerrufen ist. Kopiere die Sperrliste der CA nach '{2}' (nach '{3}', wo der CA vertraut wird).",
+        ["The certificate of {0} was made for another host than {1}. Connect by a name or address the certificate names, or make the PLC a certificate for this address."] =
+            "Das Zertifikat von {0} wurde für einen anderen Rechner als {1} gemacht. Verbinde über einen Namen oder eine Adresse, die das Zertifikat nennt, oder lass die Steuerung ein Zertifikat für diese Adresse machen.",
+        ["The certificate of {0} was revoked by '{1}'. Ask the plant's administrator for the PLC's new certificate."] =
+            "Das Zertifikat von {0} wurde von '{1}' widerrufen. Frag den Administrator der Anlage nach dem neuen Zertifikat der Steuerung.",
+        ["The certificate of {0} cannot be used for this connection. Check it with Check security, or make the PLC a new one."] =
+            "Das Zertifikat von {0} taugt nicht für diese Verbindung. Prüfe es mit Sicherheit prüfen, oder lass die Steuerung ein neues machen.",
         ["{0} and {1} both call themselves {2}. Bindings name a server by this ApplicationUri and cannot tell the two apart: values bound to it are read from {0} only and written there only. Give the PLCs different application names (in TIA Portal, the name of the OPC UA server of each CPU), then connect again."] =
             "{0} und {1} nennen sich beide {2}. Bindungen nennen einen Server bei dieser ApplicationUri und können die beiden nicht unterscheiden: an sie gebundene Werte werden nur von {0} gelesen und nur dorthin geschrieben. Gib den Steuerungen verschiedene Anwendungsnamen (im TIA Portal den Namen des OPC-UA-Servers jeder CPU) und verbinde neu.",
         ["A structure cannot be written as a whole: write its fields one by one, where the server has them as variables of their own."] =

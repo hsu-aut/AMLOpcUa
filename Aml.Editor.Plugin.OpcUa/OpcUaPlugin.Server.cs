@@ -143,7 +143,34 @@ public partial class OpcUaPlugin : ISupportsSelection
             refused = inner is Opc.Ua.ServiceResultException { StatusCode: var code } && code == Opc.Ua.StatusCodes.BadSecurityChecksFailed;
         if (refused)
             return (L.T("The server at {0} did not accept this computer's certificate. Its administrator has to trust it; it is in '{1}'.", url, own), true);
+        if (ex is UaConnectionException { CertificateProblem: not CertificateProblem.None } problem)
+            return (CertificateProblemText(problem.CertificateProblem, url, problem.ProblemCertificate, pkiRoot), true);
         return (ex is UaConnectionException ? Why(ex) : L.T("Connecting to {0} failed: {1}", url, Why(ex)), true);
+    }
+
+    /// <summary>
+    /// What is wrong with a server's certificate when trusting it would not help, and what does (industry round P2b):
+    /// the clock, the CA's certificate or revocation list, the host, a revoked certificate.
+    /// </summary>
+    internal static string CertificateProblemText(CertificateProblem problem, string url, ServerCertificate? certificate, string pkiRoot)
+    {
+        var issuer = certificate?.Issuer ?? L.T("its issuer");
+        string Day(DateTime d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        return problem switch
+        {
+            CertificateProblem.TimeInvalid => (certificate == null
+                    ? L.T("The certificate of {0} is not valid now.", url)
+                    : L.T("The certificate of {0} is valid from {1} to {2}, not now.", url, Day(certificate.NotBefore), Day(certificate.NotAfter)))
+                + " " + L.T("Check the clock of the PLC and of this computer: a PLC whose clock was not set makes its certificate in the past or the future. If both clocks are right, the certificate has expired: make the PLC a new one. Trusting it does not help."),
+            CertificateProblem.IssuerMissing => L.T("The certificate of {0} is issued by '{1}', whose certificate this computer lacks. Copy the issuer's certificate (the CA of the plant) into '{2}' and its revocation list into '{3}'. Trusting the server's certificate alone does not help.",
+                url, issuer, Path.Combine(pkiRoot, "issuer", "certs"), Path.Combine(pkiRoot, "issuer", "crl")),
+            CertificateProblem.RevocationListMissing => L.T("The certificate of {0} is issued by '{1}', whose revocation list (CRL) this computer lacks, so it cannot tell whether the certificate was revoked. Copy the CA's revocation list into '{2}' (into '{3}' where the CA is trusted).",
+                url, issuer, Path.Combine(pkiRoot, "issuer", "crl"), Path.Combine(pkiRoot, "trusted", "crl")),
+            CertificateProblem.HostNameInvalid => L.T("The certificate of {0} was made for another host than {1}. Connect by a name or address the certificate names, or make the PLC a certificate for this address.",
+                url, Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url),
+            CertificateProblem.Revoked => L.T("The certificate of {0} was revoked by '{1}'. Ask the plant's administrator for the PLC's new certificate.", url, issuer),
+            _ => L.T("The certificate of {0} cannot be used for this connection. Check it with Check security, or make the PLC a new one.", url),
+        };
     }
 
     /// <summary>What the address space gets when there is room enough, and what it keeps when there is little.</summary>

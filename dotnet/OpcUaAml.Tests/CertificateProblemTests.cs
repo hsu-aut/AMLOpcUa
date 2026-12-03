@@ -1,0 +1,126 @@
+using System.Security.Cryptography.X509Certificates;
+using Opc.Ua;
+using Opc.Ua.Security.Certificates;
+using OpcUaAml.Server;
+
+namespace OpcUaAml.Tests;
+
+/// <summary>
+/// Industry round P2b: what is wrong with a PLC's certificate, said plainly. A CA-signed certificate whose issuer
+/// this computer lacked was "not trusted", and once trusted the failure was taken for the server refusing this
+/// computer's certificate. An expired one, or one made while the PLC's clock was wrong, gave the stack's raw text.
+/// The practice plant shows a certificate a test makes: expired, signed by a CA.
+/// </summary>
+[Trait("Speed", "Slow")]
+public class CertificateProblemTests
+{
+    private const string AppUri = "urn:AMLOpcUa:NodeSetServer";
+
+    private static X509Certificate2 Plc(DateTime from, DateTime to, X509Certificate2? issuer = null, string host = "127.0.0.1")
+    {
+        var builder = CertificateBuilder.Create("CN=Press PLC, O=Plant")
+            .AddExtension(new X509SubjectAltNameExtension(AppUri, new[] { host }))
+            .SetNotBefore(from).SetNotAfter(to);
+        return issuer == null ? builder.SetRSAKeySize(2048).CreateForRSA() : builder.SetIssuer(issuer).SetRSAKeySize(2048).CreateForRSA();
+    }
+
+    private static X509Certificate2 PlantCa() => CertificateBuilder.Create("CN=Plant CA, O=Plant").SetCAConstraint(-1)
+        .SetNotBefore(DateTime.UtcNow.AddDays(-10)).SetNotAfter(DateTime.UtcNow.AddYears(5)).SetRSAKeySize(2048).CreateForRSA();
+
+    private static void Put(string clientPki, string store, X509Certificate2 certificate)
+    {
+        var folder = Path.Combine(clientPki, store, "certs");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, Guid.NewGuid().ToString("N") + ".der"), certificate.RawData);
+    }
+
+    /// <summary>Connects securely to a plant showing <paramref name="certificate"/>; what failed.</summary>
+    private static async Task<UaConnectionException> FailureAsync(X509Certificate2 certificate, Action<string>? prepare = null)
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-cert-").FullName;
+        try
+        {
+            await using var host = await NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
+                new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server"), Certificate = certificate });
+            var client = Path.Combine(pki, "client");
+            prepare?.Invoke(client);
+            return await Assert.ThrowsAsync<UaConnectionException>(() =>
+                UaClient.ConnectAsync(new UaConnectOptions { EndpointUrl = host.EndpointUrl, UseSecurity = true, PkiRoot = client }));
+        }
+        finally
+        {
+            try { Directory.Delete(pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public async Task An_expired_certificate_is_said_to_be_not_valid_now_and_trusting_is_not_offered()
+    {
+        var expired = Plc(DateTime.UtcNow.AddYears(-2), DateTime.UtcNow.AddDays(-1));
+
+        var untrusted = await FailureAsync(expired);
+        var trusted = await FailureAsync(expired, pki => Put(pki, "trusted", expired));
+
+        foreach (var ex in new[] { untrusted, trusted })
+        {
+            Assert.Equal(CertificateProblem.TimeInvalid, ex.CertificateProblem);
+            Assert.Null(ex.UntrustedCertificate);
+            Assert.Contains("clock", ex.Message);
+        }
+    }
+
+    [Fact]
+    public async Task A_certificate_of_a_CA_this_computer_lacks_names_the_issuer_also_after_the_certificate_was_trusted()
+    {
+        var ca = PlantCa();
+        var signed = Plc(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1), ca);
+
+        var unknown = await FailureAsync(signed);
+        var leafTrusted = await FailureAsync(signed, pki => Put(pki, "trusted", signed));
+
+        foreach (var ex in new[] { unknown, leafTrusted })
+        {
+            Assert.Equal(CertificateProblem.IssuerMissing, ex.CertificateProblem);
+            Assert.Null(ex.UntrustedCertificate);
+            Assert.Contains("issued by 'CN=Plant CA, O=Plant'", ex.Message);
+            Assert.Contains(Path.Combine("issuer", "certs"), ex.Message);
+        }
+    }
+
+    [Fact]
+    public async Task A_CA_trusted_without_its_revocation_list_asks_for_the_list()
+    {
+        var ca = PlantCa();
+        var signed = Plc(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1), ca);
+
+        var ex = await FailureAsync(signed, pki => Put(pki, "trusted", ca));
+
+        Assert.Equal(CertificateProblem.RevocationListMissing, ex.CertificateProblem);
+        Assert.Contains("revocation list", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_certificate_only_not_trusted_yet_is_offered_for_trust()
+    {
+        var plc = Plc(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1));
+
+        var ex = await FailureAsync(plc);
+
+        Assert.Equal(CertificateProblem.None, ex.CertificateProblem);
+        Assert.NotNull(ex.UntrustedCertificate);
+    }
+
+    [Fact]
+    public void Each_problem_is_read_from_the_statuses_the_stack_gives()
+    {
+        CertificateProblem Of(params uint[] codes) => CertificateProblems.Of(codes.Select(c => new StatusCode(c)).ToList());
+
+        Assert.Equal(CertificateProblem.None, Of(StatusCodes.BadCertificateUntrusted));
+        Assert.Equal(CertificateProblem.TimeInvalid, Of(StatusCodes.BadCertificateUntrusted, StatusCodes.BadCertificateTimeInvalid));
+        Assert.Equal(CertificateProblem.IssuerMissing, Of(StatusCodes.BadCertificateChainIncomplete, StatusCodes.BadCertificateUntrusted));
+        Assert.Equal(CertificateProblem.RevocationListMissing, Of(StatusCodes.BadCertificateIssuerRevocationUnknown));
+        Assert.Equal(CertificateProblem.HostNameInvalid, Of(StatusCodes.BadCertificateHostNameInvalid));
+        Assert.Equal(CertificateProblem.Revoked, Of(StatusCodes.BadCertificateRevoked));
+        Assert.Contains("another host than plc1", CertificateProblems.Text(CertificateProblem.HostNameInvalid, "opc.tcp://plc1:4840", null, "pki", DateTime.UtcNow));
+    }
+}
