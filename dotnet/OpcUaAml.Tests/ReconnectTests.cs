@@ -565,6 +565,27 @@ public class ReconnectTests
         lock (seen) Assert.DoesNotContain(999.25, seen);
     }
 
+    // Whole-branch review, M2: a node whose namespace was gone after a restart was told with the text of an exception as
+    // its status; live values and the lists know the codes only.
+    [Fact]
+    public async Task A_node_whose_namespace_is_gone_after_a_restart_is_told_as_BadNodeIdUnknown()
+    {
+        await using var line = await OpenAsync();
+        var seen = new List<UaReadResult>();
+        await using var watch = await line.Client.WatchAsync(new[] { Speed }, r => { lock (seen) seen.Add(r); }, publishingIntervalMs: 200);
+        Assert.True(await Until(() => Saw(seen, r => r.Good), 10));
+
+        await line.Host.DisposeAsync();
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
+        var other = Path.Combine(line.Pki, "Other.NodeSet2.xml");
+        File.WriteAllText(other, File.ReadAllText(WriteCall).Replace("http://example.org/WriteCall/", "urn:other-program"));
+        line.Host = await StartPlantAsync(line.Pki, line.Port, nodeSets: new[] { other });
+        await RestoredAsync(line, 40);
+
+        Assert.True(await Until(() => Saw(seen, r => !r.Good), 10), string.Join(" | ", line.Log));
+        lock (seen) Assert.Equal("BadNodeIdUnknown", seen.Last(r => !r.Good).Status);
+    }
+
     // Review 2026-12-02 (I4): the server check and the namespace list kept the session of their start.
     [Fact]
     public async Task The_server_check_and_the_namespace_list_fail_at_once_while_reconnecting()

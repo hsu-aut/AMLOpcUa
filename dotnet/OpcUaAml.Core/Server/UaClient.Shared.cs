@@ -105,7 +105,8 @@ public sealed partial class UaClient
                     {
                         // A namespace the server lacks now: kept aside, and made once the server has it.
                         lock (tracked.Pending) tracked.Pending.Add(item);
-                        lock (shared.Sync) shared.Entries[address].Refusal = ex.Message;
+                        Log($"{EndpointUrl}: {address} is not watched now: {ex.Message}");
+                        lock (shared.Sync) shared.Entries[address].Refusal = "BadNodeIdUnknown";
                         continue;
                     }
                     subscription.AddItem(item);

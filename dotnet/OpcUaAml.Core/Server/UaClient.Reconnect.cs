@@ -609,7 +609,9 @@ public sealed partial class UaClient
                 // Its namespace is not on the server now: kept aside, made once it is.
                 again.RemoveItem(item);
                 lock (tracked.Pending) tracked.Pending.Add(item);
-                if (tracked.Told.Add(address)) reports.Add((tracked, new UaReadResult(address, null, null, false, ex.Message)));
+                // As the server says of a node it does not have: the lists and live values know the codes (whole-branch review, M2).
+                Log($"{EndpointUrl}: {address} is not watched now: {ex.Message}");
+                if (tracked.Told.Add(address)) reports.Add((tracked, new UaReadResult(address, null, null, false, "BadNodeIdUnknown")));
             }
         }
         session.AddSubscription(again);

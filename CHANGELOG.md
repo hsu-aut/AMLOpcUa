@@ -271,6 +271,9 @@ What changes for you after the update, beyond the new commands:
   write log of values not sent while the connection is being restored is written in one go.
 - **Not current** kept the stale rows of a server disconnected, or replaced by connecting again while its
   connection was being restored; they go now when live values start anew.
+- A node whose namespace the server no longer has after a restart was told with the text of an error as its
+  status; it is `BadNodeIdUnknown` now, as for a node the server does not have, and the lists say "not on this
+  server".
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".
