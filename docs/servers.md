@@ -49,8 +49,10 @@ Details of the AAS runs: [aas.md](aas.md).
 - **Browsing.** A server that drops a continuation point while a large folder is read has the browse
   made again once; dropped again, the folder says so instead of showing a shorter list.
 - **Certificates for another host.** The OPC UA stack's client does not refuse a server certificate
-  that names another host than the one connected to (tested: it connects once the certificate is
-  trusted). **Check security** warns about it (SEC010).
+  that names another host than the one connected to. AMLOpcUa checks it itself on secured
+  connections: such a certificate is never accepted unasked (`--accept`; pin it with
+  `--accept=<sha256>`), the trust question names the hosts it was made for, and a certificate trusted
+  before is used with a warning at every connect.
 - **HTTP.** The live page and the AAS server speak HTTP without TLS.
 
 What is planned for these is listed in the changelog when it is done.

@@ -2709,6 +2709,15 @@ The status line below the modeler says why:
   revocation list is not; copy it into the folder named.
 - "… was made for another host than …": connect by a name or address the
   certificate names. "… was revoked by …": ask for the PLC's new certificate.
+- "Connected to …, but its certificate was made for another host": the
+  certificate you trusted names another name or address than the one in the
+  endpoint (a PLC reached by its IP address whose certificate names only its
+  DNS name, say). The plugin connects and says so at every connect; the trust
+  question shows the hosts in the row **Host**. Connect by a name the
+  certificate names to be sure it is that machine.
+- Connecting from the CLI with `--accept` to a server whose certificate names
+  another host fails: such a certificate is not accepted unasked. Pin it with
+  `--accept=<sha256>` after comparing the fingerprint.
 - "The server at … did not accept this computer's certificate. Its
   administrator has to trust it; it is in '…'.": the server admits only
   clients whose certificate its administrator trusted. Hand over the file in

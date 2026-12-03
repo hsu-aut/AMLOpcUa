@@ -225,8 +225,11 @@ What changes for you after the update, beyond the new commands:
   to read", "only over a secured connection".
 - A binding into a namespace that an online change added while connected was "not on this server" until the
   next connection; the server's namespaces are read once more before that is said.
+- A connection not restored because of the server's certificate says what is wrong with it (the clock,
+  the CA's certificate or revocation list), not only the status.
 - A folder of a server that dropped a browse continuation point (a PLC keeps few) was shown cut off without
-  a word; the browse is made again once, and a list lost twice is said to be cut off.
+  a word; the browse is made again once, and a list lost twice is said to be cut off. **Check server**
+  does the same, instead of reporting the children it did not get as missing.
 - **Certificate problems** are said plainly when trusting would not help: a certificate not valid now
   (the PLC's clock, or expired), one signed by a CA whose certificate or revocation list this computer
   lacks (with the folders to copy them into), one made for another host, one revoked. A CA-signed
@@ -354,6 +357,10 @@ What changes for you after the update, beyond the new commands:
 
 ### Security
 
+- A server certificate made for another host than the one connected to was taken by the stack's client
+  without a word, with `--accept` even unasked. Such a certificate is now refused when accepted unasked
+  (pin it with `--accept=<sha256>`), named in the trust question (row **Host**), and, once trusted,
+  warned of at every connect.
 - Signal lists from Excel, external libraries and XML text compared in NodeSets
   are read without a DTD, as NodeSets and documents already were.
 - An .xlsx signal list, the root document of an .amlx container and a UAFX Descriptor that would
