@@ -319,6 +319,8 @@ public sealed partial class UaClient
     public async Task<IReadOnlyList<(UaNodeAddress? Address, AddressingException? Problem)>> ResolveManyAsync(IReadOnlyList<IndirectNodeId> ids,
         CancellationToken ct = default)
     {
+        await KnowNamespacesAsync(ids.OfType<BrowsePathNodeId>().SelectMany(p => p.Steps.Select(s => s.TargetNamespace).Append(p.Root.NamespaceUri)), ct)
+            .ConfigureAwait(false);
         var resolved = new (UaNodeAddress?, AddressingException?)[ids.Count];
         var request = new BrowsePathCollection();
         var asked = new List<int>();

@@ -608,6 +608,8 @@ public sealed partial class UaClient : IAsyncDisposable
     /// <summary>Reads the Value attribute of several variables in one request.</summary>
     public async Task<IReadOnlyList<UaReadResult>> ReadManyAsync(IReadOnlyList<UaNodeAddress> addresses, CancellationToken ct = default)
     {
+        // A namespace an online change added is learnt before its nodes count as not on the server (P2b).
+        await KnowNamespacesAsync(addresses, ct).ConfigureAwait(false);
         var results = new UaReadResult[addresses.Count];
         var request = new ReadValueIdCollection();
         var map = new List<int>();
@@ -663,6 +665,7 @@ public sealed partial class UaClient : IAsyncDisposable
         {
             case BrowsePathNodeId path:
             {
+                await KnowNamespacesAsync(path.Steps.Select(s => s.TargetNamespace).Append(path.Root.NamespaceUri), ct).ConfigureAwait(false);
                 var relative = new RelativePath();
                 foreach (var step in path.Steps)
                 {

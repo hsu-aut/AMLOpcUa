@@ -47,6 +47,8 @@ public sealed partial class UaClient
         var listener = new Listener(onChange);
         var added = new List<UaNodeAddress>();
         var refused = new List<UaReadResult>();
+        // A namespace an online change added is learnt before its nodes wait for it (P2b).
+        await KnowNamespacesAsync(wanted, ct).ConfigureAwait(false);
         await _subscriptionGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
