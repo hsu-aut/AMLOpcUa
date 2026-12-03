@@ -190,8 +190,8 @@ public sealed partial class UaClient
     /// Writes many values in one Write, each as <see cref="WriteValueAsync"/> writes one: a variable
     /// the server lets only be read is not sent (BadNotWritable), nor a text that is no value of its
     /// type (BadTypeMismatch), nor a node that is no variable (its status). Each value sent leaves its
-    /// own two rows in the write log. When a row before cannot be written, none of the values is
-    /// sent (each row before gets its "Not sent") and <see cref="WriteAuditException"/> is thrown. A
+    /// own two rows in the write log. When the rows before cannot be written, none of the values is
+    /// sent and <see cref="WriteAuditException"/> is thrown. A
     /// lost answer leaves every value of the request Unknown: it may have reached the plant. With
     /// <paramref name="stopAtFirstRefusal"/> the values after one refused before sending are not sent
     /// either; their results are null.
@@ -223,42 +223,37 @@ public sealed partial class UaClient
         }
         if (send.Count == 0) return results;
         ct.ThrowIfCancellationRequested();
-        var entries = new List<AuditEntry>();
-        try
-        {
-            foreach (var s in send) entries.Add(Audit.Before(AuditTarget, "Write", values[s.Index].Variable.ToString(), s.DisplayName, s.Before, s.After, null));
-        }
-        catch (Exception)
-        {
-            foreach (var e in entries) Audit.After(e, "Not sent (the write log failed for a value written with it)");
-            throw;
-        }
+        // The rows before, all made durable before the request goes out; one write of the log for all (industry round P3).
+        var entries = Audit.BeforeMany(AuditTarget, "Write",
+            send.Select(s => (values[s.Index].Variable.ToString(), s.DisplayName, s.Before, (string?)s.After)).ToList());
         WriteResponse response;
         try { response = await _session.WriteAsync(null, new WriteValueCollection(send.Select(s => s.Write)), ct).ConfigureAwait(false); }
         catch (ObjectDisposedException)
         {
-            foreach (var e in entries) Audit.After(e, "Not sent (the session was closed)");
+            Audit.AfterMany(entries, entries.Select(_ => "Not sent (the session was closed)").ToList());
             throw;
         }
         catch (Exception ex) when (LostAnswer(ex) is { } lost)
         {
-            foreach (var e in entries) Audit.After(e, UnknownStatus(lost));
+            Audit.AfterMany(entries, entries.Select(_ => UnknownStatus(lost)).ToList());
             foreach (var s in send) results[s.Index] = new UaWriteResult(false, UnknownStatus(lost)) { Unknown = true };
             return results;
         }
         catch (Exception ex)
         {
             var failed = ex is ServiceResultException sre ? Symbol(sre.StatusCode) : "Failed: " + ex.Message;
-            foreach (var e in entries) Audit.After(e, failed);
+            Audit.AfterMany(entries, entries.Select(_ => failed).ToList());
             throw;
         }
+        var statuses = new List<string>();
         for (var k = 0; k < send.Count; k++)
         {
             var status = response.Results[k];
             var answer = Symbol(status);
-            Audit.After(entries[k], LostCodes.Contains(answer) ? UnknownStatus(answer) : answer);
+            statuses.Add(LostCodes.Contains(answer) ? UnknownStatus(answer) : answer);
             results[send[k].Index] = new UaWriteResult(StatusCode.IsGood(status), answer);
         }
+        Audit.AfterMany(entries, statuses);
         return results;
     }
 

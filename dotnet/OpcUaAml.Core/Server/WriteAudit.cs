@@ -76,6 +76,37 @@ public sealed class WriteAudit(string folder)
     }
 
     /// <summary>
+    /// The rows before writes sent in one request, written and made durable together (industry round P3:
+    /// a row each, each flushed to the disk, made 2000 values take 20 seconds). Throws as <see cref="Before"/>
+    /// does; then no row was written and nothing is to be sent.
+    /// </summary>
+    public IReadOnlyList<AuditEntry> BeforeMany(AuditTarget target, string action,
+        IReadOnlyList<(string NodeId, string DisplayName, string? OldValue, string? NewValue)> writes)
+    {
+        var entries = writes.Select(w => new AuditEntry(Guid.NewGuid().ToString("N")[..12], target, action, w.NodeId, w.DisplayName, w.OldValue, w.NewValue, null)).ToList();
+        if (entries.Count == 0) return entries;
+        try
+        {
+            var file = Append(entries.Select(e => (e, "before", "")).ToList(), null);
+            return entries.Select(e => e with { File = file }).ToList();
+        }
+        catch (WriteAuditException) { throw; }
+        catch (Exception ex) { throw new WriteAuditException($"The write log in {Folder} cannot be written: {ex.Message}", ex); }
+    }
+
+    /// <summary>The rows with the server's answers to writes sent together, as <see cref="After"/> writes one: never throws.</summary>
+    public void AfterMany(IReadOnlyList<AuditEntry> entries, IReadOnlyList<string> statuses)
+    {
+        if (entries.Count == 0) return;
+        try { Append(entries.Select((e, i) => (e, "after", statuses[i])).ToList(), entries[0].File); }
+        catch (Exception ex)
+        {
+            try { Trouble?.Invoke($"The answers to {entries.Count} write(s) from {entries[0].Id} on are not in the write log: {ex.Message}"); }
+            catch (Exception) { /* whoever listens must not undo a write that was sent */ }
+        }
+    }
+
+    /// <summary>
     /// The row with the server's answer, into the file of the row before where it can. The write was sent,
     /// so this never throws: a row that cannot be written is told through <see cref="Trouble"/>, and the row
     /// before stays as the trace.
@@ -106,11 +137,15 @@ public sealed class WriteAudit(string folder)
     private static readonly TimeSpan MutexWait = TimeSpan.FromSeconds(5);
 
     /// <summary>Appends a row; returns the file it went into. <paramref name="prefer"/> is tried first.</summary>
-    private string Append(AuditEntry e, string phase, string status, string? prefer)
+    private string Append(AuditEntry e, string phase, string status, string? prefer) => Append([(e, phase, status)], prefer);
+
+    /// <summary>Appends rows in one write, made durable once; returns the file they went into. <paramref name="prefer"/> is tried first.</summary>
+    private string Append(IReadOnlyList<(AuditEntry Entry, string Phase, string Status)> rows, string? prefer)
     {
-        // One moment for the row's time and its month's file.
+        // One moment for the rows' time and their month's file.
         var now = DateTime.UtcNow;
         var line = new StringBuilder();
+        foreach (var (e, phase, status) in rows)
         Csv.Line(line, ",",
             (now.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture), true),
             (e.Id, false), (phase, false), (e.Action, false),
