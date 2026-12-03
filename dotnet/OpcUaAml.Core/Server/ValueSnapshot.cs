@@ -212,6 +212,9 @@ public static class ValueSnapshot
 
     private static void SetAttribute(AttributeType attribute, UaReadResult result)
     {
+        // A structure the session could not decode is no value: the attribute keeps the last one, the lists say it
+        // (review of P2b, M7).
+        if (result.ValueText == ValueFormatting.Undecoded) return;
         attribute.Value = result.ValueText;
         // An array's text ("1 2 3") is no value of its elements' type; it gets none.
         var array = result.Value is Array and not byte[];

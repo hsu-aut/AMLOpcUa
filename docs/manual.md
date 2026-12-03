@@ -1338,8 +1338,11 @@ A structure (an UDT of a PLC, the date and time DTL of an S7) is shown field by
 field, JSON-like, in the invariant culture:
 `{"Running":true,"Mode":1,"CycleCount":42,"LastCycleEnd":{"YEAR":2026,…}}`.
 The plugin loads the server's structure types the first time one arrives (once
-per connection; again after a reconnect that needed a new session). A structure
-whose type the server does not describe shows "(structure not decoded)". An
+per connection; a reconnect keeps them). Structures that arrive while the types
+load wait, each node with its latest value only, and are then read again in one
+request: a PLC with hundreds of UDTs gets one read, not one per value. A
+structure whose type the server does not describe shows "(structure not
+decoded)" in the lists; the attribute in the document keeps its last value. An
 array of texts keeps each text whole: one with a space is in quotes. A structure
 is not written as a whole: **Write value…** says so; write its fields where the
 server has them as variables of their own.

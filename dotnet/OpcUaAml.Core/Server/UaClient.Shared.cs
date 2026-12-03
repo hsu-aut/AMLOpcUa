@@ -196,7 +196,7 @@ public sealed partial class UaClient
             // A structure the session cannot decode yet comes once the server's types are loaded (UaClient.Structures.cs).
             if (Undecoded(n.Value.Value) && !TypesSettled(_session))
             {
-                _ = PassOnDecodedAsync(shared, address, n.Value);
+                AwaitTypes(shared, address, n.Value);
                 return;
             }
             shared.Received(ResultOf(address, n.Value));
@@ -320,11 +320,13 @@ public sealed partial class UaClient
             lock (Sync) return Entries.ContainsKey(address);
         }
 
-        public void Received(UaReadResult result)
+        /// <summary>Passes <paramref name="result"/> on; with <paramref name="unlessOlder"/> not where a newer value was received already.</summary>
+        public void Received(UaReadResult result, bool unlessOlder = false)
         {
             lock (Sync)
             {
                 if (!Entries.TryGetValue(result.Address, out var entry)) return;
+                if (unlessOlder && Older(result, entry.Last)) return;
                 entry.Last = result;
                 entry.Refusal = null;
                 foreach (var listener in entry.Listeners) listener.Take(result);

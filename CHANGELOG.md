@@ -225,6 +225,11 @@ What changes for you after the update, beyond the new commands:
   Connecting the first again does not take them back from the one they were given to. **Write model values
   to the plant…** on a server not chosen is refused with a plain text. Two servers without a known
   certificate at different addresses count as two, not as one connected twice.
+- **Structures arriving while the server's types load** each started a read of their own: hundreds of UDTs
+  every half second flooded the PLC. They wait now, each node with its latest value, and are read again in
+  one request once the types are there; a value received meanwhile is not replaced by an older one read. A
+  read whose caller gives up no longer waits for the types. A structure the session cannot decode no longer
+  writes "(structure not decoded)" into the document over its last value; the lists still show it.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".
