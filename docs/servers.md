@@ -45,7 +45,9 @@ Details of the AAS runs: [aas.md](aas.md).
   application names (in TIA Portal, the name of the OPC UA server of each CPU).
 - **Namespaces added while connected.** An online change that adds a namespace is taken up when a
   binding names it (the server's namespaces are read once more, at most every five seconds). A
-  namespace table that changed otherwise (indexes moved) is taken up only by connecting again.
+  namespace table that changed otherwise (indexes moved, a program downloaded anew) is taken as a
+  lost connection: nothing is read or written until the table is read again and the subscriptions
+  are made anew with it, which happens by itself.
 - **Browsing.** A server that drops a continuation point while a large folder is read has the browse
   made again once; dropped again, the folder says so instead of showing a shorter list.
 - **Certificates for another host.** The OPC UA stack's client does not refuse a server certificate

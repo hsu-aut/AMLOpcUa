@@ -3,8 +3,9 @@
 // binding into the new namespace counted as not on the server until the next connection.
 // Before an address counts so, the server's NamespaceArray is read once more, and namespaces
 // it added at its end are taken into the session's table. A table that changed otherwise (an
-// index moved) is not taken: the subscriptions' NodeIds were made with the old one. A lost
-// connection reads it anew in any case (UaClient.Reconnect.cs).
+// index moved, a PLC program downloaded anew) is taken as a lost connection (review of P2b, I5):
+// nothing is read or written until the restore has read the table again and made the
+// subscriptions anew with it (UaClient.Reconnect.cs), so no value goes to the wrong node.
 
 using Opc.Ua;
 using OpcUaAml.Addressing;
@@ -46,11 +47,34 @@ public sealed partial class UaClient
         var before = session.NamespaceUris.ToArray();
         if (now.Length < before.Length || before.Where((uri, i) => now[i] != uri).Any())
         {
-            Log($"{EndpointUrl}: the server's namespace table changed while connected, not only at its end; connect again to use it.");
-            return;
+            Log($"{EndpointUrl}: the server's namespace table changed while connected, not only at its end; nothing is read or written until it is read again.");
+            RestoreForNamespaces();
+            throw new UaConnectionException(
+                $"The namespace table of the server at {EndpointUrl} changed while connected (a program downloaded anew); the connection is being restored " +
+                "with the new one. Try again once it is back.") { Reconnecting = true };
         }
         foreach (var uri in now.Skip(before.Length)) session.NamespaceUris.Append(uri);
         if (now.Length > before.Length)
             Log($"{EndpointUrl}: the server added namespace(s) while connected: {string.Join(", ", now.Skip(before.Length))}.");
+    }
+
+    /// <summary>
+    /// A namespace table that moved while connected: taken as a lost connection, so requests fail at once with
+    /// "being restored" and the restore reads the table again and makes the subscriptions anew with it.
+    /// </summary>
+    private void RestoreForNamespaces()
+    {
+        int generation;
+        lock (_stateLock)
+        {
+            if (_disposed || _handlerRunning || _state.Kind is UaConnectionKind.Reconnecting or UaConnectionKind.Refused) return;
+            _restoreGeneration++;
+            generation = _restoreGeneration;
+        }
+        foreach (var tracked in TrackedNow()) tracked.Verified = null;
+        ForgetLastValues();
+        SetState(s => s.Kind == UaConnectionKind.Reconnecting ? s
+            : new UaConnectionState(UaConnectionKind.Reconnecting, DateTime.UtcNow) { Attempt = 1, Reason = "namespace table changed" });
+        _restoring = RestoreLoopAsync(false, generation);
     }
 }

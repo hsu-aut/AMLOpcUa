@@ -241,6 +241,9 @@ What changes for you after the update, beyond the new commands:
   that resolves to one of them, a short name fits its full name either way, a wildcard fits its first label
   (RFC 6125), and an IPv6 zone does not count. A certificate signed by a trusted CA counts as agreed to with
   `--accept` too.
+- **A namespace table that moved while connected** (a PLC program downloaded anew) was only logged; reads and
+  writes went on with the old indexes, to other nodes. It is taken as a lost connection now: nothing is read or
+  written until the restore has read the table again and made the subscriptions anew with it.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

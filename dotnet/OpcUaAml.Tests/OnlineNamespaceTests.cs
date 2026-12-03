@@ -71,5 +71,33 @@ public class OnlineNamespaceTests : IAsyncLifetime
         Assert.Equal(Late, found);
     }
 
+    [Fact]
+    public async Task A_namespace_table_reordered_while_connected_is_taken_as_a_lost_connection_and_nothing_is_written_meanwhile()
+    {
+        // Review of P2b, I5: a reorder found while connected was only logged; reads and writes went on with the old
+        // indexes, to the wrong nodes.
+        var states = new List<UaConnectionKind>();
+        var session = MovingSession.Over(_client.Session);
+        var moving = UaClient.Over(session, _client.EndpointUrl);
+        moving.ConnectionStateChanged += s => { lock (states) states.Add(s.Kind); };
+
+        var read = await Assert.ThrowsAsync<UaConnectionException>(() => moving.ReadAsync(new UaNodeAddress("urn:not-yet", UaIdType.String, "X")));
+        Assert.True(read.Reconnecting, read.Message);
+        Assert.Contains("namespace", read.Message);
+        // Nothing goes to the server with the old indexes until the restore has read the table again (writes alike:
+        // they fail as while a connection is lost).
+        var again = await Assert.ThrowsAsync<UaConnectionException>(() => moving.ReadAsync(new UaNodeAddress("http://opcfoundation.org/UA/", UaIdType.Numeric, "2258")));
+        Assert.True(again.Reconnecting, again.Message);
+        ((MovingSession)(object)session).Fetch.SetResult();
+
+        // The restore reads the table again and makes what is watched anew with it.
+        for (var i = 0; i < 100 && !Has(states, UaConnectionKind.Restored); i++) await Task.Delay(100);
+        Assert.Contains(UaConnectionKind.Reconnecting, Snapshot(states));
+        Assert.Contains(UaConnectionKind.Restored, Snapshot(states));
+    }
+
+    private static bool Has(List<UaConnectionKind> states, UaConnectionKind kind) { lock (states) return states.Contains(kind); }
+    private static UaConnectionKind[] Snapshot(List<UaConnectionKind> states) { lock (states) return states.ToArray(); }
+
     private static bool Saw(List<UaReadResult> seen, Func<UaReadResult, bool> what) { lock (seen) return seen.Any(what); }
 }
