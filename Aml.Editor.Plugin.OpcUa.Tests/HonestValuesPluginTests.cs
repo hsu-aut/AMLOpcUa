@@ -386,4 +386,39 @@ public class HonestValuesPluginTests
         Assert.Equal(Visibility.Visible, tab.Shown);
         Assert.Equal(Visibility.Collapsed, tab.Hidden);
     }
+    // Review 2026-12-04 (P1b, minor): a node the server refused stayed "stale" in the check after the connection was
+    // back: it gets no value, and it was told refused only once, before the outage.
+    [Fact]
+    public void A_refused_node_is_not_stale_once_the_connection_is_back()
+    {
+        (bool Stale, string Status) lost = default, back = default, swivel = default;
+        Run(async line =>
+        {
+            var station = line.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Station"]!;
+            var known = station.InternalElement.Append("Swivel");
+            AnnexANodeId.Write(known, SwivelSpeed);
+            known.Attribute.Append("Value");
+            var unknown = station.InternalElement.Append("Gone");
+            AnnexANodeId.Write(unknown, new UaNodeAddress(Mps500, UaIdType.Numeric, "999999"));
+            unknown.Attribute.Append("Value");
+            await line.Plugin.StartBindingCheckAsync();
+            BindingCheckRow Row(string name) => line.Plugin.CheckRows.First(r => r.Element.Contains(name, StringComparison.Ordinal));
+            await Until(() => line.Plugin.CheckRows.Count == 2 && Row("Gone").Status.StartsWith("Bad", StringComparison.Ordinal)
+                && Row("Swivel").Status.Length > 0, 15);
+
+            line.Relay.Drop();
+            await Until(() => line.Plugin.CheckRows.All(r => r.Stale), 15);
+            lost = (Row("Gone").Stale, Row("Gone").Status);
+            line.Relay.Restore();
+            await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Restored && !Row("Swivel").Stale, 20);
+            await Task.Delay(1500);
+            back = (Row("Gone").Stale, Row("Gone").Status);
+            swivel = (Row("Swivel").Stale, Row("Swivel").Status);
+            await line.Plugin.StopBindingCheckAsync();
+        });
+
+        Assert.True(lost.Stale);
+        Assert.Equal((false, "Good"), swivel);
+        Assert.Equal((false, "BadNodeIdUnknown"), back);
+    }
 }

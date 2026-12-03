@@ -223,6 +223,18 @@ public class HonestValuesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_client_names_the_nodes_its_server_refuses_to_follow()
+    {
+        var unknown = new UaNodeAddress(Ns, UaIdType.Numeric, "999999");
+        await using var watch = await _client.WatchAsync(new[] { Speed, unknown }, _ => { }, publishingIntervalMs: 100);
+
+        var refused = _client.RefusedNodes();
+
+        Assert.Equal("BadNodeIdUnknown", Assert.Single(refused, r => r.Key == unknown).Value);
+        Assert.DoesNotContain(Speed, refused.Keys);
+    }
+
+    [Fact]
     public async Task The_server_clock_is_read_for_the_history()
     {
         var server = await _client.ServerTimeAsync();

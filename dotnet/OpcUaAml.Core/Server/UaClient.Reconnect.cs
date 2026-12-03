@@ -252,6 +252,33 @@ public sealed partial class UaClient
         lock (_tracked) return _tracked.ToArray();
     }
 
+    /// <summary>
+    /// The nodes of this client's value subscriptions the server does not follow now, each with the
+    /// status it refused them with (BadNodeIdUnknown where their namespace is missing). They send no
+    /// value, after a restore neither: a list showing them stale learns here that they are refused
+    /// (review 2026-12-04).
+    /// </summary>
+    public IReadOnlyDictionary<UaNodeAddress, string> RefusedNodes()
+    {
+        var refused = new Dictionary<UaNodeAddress, string>();
+        foreach (var tracked in TrackedNow())
+        {
+            if (tracked.Ended || tracked.Events) continue;
+            lock (tracked.Pending)
+                foreach (var item in tracked.Pending)
+                    if (item.Handle is UaNodeAddress address) refused[address] = "BadNodeIdUnknown";
+            try
+            {
+                foreach (var item in tracked.Current.MonitoredItems.ToList())
+                    if (item.Handle is UaNodeAddress address && !item.Created && item.Status.Error is { } error && ServiceResult.IsBad(error))
+                        refused[address] = Symbol(error.StatusCode);
+            }
+            // Made anew meanwhile: what it is now is asked again later.
+            catch (InvalidOperationException) { }
+        }
+        return refused;
+    }
+
     /// <summary>The handler scheduled an attempt: the first after the loss, or the next after one failed.</summary>
     private void OnAttemptScheduled()
     {

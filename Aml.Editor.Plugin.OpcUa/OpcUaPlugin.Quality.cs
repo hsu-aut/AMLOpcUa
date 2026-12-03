@@ -287,10 +287,36 @@ public partial class OpcUaPlugin
     private void ClearStale(UaClient client)
     {
         _lostClients.Remove(client);
+        TellRefusedAgain(client);
         var stale = _notCurrentRows.Where(r => ReferenceEquals(r.Client, client) && r.Stale).ToList();
         foreach (var row in stale) row.ClearStale();
         ChangeNotCurrent(stale.Where(r => r.Quality == null).ToHashSet(), []);
         UpdateLiveTabs();
+    }
+
+    /// <summary>
+    /// The connection is back: a value the server refuses gets none, so its row would stay stale; it
+    /// says again what it said before the outage, the server's refusal (review 2026-12-04).
+    /// </summary>
+    private void TellRefusedAgain(UaClient client)
+    {
+        var refused = client.RefusedNodes();
+        if (refused.Count == 0) return;
+        UaReadResult Refusal(UaNodeAddress address) => new(address, null, null, false, refused[address]);
+        foreach (var row in _watchRows.Where(r => ReferenceEquals(r.Client, client) && r.Stale && refused.ContainsKey(r.Address)))
+            row.Update(Refusal(row.Address));
+        var now = DateTime.Now;
+        foreach (var (row, of) in _checkClientOf)
+            if (ReferenceEquals(of, client) && row.Stale && row.Address is { } address && refused.ContainsKey(address))
+                row.Take(Refusal(address), now);
+        var limits = false;
+        foreach (var (row, of) in _limitClientOf)
+            if (ReferenceEquals(of, client) && row.StaleSince != null && refused.ContainsKey(row.Limit.Address))
+            {
+                row.Take(Refusal(row.Limit.Address), now);
+                limits = true;
+            }
+        if (limits) UpdateLimitSummary();
     }
 
     /// <summary>
