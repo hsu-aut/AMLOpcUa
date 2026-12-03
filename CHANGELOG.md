@@ -228,6 +228,10 @@ What changes for you after the update, beyond the new commands:
   and nothing now.
 - **Save values…** kept a value by the name of its status, so the 0 of an UncertainInitialValue was
   saved as a value; it goes by the quality now.
+- **History…** counted with this computer's local time plus the server's lead, which went wrong by
+  the zone's offset for **today** (it began at midnight UTC); it counts in UTC now, today from this
+  computer's midnight. A server clock that is not set (`ServerTimeAsync` throws now) or a server
+  that does not tell its time within five seconds leaves this computer's clock.
 - **Bind model…** below a selected object, and `uaaml bind --below`, rated a
   station's values far lower than against the whole server, though the
   variables proposed were the same: of the 37 values of the AAS example 1

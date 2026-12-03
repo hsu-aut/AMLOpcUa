@@ -48,11 +48,15 @@ public partial class OpcUaPlugin
         }
         // "The last ten minutes" are the server's: its clock may differ from this computer's.
         var serverAhead = TimeSpan.Zero;
-        try { serverAhead = await client.ServerTimeAsync() - DateTime.UtcNow; }
-        catch (Exception ex) { PluginLog.Info($"{client.EndpointUrl} gives no time; the history counts with this computer's clock: {ex.Message}"); }
+        // Not longer than a few seconds: the window opens all the same, with this computer's clock (review 2026-12-04).
+        using (var asking = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            try { serverAhead = await client.ServerTimeAsync(asking.Token) - DateTime.UtcNow; }
+            catch (Exception ex) { PluginLog.Info($"{client.EndpointUrl} gives no time; the history counts with this computer's clock: {ex.Message}"); }
+        }
         if (ClockNote(serverAhead) is { } note) PluginLog.Warn($"History of {node.Address}: {note}");
         var window = new HistoryWindow(path.Length > 0 ? path : node.DisplayName, client.EndpointUrl,
-            (from, to, ct) => client.ReadHistoryAsync(node.Address, from, to, ct: ct), () => DateTime.Now + serverAhead)
+            (from, to, ct) => client.ReadHistoryAsync(node.Address, from, to, ct: ct), () => DateTime.UtcNow + serverAhead)
         {
             Owner = Window.GetWindow(this), ClockNote = ClockNote(serverAhead),
         };

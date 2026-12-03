@@ -104,13 +104,33 @@ public class HistoryWindowTests
         var night = new DateTime(2026, 10, 25, 2, 30, 0, DateTimeKind.Local);
         if (!zone.IsAmbiguousTime(night)) return;
         (DateTime From, DateTime To) asked = default;
+        // The clock is a UTC one (the server's): 00:30 UTC is the first 02:30 of that night in Central Europe.
+        var utc = new DateTime(2026, 10, 25, 0, 30, 0, DateTimeKind.Utc);
         OnUiThread(async () =>
         {
-            var window = new HistoryWindow("Speed", "opc.tcp://localhost:4840", (from, to, _) => { asked = (from, to); return Task.FromResult(Values()); }, () => night);
+            var window = new HistoryWindow("Speed", "opc.tcp://localhost:4840", (from, to, _) => { asked = (from, to); return Task.FromResult(Values()); }, () => utc);
             await window.ChooseAsync(HistoryRange.Hour);
         });
 
         Assert.Equal(TimeSpan.FromHours(1), asked.To - asked.From);
+    }
+
+    // Review 2026-12-04 (P1b, minor): the clock was this computer's local time plus the server's lead, and "today" began
+    // at the date of that sum taken as it came; counted in UTC now, today from this computer's midnight.
+    [Fact]
+    public void Today_begins_at_local_midnight_and_ends_at_the_servers_now_in_utc()
+    {
+        var utc = new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
+        (DateTime From, DateTime To) asked = default;
+        OnUiThread(async () =>
+        {
+            var window = new HistoryWindow("Speed", "opc.tcp://localhost:4840", (from, to, _) => { asked = (from, to); return Task.FromResult(Values()); }, () => utc);
+            await window.ChooseAsync(HistoryRange.Today);
+        });
+
+        Assert.Equal(utc, asked.To);
+        Assert.Equal(DateTimeKind.Utc, asked.From.Kind);
+        Assert.Equal(utc.ToLocalTime().Date.ToUniversalTime(), asked.From);
     }
 
     // Cleanup 2026-12-01 (value-history, deferred): one value was drawn as a line of one point, which shows nothing.

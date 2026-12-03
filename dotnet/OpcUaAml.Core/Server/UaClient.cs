@@ -829,6 +829,8 @@ public sealed partial class UaClient : IAsyncDisposable
         var dv = (await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results[0];
         if (!StatusCode.IsGood(dv.StatusCode) || dv.Value is not DateTime now)
             throw new UaConnectionException($"The server gives no time: {Symbol(dv.StatusCode)}.");
+        // A clock not set (OPC UA's null time) is no time (review 2026-12-04).
+        if (now == DateTime.MinValue) throw new UaConnectionException("The server's clock is not set.");
         return DateTime.SpecifyKind(now, DateTimeKind.Utc);
     }
 

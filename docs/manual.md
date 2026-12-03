@@ -1355,7 +1355,9 @@ server when clicked and says so in the status line.
 The window reads the last 10 minutes at first, counted with the server's
 clock (its Server/ServerStatus/CurrentTime): when the server's clock and
 this computer's differ by more than a minute, the line below says by how
-much, and the log too. **last hour**, **today** and
+much, and the log too. A server whose clock is not set, or that does not
+answer within five seconds, leaves this computer's clock. **today** begins
+at this computer's midnight. **last hour**, **today** and
 **from … to …** (local times as `2026-11-26 10:30`, the first before the
 second) read another time. A
 curve shows numbers, and booleans as steps; texts and other values are

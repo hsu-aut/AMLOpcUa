@@ -212,6 +212,16 @@ public class HonestValuesTests : IAsyncLifetime
         }
     }
 
+    // Review 2026-12-04 (P1b, minor): a server whose clock is not set answers DateTime.MinValue; the history then
+    // counted "the last ten minutes" two thousand years back.
+    [Fact]
+    public async Task A_server_clock_that_is_not_set_gives_no_time()
+    {
+        var unset = UaClient.Over(ClockSession.Over(_client.Session, DateTime.MinValue), _client.EndpointUrl);
+
+        await Assert.ThrowsAsync<UaConnectionException>(() => unset.ServerTimeAsync());
+    }
+
     [Fact]
     public async Task The_server_clock_is_read_for_the_history()
     {

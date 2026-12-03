@@ -26,6 +26,7 @@ public sealed class HistoryWindow : Window
     private const string TimeForm = "yyyy-MM-dd HH:mm";
     private readonly string _variable;
     private readonly Func<DateTime, DateTime, CancellationToken, Task<UaHistory>> _read;
+    /// <summary>Now, UTC, by the clock the history counts with.</summary>
     private readonly Func<DateTime> _now;
     private readonly ListView _table = new();
     private readonly TextBlock _chartHint = new() { Foreground = DialogKit.Muted, Margin = new Thickness(0, 4, 0, 4), Visibility = Visibility.Collapsed };
@@ -53,16 +54,17 @@ public sealed class HistoryWindow : Window
     /// <summary>The read now running: a newer choice cancels it, and its answer is not shown.</summary>
     private CancellationTokenSource? _reading;
 
-    public HistoryWindow(string variable, string server, Func<DateTime, DateTime, CancellationToken, Task<UaHistory>> read, Func<DateTime>? now = null)
+    /// <param name="nowUtc">The clock the history counts with, UTC: the server's (review 2026-12-04); this computer's where none is given.</param>
+    public HistoryWindow(string variable, string server, Func<DateTime, DateTime, CancellationToken, Task<UaHistory>> read, Func<DateTime>? nowUtc = null)
     {
         _variable = variable;
         _read = read;
-        _now = now ?? (() => DateTime.Now);
+        _now = nowUtc ?? (() => DateTime.UtcNow);
         Width = 760;
         Height = 620;
         ResizeMode = ResizeMode.CanResizeWithGrip;
 
-        var local = _now();
+        var local = _now().ToLocalTime();
         FromBox.Text = local.AddHours(-1).ToString(TimeForm, CultureInfo.InvariantCulture);
         ToBox.Text = local.ToString(TimeForm, CultureInfo.InvariantCulture);
         var ranges = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
@@ -114,9 +116,10 @@ public sealed class HistoryWindow : Window
         switch (range)
         {
             // Counted in UTC: in the night the clocks change, an hour of local time is two or none (cleanup 2026-12-01).
-            case HistoryRange.TenMinutes: (from, to) = (now.ToUniversalTime().AddMinutes(-10), now.ToUniversalTime()); break;
-            case HistoryRange.Hour: (from, to) = (now.ToUniversalTime().AddHours(-1), now.ToUniversalTime()); break;
-            case HistoryRange.Today: (from, to) = (now.Date, now); break;
+            case HistoryRange.TenMinutes: (from, to) = (now.AddMinutes(-10), now); break;
+            case HistoryRange.Hour: (from, to) = (now.AddHours(-1), now); break;
+            // Today is this computer's: from its midnight, the date the clock shows here.
+            case HistoryRange.Today: (from, to) = (now.ToLocalTime().Date.ToUniversalTime(), now); break;
             default:
                 if (!Local(FromBox.Text, out from) || !Local(ToBox.Text, out to))
                 {
@@ -170,7 +173,7 @@ public sealed class HistoryWindow : Window
 
     private void Show(IReadOnlyList<UaHistoryValue> values)
     {
-        var today = _now().Date;
+        var today = _now().ToLocalTime().Date;
         Rows = values.OrderByDescending(v => v.Time).Select(v =>
         {
             var local = v.Time.ToLocalTime();
