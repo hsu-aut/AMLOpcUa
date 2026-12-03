@@ -185,7 +185,9 @@ public class StructureFormattingTests
         Assert.True(UaClient.Older(older, newer));
         Assert.False(UaClient.Older(newer, older));
         Assert.False(UaClient.Older(older, null));
-        Assert.False(UaClient.Older(older with { SourceTimestamp = null }, newer));
+        Assert.False(UaClient.Older(older with { SourceTimestamp = null }, newer with { SourceTimestamp = null }));
+        // Without the source's time, the server's (final review, M2).
+        Assert.True(UaClient.Older(older with { SourceTimestamp = null, ServerTimestamp = t }, newer with { SourceTimestamp = null, ServerTimestamp = t.AddSeconds(1) }));
     }
 
     [Fact]

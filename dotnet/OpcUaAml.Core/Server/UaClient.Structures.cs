@@ -35,9 +35,13 @@ public sealed partial class UaClient
     internal int TypeLoads => _typeLoads;
     private int _typeLoads;
 
-    /// <summary>Whether <paramref name="candidate"/> is older than <paramref name="last"/>, by the source's time.</summary>
+    /// <summary>
+    /// Whether <paramref name="candidate"/> is older than <paramref name="last"/>, by the source's time, else by the
+    /// server's where a server gives no source time (final review, M2).
+    /// </summary>
     internal static bool Older(UaReadResult candidate, UaReadResult? last) =>
-        last?.SourceTimestamp is { } newer && candidate.SourceTimestamp is { } time && time < newer;
+        last?.SourceTimestamp is { } newer && candidate.SourceTimestamp is { } time ? time < newer
+        : last?.ServerTimestamp is { } newerAtServer && candidate.ServerTimestamp is { } atServer && atServer < newerAtServer;
 
     /// <summary>Structures that arrived undecoded at a watch, waiting for the types: of each watch and node the latest.</summary>
     private readonly Dictionary<(Shared Shared, UaNodeAddress Address), DataValue> _waitingForTypes = new();
@@ -167,10 +171,18 @@ public sealed partial class UaClient
                 lock (_typesLock) _passingOn = false;
                 return;
             }
-            for (var i = 0; i < waiting.Length; i++)
+            // A watch that throws must not leave the pass-on taken for good (final review, M2).
+            try
             {
-                var shared = waiting[i].Key.Shared;
-                if (!shared.Tracked.Ended) shared.Received(results[i], unlessOlder: true);
+                for (var i = 0; i < waiting.Length; i++)
+                {
+                    var shared = waiting[i].Key.Shared;
+                    if (!shared.Tracked.Ended) shared.Received(results[i], unlessOlder: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"{EndpointUrl}: passing on structures read again failed: {ex.Message}");
             }
         }
     }
