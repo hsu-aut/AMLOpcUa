@@ -41,7 +41,8 @@ Details of the AAS runs: [aas.md](aas.md).
   server", "no right to read") and asked for again every 30 seconds.
 - **Same ApplicationUri.** Two machines of a series that give their servers the same ApplicationUri
   are both connected, but the bindings, which name a server by its ApplicationUri, cannot tell them
-  apart: they go to the one connected first, and the plugin says so. Give the PLCs different
+  apart: they go to the one connected first, and the plugin says so. When that one is disconnected,
+  the plugin asks before the other takes them. Give the PLCs different
   application names (in TIA Portal, the name of the OPC UA server of each CPU).
 - **Namespaces added while connected.** An online change that adds a namespace is taken up when a
   binding names it (the server's namespaces are read once more, at most every five seconds). A
