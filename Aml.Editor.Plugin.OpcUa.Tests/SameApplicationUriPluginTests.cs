@@ -106,7 +106,8 @@ public class SameApplicationUriPluginTests
         Assert.NotNull(asked);
         Assert.False(secondAfterFirstLeft);
         Assert.Contains($"Values bound to {Uri} go to no server now", afterLeft);
-        Assert.Contains("not chosen to take the values bound to", write);
+        // Alone now: what is said fits that the other left and the values were not given to this one (final review, M6).
+        Assert.Contains("were not given to it when the server that held them was disconnected", write);
     }
 
     [Fact]

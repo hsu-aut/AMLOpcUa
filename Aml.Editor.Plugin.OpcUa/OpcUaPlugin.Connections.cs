@@ -149,9 +149,13 @@ public partial class OpcUaPlugin
         SetStatus(L.T("Values bound to {0} go to no server now: {1} calls itself so too and was not chosen. Disconnect it and connect again to choose.", uri, candidate.Name));
     }
 
-    /// <summary>The text when writing the model's values to a twin not chosen to take them.</summary>
-    internal static string TwinNotChosenText(string server, string uri) =>
-        L.T("{0} is not chosen to take the values bound to {1}, as another server calls itself so too. Disconnect it and connect again to choose. Nothing was written.", server, uri);
+    /// <summary>
+    /// The text when writing the model's values to a twin not chosen to take them: beside another server of that name, or
+    /// alone once the one that held them left and they were not given to it (final review, M6).
+    /// </summary>
+    internal static string TwinNotChosenText(string server, string uri, bool alone) => alone
+        ? L.T("{0} does not take the values bound to {1}: they were not given to it when the server that held them was disconnected. Disconnect it and connect again to give them to it. Nothing was written.", server, uri)
+        : L.T("{0} is not chosen to take the values bound to {1}, as another server calls itself so too. Disconnect it and connect again to choose. Nothing was written.", server, uri);
 
     /// <summary>
     /// What is said when a server calls itself as an earlier one does: two PLCs of a series from one TIA Portal

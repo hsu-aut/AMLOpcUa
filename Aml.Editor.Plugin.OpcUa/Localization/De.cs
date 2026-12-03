@@ -792,6 +792,8 @@ internal static class De
         ["Values bound to {0} now go to {1}."] = "An {0} gebundene Werte gehen jetzt an {1}.",
         ["Values bound to {0} go to no server now: {1} calls itself so too and was not chosen. Disconnect it and connect again to choose."] =
             "An {0} gebundene Werte gehen jetzt an keinen Server: {1} nennt sich auch so und wurde nicht gewählt. Trenne ihn und verbinde neu, um zu wählen.",
+        ["{0} does not take the values bound to {1}: they were not given to it when the server that held them was disconnected. Disconnect it and connect again to give them to it. Nothing was written."] =
+            "{0} nimmt die an {1} gebundenen Werte nicht: sie wurden ihm nicht gegeben, als der Server getrennt wurde, der sie hatte. Trenne ihn und verbinde neu, um sie ihm zu geben. Nichts wurde geschrieben.",
         ["{0} is not chosen to take the values bound to {1}, as another server calls itself so too. Disconnect it and connect again to choose. Nothing was written."] =
             "{0} ist nicht gewählt, die an {1} gebundenen Werte zu nehmen, denn ein anderer Server nennt sich auch so. Trenne ihn und verbinde neu, um zu wählen. Nichts wurde geschrieben.",
         ["not sent: the connection to the server was lost"] = "nicht gesendet: die Verbindung zum Server ist verloren",

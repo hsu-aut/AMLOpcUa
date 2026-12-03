@@ -1575,7 +1575,8 @@ public partial class OpcUaPlugin : ISupportsSelection
         // A twin not chosen takes no bound value: written there, they would reach another machine (review of P2b, I1).
         if (TwinNotChosen(client))
         {
-            SetStatus(TwinNotChosenText(NameOfServer(client), client.ServerUri ?? ""));
+            var alone = _connections.FirstOrDefault(c => ReferenceEquals(c.Client, client)) is { } connection && Twins(connection).Count == 0;
+            SetStatus(TwinNotChosenText(NameOfServer(client), client.ServerUri ?? "", alone));
             return;
         }
         var under = ElementSelectedInEditor(document);
