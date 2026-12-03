@@ -85,6 +85,15 @@ internal sealed class RowCollection<T> : ObservableCollection<T>
 {
     private const int OneByOne = 32;
 
+    /// <summary>For tests: how many changes the list told.</summary>
+    public int Changes { get; private set; }
+
+    protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
+    {
+        Changes++;
+        base.OnCollectionChanged(e);
+    }
+
     public void Apply(IReadOnlySet<T> remove, IReadOnlyList<T> add)
     {
         if (remove.Count == 0 && add.Count == 0) return;
@@ -275,13 +284,16 @@ public partial class OpcUaPlugin
         foreach (var row in _watchRows.Where(r => ReferenceEquals(r.Client, client))) row.MarkStale(since);
         foreach (var (row, of) in _checkClientOf) if (ReferenceEquals(of, client)) row.MarkStale(since);
         var limits = false;
+        // Listed together, one change of the list for many (whole-branch review, M5), as Not current does.
+        var listed = new List<LimitListItem>();
         foreach (var (row, of) in _limitClientOf)
             if (ReferenceEquals(of, client))
             {
                 row.MarkStale(since);
-                ListLimit(row);
+                if (_limitListed.Add(row)) listed.Add(new LimitListItem(row));
                 limits = true;
             }
+        _limitItems.Apply(new HashSet<LimitListItem>(), listed);
         if (limits) UpdateLimitSummary();
         if (_live?.Lives.TryGetValue(client, out var live) == true)
         {

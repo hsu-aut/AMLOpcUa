@@ -139,6 +139,28 @@ public class LargePlantPluginTests
         });
     }
 
+    // Whole-branch review, M5: a lost connection listed its stale limits one by one, a change of the list for each.
+    [Fact]
+    public void Limits_turning_stale_are_listed_in_one_change()
+    {
+        var document = LargePlant.Document(2, 50, bound: 100, limitEvery: 1);
+        var changes = -1;
+        var listed = 0;
+        Run(2, 50, document, async (plugin, client) =>
+        {
+            await plugin.StartLimitWatchAsync();
+            await Until(() => plugin.WatchingLimits, 60);
+            var before = plugin.LimitListChanges;
+            plugin.ShowConnectionState(client, new UaConnectionState(UaConnectionKind.Reconnecting, DateTime.UtcNow) { Attempt = 1 });
+            changes = plugin.LimitListChanges - before;
+            listed = plugin.LimitRows.Count(r => r.StaleSince != null);
+            await plugin.StopLimitWatchAsync();
+        });
+
+        Assert.True(listed >= 50, $"{listed} stale");
+        Assert.InRange(changes, 1, 2);
+    }
+
     // Measured 2026-12-03: with 5000 bindings, following live values read every element every two seconds on the UI thread.
     [Fact]
     public void Live_values_read_the_bindings_again_only_when_they_changed_and_follow_a_new_one()

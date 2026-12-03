@@ -64,7 +64,10 @@ internal sealed class LimitListItem : INotifyPropertyChanged
 public partial class OpcUaPlugin
 {
     /// <summary>The limits that went out since the watch began, the one that went out last first.</summary>
-    private readonly ObservableCollection<LimitListItem> _limitItems = new();
+    private readonly RowCollection<LimitListItem> _limitItems = new();
+
+    /// <summary>For tests: how many changes the list of limits told.</summary>
+    internal int LimitListChanges => _limitItems.Changes;
 
     /// <summary>The rows in the list, so thousands are found without a search of it.</summary>
     private readonly HashSet<LimitRow> _limitListed = new();

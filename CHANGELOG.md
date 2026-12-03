@@ -279,6 +279,8 @@ What changes for you after the update, beyond the new commands:
   watch` print it marked `uncertain (<status>, source <time>)` instead of the status alone.
 - `uaaml watch` whose connection was not restored (another server at the address, another certificate) went on
   until `--for` or Ctrl+C and ended with 0; it ends at once with exit code 1 now.
+- A lost connection listed its stale limits under **Watch limits** one by one, a change of the list for each; they
+  are listed together now, as **Not current** does.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".
