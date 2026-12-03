@@ -50,6 +50,13 @@ public sealed class LiveValues : IAsyncDisposable
     /// <summary>Bindings that could not be read (a malformed NodeId, for instance).</summary>
     public IReadOnlyList<string> Problems { get; }
 
+    /// <summary>
+    /// The bindings of <see cref="NotOnServer"/> by the status the server refused their node with:
+    /// BadNodeIdUnknown (also for a namespace the server lacks), BadTooManyMonitoredItems (a PLC at
+    /// its limit), BadUserAccessDenied … (industry round P2b).
+    /// </summary>
+    public IReadOnlyDictionary<string, int> Refusals { get; private init; } = new Dictionary<string, int>();
+
     /// <summary>Values written into the document so far, those of the subscriptions before it included.</summary>
     public int Updates => Volatile.Read(ref _counter.Value);
 
@@ -83,9 +90,11 @@ public sealed class LiveValues : IAsyncDisposable
     /// that turned Bad or Uncertain, or back to Good: gathered, in the order they came,
     /// in the same call that writes the values, so thousands of them are one call. A Good
     /// or Uncertain value is written; a Bad one is not: the document keeps the last value it had.
+    /// Every half second by default, as the watch, the binding check and the limit watch ask: a
+    /// node watched by several of them is one monitored item on the server (industry round P2b).
     /// </summary>
     public static Task<LiveValues> FollowAsync(CAEXDocument doc, UaClient client, Action<Action> dispatch,
-        Action<LiveUpdate>? changed = null, int publishingIntervalMs = 1000, CancellationToken ct = default,
+        Action<LiveUpdate>? changed = null, int publishingIntervalMs = 500, CancellationToken ct = default,
         Action<IReadOnlyList<LiveQuality>>? quality = null) =>
         SubscribeAsync(new Start(doc, client, dispatch, changed, publishingIntervalMs, BindingSet.Of(doc)) { Quality = quality }, new Counter(), ct);
 
@@ -201,15 +210,20 @@ public sealed class LiveValues : IAsyncDisposable
         }, publishingIntervalMs, ct);
         // A node the server refused is never heard of again: named here, not counted as followed.
         var notOnServer = 0;
+        var refusals = new Dictionary<string, int>();
         foreach (var r in refused)
         {
             if (!byAddress.TryGetValue(r.Address, out var bound)) continue;
             notOnServer += bound.Count;
+            // A namespace the server lacks is said in a sentence, not a status: the node is not on this server.
+            var status = r.Status.StartsWith("Bad", StringComparison.Ordinal) ? r.Status : "BadNodeIdUnknown";
+            refusals[status] = refusals.GetValueOrDefault(status) + bound.Count;
             problems.AddRange(bound.Select(t => $"{t.What}: not followed, {r.Status}"));
         }
         return new LiveValues(start, watch, counter, targets.Count - notOnServer, skipped, notOnServer, problems, notCurrent)
         {
             Followed = targets.Select(t => (t.What, t.Address)).ToList(),
+            Refusals = refusals,
         };
     }
 

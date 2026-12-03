@@ -41,6 +41,7 @@ internal sealed class LimitListItem : INotifyPropertyChanged
     public bool Out => Row.Out;
     public int Times => Row.Times;
     public string State => Row.StaleSince is { } since ? OpcUaPlugin.StaleText(since)
+        : Row.NoValidValue is { } refusal && OpcUaPlugin.RefusedText(refusal) is { } refused ? refused
         : Row.NoValidValue is { } status ? L.T("no valid value ({0})", status)
         : (Row.Out ? L.T("out") : L.T("back at {0}", Row.Back?.ToString("HH:mm:ss") ?? "")) + (Row.Uncertain ? L.T(" (uncertain)") : "");
 
@@ -105,6 +106,9 @@ public partial class OpcUaPlugin
 
     /// <summary>For tests: the rows of the list Limits, the one that went out last first.</summary>
     internal IReadOnlyList<LimitRow> LimitRows => _limitItems.Select(i => i.Row).ToList();
+
+    /// <summary>For tests: every limit watched, out or not.</summary>
+    internal IReadOnlyList<LimitRow> AllLimitRows => _limitAll;
 
     /// <summary>For tests: what the summary above the limits says.</summary>
     internal string LimitSummaryText => LimitsSummary.Text;

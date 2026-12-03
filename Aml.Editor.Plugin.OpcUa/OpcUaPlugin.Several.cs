@@ -20,6 +20,10 @@ internal sealed class LiveSet(IReadOnlyDictionary<UaClient, LiveValues> lives) :
 
     public int Count => Lives.Values.Sum(l => l.Count);
     public int NotOnServer => Lives.Values.Sum(l => l.NotOnServer);
+
+    /// <summary>The bindings no server follows, by the status it refused them with.</summary>
+    public IReadOnlyDictionary<string, int> Refusals => Lives.Values.SelectMany(l => l.Refusals)
+        .GroupBy(r => r.Key).ToDictionary(g => g.Key, g => g.Sum(r => r.Value));
     public int Updates => Lives.Values.Sum(l => l.Updates);
     public IEnumerable<string> Problems => Lives.Values.SelectMany(l => l.Problems);
 

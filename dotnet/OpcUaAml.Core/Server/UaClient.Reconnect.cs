@@ -544,6 +544,8 @@ public sealed partial class UaClient
     private async Task CheckAsync(ISession session, Tracked tracked, bool moved, List<(Tracked, UaReadResult)> reports, CancellationToken ct)
     {
         var subscription = tracked.Current;
+        // Items no watch wants any more, let go of while the connection was lost (UaClient.Shared.cs).
+        Prune(tracked, subscription);
         var onSession = session.Subscriptions.Contains(subscription);
         if (BeforeSubscriptionCheck is { } hook) await hook(subscription).ConfigureAwait(false);
         var alive = false;
@@ -646,6 +648,7 @@ public sealed partial class UaClient
             foreach (var tracked in waiting)
             {
                 if (tracked.Ended || !tracked.Current.Created || !Reachable) continue;
+                if (Prune(tracked, tracked.Current)) await tracked.Current.ApplyChangesAsync(timeout.Token).ConfigureAwait(false);
                 await TakePendingAsync(session, tracked, tracked.Current, reports, timeout.Token).ConfigureAwait(false);
             }
         }
@@ -721,6 +724,9 @@ public sealed partial class UaClient
 
         /// <summary>The nodes told as refused, not told again until they were created.</summary>
         public readonly HashSet<UaNodeAddress> Told = new();
+
+        /// <summary>For a shared subscription: whether a watch still wants a node; items of nodes no one wants are let go.</summary>
+        public Func<UaNodeAddress, bool>? Wanted { get; set; }
 
         /// <summary>Whether a notification of <paramref name="item"/> is passed on.</summary>
         public bool Accepts(MonitoredItem item) => !Ended && item.Subscription is { } s && ReferenceEquals(s, Verified);

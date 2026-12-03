@@ -88,6 +88,10 @@ public sealed partial class NodeSetServerHost
             }
         }
 
+        public int MonitoredItemCount => (int)ServerInternal.SubscriptionManager.GetSubscriptions().Sum(s => (long)s.MonitoredItemCount);
+
+        public int SubscriptionCount => ServerInternal.SubscriptionManager.GetSubscriptions().Count;
+
         private Opc.Ua.Server.ISession? SessionOf(RequestHeader? header) =>
             header?.AuthenticationToken is { } token && !NodeId.IsNull(token) ? ServerInternal.SessionManager.GetSession(token) : null;
 

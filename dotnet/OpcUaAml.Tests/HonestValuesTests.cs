@@ -196,10 +196,12 @@ public class HonestValuesTests : IAsyncLifetime
                 added.Attribute.Append("Value");
             }
             lock (told) told.Clear();
+            // The thread is open again before the switch: the new subscription shares the monitored item of the old one
+            // (industry round P2b) and gets its value at once, while it is set up, not later from the server.
+            lock (doc) open = true;
             change = await live.FollowChangesAsync();
             Assert.NotNull(change);
             live = change.Live;
-            lock (doc) open = true;
 
             Assert.True(await Until(() => { lock (told) return told.Any(q => q.Address == spindle && q.Quality == UaQuality.Good); }),
                 "the first value after the switch, Good, was not told");

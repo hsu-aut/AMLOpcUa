@@ -90,7 +90,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         public void Update(UaReadResult r)
         {
             Value = r.Quality == UaQuality.Bad ? "" : r.ValueText ?? "";
-            Status = r.Good ? "Good" : r.Status;
+            Status = r.Good ? "Good" : OpcUaPlugin.RefusedText(r.Status) ?? r.Status;
             Good = r.Good;
             Quality = r.Quality;
             SourceTime = r.SourceTimestamp?.ToLocalTime().ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) ?? "";
@@ -687,14 +687,28 @@ public partial class OpcUaPlugin : ISupportsSelection
     /// What keeping values live follows: the bound values of this server, those
     /// bound to another server, and those this server does not have.
     /// </summary>
-    internal static string LiveStartText(int count, int skipped, int notOnServer, string endpoint)
+    internal static string LiveStartText(int count, int skipped, int notOnServer, string endpoint, IReadOnlyDictionary<string, int>? refusals = null)
     {
-        if (count == 0 && notOnServer > 0) return L.T("None of the {0} bound value(s) is on {1} (see log).", notOnServer, endpoint);
-        if (count == 0) return Summaries.NothingBound;
-        var text = L.T("Following {0} bound value(s) of {1}", count, endpoint);
+        var (missing, others) = Refused(notOnServer, refusals);
+        if (count == 0 && notOnServer > 0 && others.Length == 0) return L.T("None of the {0} bound value(s) is on {1} (see log).", notOnServer, endpoint);
+        if (count == 0 && notOnServer == 0) return Summaries.NothingBound;
+        var text = count == 0 ? L.T("No bound value of {0} is followed", endpoint) : L.T("Following {0} bound value(s) of {1}", count, endpoint);
         if (skipped > 0) text += L.T("; {0} bound to another server left out", skipped);
-        if (notOnServer > 0) text += L.T("; {0} not on this server (see log)", notOnServer);
-        return text + ".";
+        if (missing > 0) text += L.T("; {0} not on this server (see log)", missing);
+        return text + others + ".";
+    }
+
+    /// <summary>
+    /// The bindings the server refused: how many it does not have, and the others said by why
+    /// ("; 400 not followed: the server allows no more monitored items (see log)"); without the
+    /// statuses all of them count as not on the server.
+    /// </summary>
+    private static (int Missing, string Others) Refused(int notOnServer, IReadOnlyDictionary<string, int>? refusals)
+    {
+        if (refusals == null) return (notOnServer, "");
+        var others = refusals.Where(r => r.Key is not ("BadNodeIdUnknown" or "BadNodeIdInvalid")).OrderBy(r => r.Key, StringComparer.Ordinal).ToList();
+        var text = string.Concat(others.Select(r => L.T("; {0} not followed: {1} (see log)", r.Value, RefusalText(r.Key) ?? r.Key)));
+        return (notOnServer - others.Sum(r => r.Value), text);
     }
 
     /// <summary>
@@ -1633,7 +1647,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             }
             _live = live = new LiveSet(lives);
             foreach (var p in live.Problems) PluginLog.Warn(p);
-            var message = LiveStartText(live.Count, live.Skipped, live.NotOnServer, Servers());
+            var message = LiveStartText(live.Count, live.Skipped, live.NotOnServer, Servers(), live.Refusals);
             PluginLog.Info(message);
             if (!quiet || live.Count == 0) SetStatus(message);
             if (live.Count == 0) await StopLiveAsync();
@@ -1700,7 +1714,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             _live = c.Set;
             PruneNotCurrent();
             foreach (var p in _live.Problems) PluginLog.Warn(p);
-            var text = LiveChangeText(c.Added, c.Removed, _live.Count, _live.NotOnServer);
+            var text = LiveChangeText(c.Added, c.Removed, _live.Count, _live.NotOnServer, _live.Refusals);
             PluginLog.Info(text);
             var followed = _live;
             if (_live.Count == 0) await StopLiveAsync();
@@ -1725,7 +1739,8 @@ public partial class OpcUaPlugin : ISupportsSelection
     }
 
     /// <summary>What the status line says when keeping values live takes up changed bindings.</summary>
-    internal static string LiveChangeText(IReadOnlyList<string> added, IReadOnlyList<string> removed, int count, int notOnServer = 0)
+    internal static string LiveChangeText(IReadOnlyList<string> added, IReadOnlyList<string> removed, int count, int notOnServer = 0,
+        IReadOnlyDictionary<string, int>? refusals = null)
     {
         var moved = added.Intersect(removed).ToList();
         string Names(IReadOnlyList<string> names) => names.Count <= 3 ? string.Join(", ", names) : L.T("{0} element(s)", names.Count);
@@ -1736,7 +1751,8 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (gone.Count > 0) parts.Add(L.T("no longer {0}", Names(gone)));
         if (moved.Count > 0) parts.Add(L.T("{0} at another node", Names(moved)));
         // A bound element whose node the server lacks is named in the log, and counted here as at the start.
-        var lacking = notOnServer > 0 ? L.T("; {0} not on this server (see log)", notOnServer) : "";
+        var (missing, others) = Refused(notOnServer, refusals);
+        var lacking = (missing > 0 ? L.T("; {0} not on this server (see log)", missing) : "") + others;
         return L.T("Live: {0}  ·  {1} value(s) followed{2}.", string.Join("; ", parts), count, lacking);
     }
 

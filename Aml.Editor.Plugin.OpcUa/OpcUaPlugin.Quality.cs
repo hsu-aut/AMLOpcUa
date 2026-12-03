@@ -128,6 +128,24 @@ public partial class OpcUaPlugin
     internal static string StaleText(DateTime since) =>
         L.T("stale since {0}", since.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
 
+    /// <summary>
+    /// Why the server refused to watch or read a node, in words; null for a status that says nothing
+    /// of that kind (industry round P2b: every refusal was "not on this server").
+    /// </summary>
+    internal static string? RefusalText(string status) => status switch
+    {
+        "BadTooManyMonitoredItems" => L.T("the server allows no more monitored items"),
+        "BadNodeIdUnknown" or "BadNodeIdInvalid" => L.T("not on this server"),
+        "BadUserAccessDenied" or "BadNotReadable" => L.T("no right to read"),
+        "BadSecurityModeInsufficient" => L.T("only over a secured connection"),
+        "BadAttributeIdInvalid" => L.T("not a variable"),
+        _ => null,
+    };
+
+    /// <summary>A node the server refused, said with why: "not watched: the server allows no more monitored items (BadTooManyMonitoredItems)".</summary>
+    internal static string? RefusedText(string status) =>
+        RefusalText(status) is { } words ? L.T("not watched: {0} ({1})", words, status) : null;
+
     private static string QualityText(LiveQuality q) => q.Quality == UaQuality.Bad
         ? L.T("bad ({0})", q.Status)
         : L.T("uncertain ({0})", q.Status);
@@ -138,6 +156,7 @@ public partial class OpcUaPlugin
     /// </summary>
     internal static string CheckValueText(BindingCheckRow row) =>
         row.StaleSince is { } since ? L.T("{0} ({1})", row.Value, StaleText(since))
+        : row.Quality == UaQuality.Bad && RefusedText(row.Status) is { } refused ? refused
         : row.Quality == UaQuality.Bad && row.Status.Length > 0 ? L.T("bad ({0})", row.Status)
         : row.Quality == UaQuality.Uncertain ? L.T("{0} (uncertain)", row.Value)
         : row.Value;

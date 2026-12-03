@@ -137,6 +137,12 @@ public sealed partial class NodeSetServerHost : IAsyncDisposable
     /// <summary>The alarms given whose variable the served NodeSets do not have, by name.</summary>
     public IReadOnlyList<string> SkippedAlarms => _server.NodeManager?.SkippedAlarms ?? [];
 
+    /// <summary>For tests: the monitored items of every session now, as a PLC counts them against its limit.</summary>
+    internal int MonitoredItems => _server.MonitoredItemCount;
+
+    /// <summary>For tests: the subscriptions of every session now.</summary>
+    internal int Subscriptions => _server.SubscriptionCount;
+
     /// <summary>
     /// Starts a server for the NodeSets given, with the models they require.
     /// A path may name a file or a model URI the catalog knows.
