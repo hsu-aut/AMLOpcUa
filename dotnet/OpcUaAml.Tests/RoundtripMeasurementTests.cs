@@ -424,6 +424,73 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
         Assert.Contains(displayName.LostExamples, e => e.StartsWith("i=61/@DisplayName", StringComparison.Ordinal));
     }
 
+    private const string IrdiUri = "http://example.com/Irdi/";
+    private const string Irdi = "0112/2///61360_7#CBA031#001";
+
+    [Fact]
+    public void A_lost_reference_to_an_IRDI_node_is_attributed_by_its_whole_target()
+    {
+        // The criteria cut a fact at its first '#' to drop a repeat counter; an IRDI
+        // NodeId holds '#' itself ("0112/2///61360_7#CBA031#001"), so the target read
+        // "...61360_7", no element of the AML, and the lost reference counted as lost
+        // on the way into AML (PADIM, Powertrain, MetalForming).
+        string NodeSet(string reference) => $"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+              <NamespaceUris><Uri>{IrdiUri}</Uri></NamespaceUris>
+              <Models><Model ModelUri="{IrdiUri}" Version="1.0.0" PublicationDate="2026-12-03T00:00:00Z" /></Models>
+              <UAObject NodeId="ns=1;i=5001" BrowseName="1:Motor">
+                <DisplayName>Motor</DisplayName>
+                <References>{reference}</References>
+              </UAObject>
+              <UAObject NodeId="ns=1;s={Irdi}" BrowseName="1:RatedPower">
+                <DisplayName>RatedPower</DisplayName>
+                <References />
+              </UAObject>
+            </UANodeSet>
+            """;
+        static string Id(string nodeId) => System.Net.WebUtility.UrlEncode(nodeId);
+        var aml = XElement.Parse($"""
+            <CAEXFile xmlns="http://www.dke.de/CAEX">
+              <InterfaceClassLib Name="ATL_http://opcfoundation.org/UA/">
+                <InterfaceClass Name="HasDictionaryEntry" ID="{Id("f;nsu=http://opcfoundation.org/UA/;i=17597")}" />
+              </InterfaceClassLib>
+              <InstanceHierarchy Name="Irdi">
+                <InternalElement Name="Motor" ID="{Id($"nsu={IrdiUri};i=5001")}" />
+                <InternalElement Name="RatedPower" ID="{Id($"nsu={IrdiUri};s={Irdi}")}">
+                  <ExternalInterface Name="HasDictionaryEntry" ID="1" RefBaseClassPath="[ATL_http://opcfoundation.org/UA/]/[HasDictionaryEntry]" />
+                </InternalElement>
+              </InstanceHierarchy>
+            </CAEXFile>
+            """);
+
+        var criteria = InverseAnalysis.Analyze(
+            XDocument.Parse(NodeSet($"""<Reference ReferenceType="i=17597">ns=1;s={Irdi}</Reference>""")), aml,
+            XDocument.Parse(NodeSet("")), IrdiUri);
+
+        var references = criteria.Single(c => c.Name == "References kept");
+        Assert.Equal((1, 0), (references.Total, references.Kept));
+        Assert.Equal($"nsu={IrdiUri};i=5001/ref:i=17597>nsu={IrdiUri};s={Irdi}", Assert.Single(references.LostExamples));
+        Assert.DoesNotContain("on the way into AML", references.Note ?? "", StringComparison.Ordinal);
+    }
+
+    [Theory]
+    // The version suffix of an IRDI NodeId is part of the target.
+    [InlineData("node:nsu=" + IrdiUri + ";i=5001/ref:i=17597>nsu=" + IrdiUri + ";s=" + Irdi, "nsu=" + IrdiUri + ";i=5001", "/ref:i=17597>nsu=" + IrdiUri + ";s=" + Irdi)]
+    // A string NodeId may end in what looks like a counter; the fact carries none.
+    [InlineData("node:nsu=" + IrdiUri + ";i=5001/ref:i=47>nsu=" + IrdiUri + ";s=Part#2", "nsu=" + IrdiUri + ";i=5001", "/ref:i=47>nsu=" + IrdiUri + ";s=Part#2")]
+    // The repeat counter of a node written twice stays with the node.
+    [InlineData("node:nsu=" + IrdiUri + ";i=5001#2/ref:i=17597>nsu=" + IrdiUri + ";s=" + Irdi, "nsu=" + IrdiUri + ";i=5001#2", "/ref:i=17597>nsu=" + IrdiUri + ";s=" + Irdi)]
+    [InlineData("node:nsu=" + IrdiUri + ";i=5001#2/@BrowseName", "nsu=" + IrdiUri + ";i=5001#2", "/@BrowseName")]
+    public void A_fact_keeps_its_whole_target_and_a_repeated_node_its_counter(string key, string node, string kindKey)
+    {
+        // NodeSetComparer.Unique puts the counter ("#2", "#3", ...) on the node only;
+        // the fact after it (attribute, definition, reference) never carries one.
+        var c = InverseAnalysis.Classify(key, IrdiUri);
+
+        Assert.NotNull(c);
+        Assert.Equal((node, kindKey), (c!.Value.Node, c.Value.KindKey));
+    }
+
     /// <summary>Chain C over a NodeSet of <see cref="NoiseUri"/> made of <paramref name="nodes"/>.</summary>
     private static RoundtripReport ChainCOf(string nodes)
     {

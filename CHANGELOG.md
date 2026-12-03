@@ -155,6 +155,11 @@ minor versions.
   Arguments, and 19 fields); of its losses none but Documentation is the
   inverse's. In the 146 NodeSets 32 fields more are kept (BaseDataType written
   as `i=24`).
+- `uaaml roundtrip`, the same split: a lost reference to an IRDI NodeId
+  (`s=0112/2///61360_7#CBA031#001`) was read up to its first `#`, a node no AML
+  holds, and counted as lost on the way into AML whatever the AML carried; its
+  whole target counts now (592 lost references in PADIM, Powertrain and
+  MetalForming).
 - `uaaml roundtrip`: the null round trip (`--null`) read the written NodeSet
   back without text of white space, so a String of a line break and spaces
   (ADI, CNC and others) or an EUInformation with such a Description (DEXPI)

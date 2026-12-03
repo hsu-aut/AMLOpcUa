@@ -43,11 +43,13 @@ public static class InverseAnalysis
     {
         var own = OwnPrefix(key, modelUri);
         if (own < 0) return null;
+        // String NodeIds may hold slashes themselves; the fact starts at a known marker.
         var slash = new[] { "/@", "/ref:", "/definition" }.Select(m => key.IndexOf(m, own, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
+        // NodeSetComparer puts the counter of a repeated node ("#2") on the node, before the
+        // marker; the fact after it carries none. A '#' there belongs to the fact, as in the
+        // target of a reference to an IRDI NodeId ("s=0112/2///61360_7#CBA031#001").
         var node = slash < 0 ? key[5..] : key[5..slash];
-        var suffix = slash < 0 ? "" : key[slash..];
-        var hash = suffix.IndexOf('#');
-        var kindKey = hash < 0 ? suffix : suffix[..hash];
+        var kindKey = slash < 0 ? "" : key[slash..];
         var i = Array.FindIndex(Kinds, k => k.Matches(kindKey));
         return i < 0 ? null : (i, node, kindKey);
     }
@@ -121,17 +123,7 @@ public static class InverseAnalysis
 
         foreach (var (key, value) in left)
         {
-            var own = OwnPrefix(key, modelUri);
-            if (own < 0) continue;
-            // String NodeIds may hold slashes themselves; the fact starts at a known marker.
-            var slash = new[] { "/@", "/ref:", "/definition" }.Select(m => key.IndexOf(m, own, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
-            var node = slash < 0 ? key[5..] : key[5..slash];
-            var suffix = slash < 0 ? "" : key[slash..];
-            // A repeated fact ("#2") belongs to the kind of its first occurrence.
-            var hash = suffix.IndexOf('#');
-            var kindKey = hash < 0 ? suffix : suffix[..hash];
-            var i = Array.FindIndex(Kinds, k => k.Matches(kindKey));
-            if (i < 0) continue;
+            if (Classify(key, modelUri) is not (var i, var node, var kindKey)) continue;
             var kept = right.TryGetValue(key, out var other) && other == value;
             totals[i].Total++;
             if (kept) { totals[i].Kept++; continue; }
