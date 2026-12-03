@@ -264,7 +264,8 @@ public class SafeWritingDialogTests
         });
 
         Assert.Equal("no answer (BadRequestTimeout): may have reached the plant", note);
-        Assert.Equal("Wrote 0 value(s) into the plant, 1 refused. 1 without an answer may have reached the plant: the table shows what it holds now.", summary);
+        // Without an answer is not refused (whole-branch review, I1).
+        Assert.Equal("Wrote 0 value(s) into the plant, 0 refused. 1 without an answer may have reached the plant: the table shows what it holds now.", summary);
     }
 
     // Review 2026-12-02 (M8): the question names how many values each part of the plant gets.
