@@ -71,21 +71,27 @@ public partial class OpcUaPlugin
     /// The values as the page gets them: read on the UI thread, where the document may be read, at
     /// background priority so the editor's input comes first; a request given up is not read at all.
     /// </summary>
-    private Task<string> ValuesForPageAsync(CancellationToken ct) =>
-        Dispatcher.InvokeAsync(async () =>
+    private async Task<string> ValuesForPageAsync(CancellationToken ct)
+    {
+        var (plan, document, refused) = await Dispatcher.InvokeAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
             var document = _document;
-            if (_released) return BoundValueAnswer.Refuse("off").ToJson();
-            if (document == null || _connections.Count == 0) return BoundValueAnswer.Refuse("not connected").ToJson();
+            if (_released) return (null, document, BoundValueAnswer.Refuse("off").ToJson());
+            if (document == null || _connections.Count == 0) return (null, document, BoundValueAnswer.Refuse("not connected").ToJson());
             // A command changing the document between two of its steps would be read half done.
-            if (_busy) return BoundValueAnswer.Refuse("busy").ToJson();
-            var answer = await BoundValueQuery.ReadAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
-                null, 1000, () => DateTimeOffset.Now, ct);
-            // Another document opened while the servers were asked: the answer is of one no longer shown.
-            if (!ReferenceEquals(document, _document)) return BoundValueAnswer.Refuse("busy", "Another document was opened meanwhile.").ToJson();
-            return answer.ToJson();
+            if (_busy) return (null, document, BoundValueAnswer.Refuse("busy").ToJson());
+            // What to read is taken from the document only after it changed (industry round P3).
+            var plan = await _pagePlans.GetAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(), null, _documentChanges, ct);
+            return ((BoundValuePlan?)plan, document, (string?)null);
         }, System.Windows.Threading.DispatcherPriority.Background, ct).Task.Unwrap();
+        if (refused != null) return refused;
+        // Only the servers are asked: off the UI thread.
+        var answer = await plan!.ReadAsync(1000, () => DateTimeOffset.Now, ct);
+        // Another document opened while the servers were asked: the answer is of one no longer shown.
+        if (!ReferenceEquals(document, _document)) return BoundValueAnswer.Refuse("busy", "Another document was opened meanwhile.").ToJson();
+        return answer.ToJson();
+    }
 }
 
 /// <summary>Start or stop the page, choose the port and whether other computers reach it, and see its addresses.</summary>

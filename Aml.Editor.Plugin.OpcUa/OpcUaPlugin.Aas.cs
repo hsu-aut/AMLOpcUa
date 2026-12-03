@@ -96,8 +96,10 @@ public partial class OpcUaPlugin
             if (document == null) throw new AasUnavailableException("No document is open.");
             Still(document, element);
             if (_connections.Count == 0) throw new AasUnavailableException("No server is connected: the values cannot be read.");
-            var answer = await BoundValueQuery.ReadAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
-                new BoundValueElement(element.ID, StationProfile.PathOf(element)), int.MaxValue, () => DateTimeOffset.Now, ct);
+            // What to read is taken from the document only after it changed (industry round P3).
+            var plan = await _aasPlans.GetAsync(document, _connections.Select(c => (c.Client, c.Name)).ToList(),
+                new BoundValueElement(element.ID, StationProfile.PathOf(element)), _documentChanges, ct);
+            var answer = await plan.ReadAsync(int.MaxValue, () => DateTimeOffset.Now, ct);
             AasValuesRead?.Invoke();
             // While the servers were asked the editor went on: a command may run now, the element may be gone.
             Still(document, element);

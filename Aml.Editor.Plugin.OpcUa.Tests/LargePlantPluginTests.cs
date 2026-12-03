@@ -160,4 +160,41 @@ public class LargePlantPluginTests
             Assert.DoesNotContain(Items(), i => Equals(i.Tag, OpcUaPlugin.MoreTag));
         });
     }
+
+    // Measured 2026-12-03: each read of the live page walked the whole document on the UI thread.
+    [Fact]
+    public void The_live_page_reads_the_document_again_only_after_it_changed()
+    {
+        var document = LargePlant.Document(2, 10, bound: 10, limitEvery: 0);
+        Run(2, 10, document, async (plugin, _) =>
+        {
+            var page = await plugin.StartLivePageAsync(0, false);
+            using var http = new System.Net.Http.HttpClient();
+            async Task<string> Values()
+            {
+                // Past the second in which the page shares one read among the tablets asking.
+                await Task.Delay(1200);
+                return await http.GetStringAsync($"http://127.0.0.1:{page.Port}/values?t={page.Token}");
+            }
+
+            var first = await Values();
+            var second = await Values();
+            Assert.Equal(1, plugin.PagePlansMade);
+            Assert.Contains("Station001/Value001", first);
+            Assert.Contains("Station001/Value001", second);
+
+            // A value written into the document is no reason to read it again; a binding is.
+            Station(document, 1).InternalElement["Value001"]!.Attribute["Value"]!.Value = "12";
+            await Values();
+            Assert.Equal(1, plugin.PagePlansMade);
+            var added = Station(document, 1).InternalElement.Append("Added");
+            AnnexANodeId.Write(added, LargePlant.Variable(2, 9, 10));
+            added.Attribute.Append("Value");
+            var third = await Values();
+
+            Assert.Equal(2, plugin.PagePlansMade);
+            Assert.Contains("Station001/Added", third);
+            await plugin.StopLivePageAsync();
+        });
+    }
 }

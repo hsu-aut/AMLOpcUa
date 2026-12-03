@@ -6,6 +6,8 @@
 // A follower looks again only when something else changed since it looked last.
 
 using System.Xml.Linq;
+using Aml.Engine.CAEX;
+using OpcUaAml.Server;
 
 namespace Aml.Editor.Plugin.OpcUa;
 
@@ -20,10 +22,29 @@ public partial class OpcUaPlugin
     /// <summary>For tests: how often following read the document's bindings to compare.</summary>
     internal int BindingLooks { get; private set; }
 
+    /// <summary>Counts every change of the document but a value written (a unit or a name counts): what a read of bound values takes from it.</summary>
+    private long _documentChanges;
+
     /// <summary>Called for every change of the watched XML (and with null for another document).</summary>
     private void NoteBindingChange(XObject? changed)
     {
         if (changed == null || ChangesBound(changed)) _bindingChanges++;
+        if (changed == null || !ValueWritten(changed)) _documentChanges++;
+    }
+
+    /// <summary>
+    /// Whether a change only writes a value: the text of an attribute's Value, unless that Value belongs to a
+    /// binding itself (a NodeId or an aml-opcua-variable and what is below them).
+    /// </summary>
+    internal static bool ValueWritten(XObject changed)
+    {
+        // Text replaced comes as the old text removed, without its parent by then, and the new text added under it.
+        if (changed is XText { Parent: null }) return true;
+        var value = changed as XElement ?? changed.Parent;
+        if (value?.Name.LocalName != "Value" || value.Parent?.Name.LocalName != "Attribute") return false;
+        for (var e = value.Parent; e != null && e.Name.LocalName == "Attribute"; e = e.Parent)
+            if ((string?)e.Attribute("Name") is "NodeId" or OpcUaAml.Addressing.LegacyOpcUaVariable.SubAttribute) return false;
+        return true;
     }
 
     /// <summary>
@@ -31,17 +52,37 @@ public partial class OpcUaPlugin
     /// attribute's Value (a value written), its Unit or its data type, unless that Value belongs to a
     /// binding itself (a NodeId or an aml-opcua-variable and what is below them).
     /// </summary>
-    internal static bool ChangesBound(XObject changed)
+    internal static bool ChangesBound(XObject changed) =>
+        !ValueWritten(changed) && !(changed is XAttribute { Name.LocalName: "Unit" or "AttributeDataType" } a && a.Parent?.Name.LocalName == "Attribute");
+
+    /// <summary>
+    /// The plan of a read of bound values, kept while the document and the servers stay (industry round P3: each read of
+    /// the live page walked the document on the UI thread). Made where the document may be read.
+    /// </summary>
+    private sealed class PlanCache
     {
-        // Text replaced comes as the old text removed, without its parent by then, and the new text added under it.
-        if (changed is XText { Parent: null }) return false;
-        if (changed is XAttribute { Name.LocalName: "Unit" or "AttributeDataType" } a && a.Parent?.Name.LocalName == "Attribute") return false;
-        var value = changed as XElement ?? changed.Parent;
-        if (value?.Name.LocalName != "Value" || value.Parent?.Name.LocalName != "Attribute") return true;
-        for (var e = value.Parent; e != null && e.Name.LocalName == "Attribute"; e = e.Parent)
-            if ((string?)e.Attribute("Name") is "NodeId" or OpcUaAml.Addressing.LegacyOpcUaVariable.SubAttribute) return true;
-        return false;
+        private (long Changes, CAEXDocument Document, BoundValueElement? Element, BoundValuePlan Plan)? _kept;
+
+        /// <summary>How many plans were made: for tests.</summary>
+        public int Made { get; private set; }
+
+        public async Task<BoundValuePlan> GetAsync(CAEXDocument document, IReadOnlyList<(UaClient Client, string Name)> servers,
+            BoundValueElement? element, long changes, CancellationToken ct)
+        {
+            if (_kept is { } k && k.Changes == changes && ReferenceEquals(k.Document, document) && Equals(k.Element, element) && k.Plan.Fits(servers))
+                return k.Plan;
+            var plan = await BoundValuePlan.PrepareAsync(document, servers, element, ct);
+            ct.ThrowIfCancellationRequested();
+            Made++;
+            _kept = (changes, document, element, plan);
+            return plan;
+        }
     }
+
+    private readonly PlanCache _pagePlans = new(), _aasPlans = new();
+
+    /// <summary>For tests: how often the live page took what it reads from the document.</summary>
+    internal int PagePlansMade => _pagePlans.Made;
 
     /// <summary>Whether the bindings may have changed since <paramref name="seen"/>; the count now to remember when the look succeeded.</summary>
     private bool BindingsMayHaveChanged(long seen, out long now)
