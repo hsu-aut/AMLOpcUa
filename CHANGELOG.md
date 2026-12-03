@@ -50,6 +50,12 @@ What changes for you after the update, beyond the new commands:
 
 ### Added
 
+- **Structures** (an UDT of a PLC, the DTL of an S7, a Range): values are shown field by field, JSON-like and
+  in the invariant culture (`{"Running":true,"Mode":1,"LastCycleEnd":{"YEAR":2026,…}}`), in the lists, the
+  details and the document. The server's types are loaded the first time a structure arrives, once per
+  session (the stack's complex type system, now shipped with the plugin). A structure is not written as a
+  whole; **Write value…** says to write its fields.
+
 - `uaaml aas`: the bindings below an element as Asset Administration Shells without the editor, AASX or JSON, AIMC 1.0 or 2.0, with the values read from a server or the document's (docs/aas.md).
 - **Asset Administration Shell…** (Server › More ▾): the bindings as AAS, a shell per station, with an Asset Interfaces Description (IDTA 02017-1-1), the values, and an Asset Interfaces Mapping Configuration (IDTA 02027) between them, as AIMC 1.0 (read by FA³ST, the AASX Package Explorer and nodered-dmp) or 2.0 (read by AAS-Camel-DMP); as AASX or JSON, or served live as an AAS repository for reading (AAS API, Part 2) with the values read at each request (docs/aas.md).
 - **Station profile as PDF…** (Server › More ▾): a page per station below the element selected, with its properties, its bound values with their limits and alarms, and the values read now when a server is connected.
@@ -170,6 +176,17 @@ What changes for you after the update, beyond the new commands:
 
 ### Changed
 
+- **Live values, Check bindings, Watch limits and Watch share their monitored items**: one per node and
+  interval for each server, counted by the lists that want it; a binding changed adds or removes items
+  instead of subscribing anew. 600 bound values with limits take 600 of an S7-1500's 1000 monitored items,
+  not 1800, and **Keep document values live** follows every half second, as the others, instead of every
+  second.
+- **Two servers with the same ApplicationUri** (two PLCs of a series from one TIA Portal project) are both
+  connected instead of "Already connected"; the bindings naming that ApplicationUri belong to the one
+  connected first, and the status line and log say so and how to fix it (different application names).
+- An array of texts keeps each text whole as a value: one with a space is in quotes, as **Write value…**
+  reads it back.
+
 - **Connecting to a server whose connection is being restored** replaces that connection instead of saying "Already connected"; its watched values move to the new one. While a connection is being restored, a command that needs its server (also the server check and the list of the server's namespaces) fails at once with "it is being restored", in the plugin's language, instead of waiting for the timeout. Disconnecting while a connection is being restored does not wait for the server; the PLC keeps that session until its timeout.
 - **Large plants** (measured with a generated plant of 10 000 variables and a document of 5 000
   bindings): keeping values live and checking bindings read the document again only when something
@@ -202,6 +219,21 @@ What changes for you after the update, beyond the new commands:
   texts name Edition 2.1 too (Rainer Drath).
 
 ### Fixed
+
+- A node the server refused to watch was always "not on this server". The lists and the status line of live
+  values give the reason now: "the server allows no more monitored items", "not on this server", "no right
+  to read", "only over a secured connection".
+- A binding into a namespace that an online change added while connected was "not on this server" until the
+  next connection; the server's namespaces are read once more before that is said.
+- A folder of a server that dropped a browse continuation point (a PLC keeps few) was shown cut off without
+  a word; the browse is made again once, and a list lost twice is said to be cut off.
+- **Certificate problems** are said plainly when trusting would not help: a certificate not valid now
+  (the PLC's clock, or expired), one signed by a CA whose certificate or revocation list this computer
+  lacks (with the folders to copy them into), one made for another host, one revoked. A CA-signed
+  certificate was offered for trust, and once trusted the failure was taken for "the server did not
+  accept this computer's certificate".
+- Whether an alarm is acknowledged was asked of the server with a browse path the stack made inverse, which
+  no server resolves; the client browsed instead, two requests more for each answer.
 
 - **Keep document values live** took each change of quality in a call of its own on the editor's
   thread, with a search of the list **Not current**, a log line and the status line each: a gateway

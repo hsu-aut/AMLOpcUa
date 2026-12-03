@@ -10,7 +10,7 @@ worked and what did not (with **Settings ▾ › Save diagnostics…** attached)
 | Server | How | What was tried |
 |---|---|---|
 | The practice plant (MPS 500 learning factory, served by the plugin or `uaaml serve --nodeset … --simulate`, OPC UA .NET Standard stack 1.5.378) | The automated tests of every build (about 1700 tests, many of them against the running plant), and by hand in the AutomationML Editor 6.4.3.8 | Connect secured and unsecured, trust prompt, browse, import types, take nodes, bind, live values, watch, check bindings, limits, history, events and alarms (acknowledge, comment, confirm), write values, call methods, write model values, several servers at once, disconnect and reconnect by hand |
-| The practice plant with the profile `--like s7` (limits and behaviour after a Siemens S7-1500: at most 10 sessions, few browse continuation points, small messages, operation limits, structures, sensor faults; on the branch `feature/industry-plant`, to be merged into this version) | Automated tests | Limits of the server, values with bad or uncertain status, a namespace added at runtime, two plants with the same ApplicationUri, the line cut through a relay |
+| The practice plant with the profile `--like s7` (limits and behaviour after a Siemens S7-1500: at most 10 sessions, 1000 monitored items, few browse continuation points, small messages, operation limits, structures, sensor faults) | Automated tests | Limits of the server (live values, check and limits of 600 bound values under 1000 monitored items), values with bad or uncertain status, structures (UDT, DTL) decoded, a namespace added at runtime, two plants with the same ApplicationUri, the line cut through a relay, certificates expired or signed by a CA whose certificate or revocation list is missing |
 | The document server (`uaaml serve <doc.aml>`, **Serve**) | Automated tests; UaExpert by hand | Served instances, types, simulation, network mode with trusted clients only |
 | FA³ST Service 1.4.0-SNAPSHOT (AAS runtime) | By hand with Docker Desktop, against the practice plant (2026-11-30) | Shells exported with AIMC 1.0: connected by the Asset Interfaces Description alone and kept the value live |
 | AAS-Camel-DMP (Aalborg University, commit 67d26f8, on Eclipse BaSyx) | By hand with Docker Desktop, against the practice plant (2026-11-30) | Shells exported with AIMC 2.0, endpoint without security |
@@ -29,26 +29,28 @@ Details of the AAS runs: [aas.md](aas.md).
 
 ## Known limits
 
-- **Reconnecting.** A connection that drops (the PLC restarts, the line is cut) is not taken up again
-  by itself in this version: the server's dot turns red, and you disconnect and connect again. Automatic
-  reconnection with subscriptions carried over is being built (package P1 of the industry round).
-- **Structures.** Values of a structured DataType (an UDT of a PLC) are shown as the stack prints them,
-  not field by field, and cannot be written.
-- **Server limits.** Live values, the binding check, limits and the watch each subscribe on their own;
-  against a server that allows few monitored items (a PLC), several of them at once may be refused.
-  The message names the server's status code.
-- **Browsing.** A server that drops its continuation points while a large folder is read may give a
-  shorter list without saying so; take the folder again.
+- **Structures.** Values of a structured DataType (an UDT or the DTL of an S7) are shown field by
+  field, JSON-like (`{"Running":true,"Mode":1,"LastCycleEnd":{"YEAR":2026,…}}`), once the server's
+  types are loaded: the first time a structure arrives, from its DataTypeDefinitions or type
+  dictionaries. A structure whose type the server does not describe shows "(structure not decoded)".
+  A structure is not written as a whole; write its fields where the server has them as variables of
+  their own.
+- **Server limits.** Live values, the binding check, the limits and the watch share one monitored item
+  per node, so 600 bound values with limits take 600 of an S7-1500's 1000, not 1800. Items the server
+  still refuses are named with the reason ("the server allows no more monitored items", "not on this
+  server", "no right to read") and asked for again every 30 seconds.
 - **Same ApplicationUri.** Two machines of a series that give their servers the same ApplicationUri
-  cannot be told apart by the bindings; give the PLCs different application names.
-- **Clocks.** History "last N minutes" is counted with the clock of this computer; a server whose
-  clock differs gives other values than expected.
-- **Time stamps.** Watch and CSV files carry the time the value arrived at this computer, not the
-  server's source time stamp.
-- **Writing.** Writing checks the DataType, not the EURange of the variable; there is no
-  administrator lock and no permanent write log yet (see [security.md](security.md)).
-- **Large plants.** The address tree has no paging; folders with many thousand nodes are slow to open.
-  The binding check and the limits walk the whole document every two seconds.
+  are both connected, but the bindings, which name a server by its ApplicationUri, cannot tell them
+  apart: they go to the one connected first, and the plugin says so. Give the PLCs different
+  application names (in TIA Portal, the name of the OPC UA server of each CPU).
+- **Namespaces added while connected.** An online change that adds a namespace is taken up when a
+  binding names it (the server's namespaces are read once more, at most every five seconds). A
+  namespace table that changed otherwise (indexes moved) is taken up only by connecting again.
+- **Browsing.** A server that drops a continuation point while a large folder is read has the browse
+  made again once; dropped again, the folder says so instead of showing a shorter list.
+- **Certificates for another host.** The OPC UA stack's client does not refuse a server certificate
+  that names another host than the one connected to (tested: it connects once the certificate is
+  trusted). **Check security** warns about it (SEC010).
 - **HTTP.** The live page and the AAS server speak HTTP without TLS.
 
 What is planned for these is listed in the changelog when it is done.

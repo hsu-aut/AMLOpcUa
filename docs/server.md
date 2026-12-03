@@ -488,15 +488,19 @@ date and time `DTL` (YEAR to NANOSECOND). NodeIds as an S7 writes them:
 `"DB_ST10"."Status"`, the types `DT_"DTL"`, their encodings `TE_"DTL"`. Both
 types are subtypes of Structure with a DataTypeDefinition and a binary
 encoding, so a client with a complex type system (the stack's
-`Opc.Ua.Client.ComplexTypes`) decodes them; with `--simulate` each station
+`Opc.Ua.Client.ComplexTypes`, which AMLOpcUa loads when the first structure
+arrives) decodes them; AMLOpcUa shows them field by field,
+`{"Running":true,"Mode":1,…}`. With `--simulate` each station
 ends a cycle every five seconds. `--sensor-faults` (with `--simulate`) breaks
 one moving value after another every two minutes for 15 seconds
 (BadSensorFailure).
 
 `--application-uri <uri>` takes a PLC's own ApplicationUri instead of
 `urn:AMLOpcUa:…`; two plants on two ports may then have the same one, as two
-PLCs of one project do that nobody renamed. A plant started again on the same
-port with the same `pki` folder keeps its certificate.
+PLCs of one project do that nobody renamed. AMLOpcUa connects both and gives
+the bindings naming that ApplicationUri to the one connected first, saying so.
+A plant started again on the same port with the same `pki` folder keeps its
+certificate.
 
 **Control file.** `--control <file>` follows a file while the plant serves;
 each line appended is done, its result printed:
@@ -504,7 +508,7 @@ each line appended is done, its result printed:
 | Line | Does |
 |---|---|
 | `status <node> <status>` | the variable reports this status until another is set: `bad-sensor` (BadSensorFailure), `bad-device`, `bad-comm`, `bad-config`, `bad-out-of-service`, `uncertain-last` (UncertainLastUsableValue), `uncertain-eu` (UncertainEngineeringUnitsExceeded), `uncertain-sensor`, a name as `BadSensorFailure`, a number as `0x808D0000`, or `good`. A Bad value and the last usable one stay where they were, others move on. |
-| `namespace <uri> [<variable>]` | adds the namespace while the plant runs, with a Double variable in it below Objects (an online change): the server's NamespaceArray has it at once, a client's table when it reads it again |
+| `namespace <uri> [<variable>]` | adds the namespace while the plant runs, with a Double variable in it below Objects (an online change): the server's NamespaceArray has it at once, a client's table when it reads it again (AMLOpcUa does when a binding names a namespace it lacks) |
 | `quit` | stops serving |
 
 Lines starting with `#` are skipped, so are the lines already in the file when
@@ -518,7 +522,9 @@ Add-Content plant.ctl 'status nsu=http://hsu-hh.de/UA/MPS500/;i=1167 good'
 ```
 
 Tests call the same through `NodeSetServerHost.SetStatus`, `AddNamespace` and
-`Control`.
+`Control`. A test may give the plant a certificate of its own
+(`NodeSetServerOptions.Certificate`, internal): expired, made for another host,
+or signed by a CA, to see what a client says about it.
 
 **Cutting the line.** The tests take `TcpRelay` (in `dotnet/TestSupport`,
 linked into both test projects, never shipped) between client and plant:

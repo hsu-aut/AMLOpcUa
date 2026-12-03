@@ -870,7 +870,17 @@ A line often has a PLC for each station, and its model binds values to all of
 them. While connected, the button **+** beside **Disconnect** (**Connect one
 more server…**) asks for the address, **Secure**, the user and the password
 of one more server and connects it as well; the servers connected stay. A
-server connected already is not connected twice.
+server connected already is not connected twice: the same address, or the same
+ApplicationUri with the same certificate (one server reached by two names).
+
+Two PLCs of a series, loaded from one TIA Portal project, often give their OPC
+UA servers the same ApplicationUri. Both are connected, but a binding names its
+server by the ApplicationUri and cannot tell them apart: the bindings naming it
+belong to the one connected first, which is read and written; the other gets
+none of them. The status line and the log say so: "… and … both call themselves
+…". Give the PLCs different application names (in TIA Portal, the name of the
+OPC UA server of each CPU), then connect again. Disconnecting the first hands
+the bindings to the other.
 
 From the second server on, the connection band shows a dot for each server,
 with its name and address: green while it answers, orange while its connection
@@ -1307,6 +1317,30 @@ EngineeringUnits of the variable) and the `Value` attribute has none yet: it
 becomes the attribute's **Unit**, as the editor shows it in the attribute
 details (`min⁻¹`, `°C`). A unit your model gives already stays. Taking nodes
 into the document does the same for the variables it takes.
+
+Live values, the binding check, the limits and the watch share what they ask of
+the server: a node watched by several of them is one monitored item, and a
+binding changed adds or removes items instead of subscribing everything anew.
+A PLC that allows few monitored items (an S7-1500 about 1000 in all) so takes
+600 bound values with limits as 600, not 1800. A node the server still refuses
+is named with the reason, in the lists and in the status line of live values:
+"the server allows no more monitored items", "not on this server", "no right to
+read", "only over a secured connection". A refused node is asked for again every
+30 seconds, so it comes once another client frees room on the PLC.
+
+A structure (an UDT of a PLC, the date and time DTL of an S7) is shown field by
+field, JSON-like, in the invariant culture:
+`{"Running":true,"Mode":1,"CycleCount":42,"LastCycleEnd":{"YEAR":2026,…}}`.
+The plugin loads the server's structure types the first time one arrives (once
+per connection; again after a reconnect that needed a new session). A structure
+whose type the server does not describe shows "(structure not decoded)". An
+array of texts keeps each text whole: one with a space is in quotes. A structure
+is not written as a whole: **Write value…** says so; write its fields where the
+server has them as variables of their own.
+
+A namespace that an online change of the PLC program adds while connected is
+taken up when a binding names it: the plugin reads the server's namespaces once
+more before it says "not on this server".
 
 **Save values…** keeps what a variable did while it was watched. The file has
 one row per value received, in the order they arrived:
@@ -2660,6 +2694,21 @@ The status line below the modeler says why:
   Manager.
 - The certificate dialog appears again for a server you trusted: the server
   now shows another certificate. Compare the fingerprint before you trust it.
+- "The certificate of … is valid from … to …, not now.": the PLC's clock, or
+  this computer's, is wrong (a PLC whose clock was never set makes its
+  certificate in 1970 or 2000), or the certificate has expired. Set the clock
+  or make the PLC a new certificate; trusting it does not help, so the plugin
+  does not offer it.
+- "The certificate of … is issued by '…', whose certificate this computer
+  lacks.": the PLC's certificate is signed by the plant's CA. Copy the CA's
+  certificate into the folder named (`issuer\certs`, or `trusted\certs` to
+  trust every certificate it issues) and its revocation list (CRL) into
+  `issuer\crl` or `trusted\crl`. Trusting the PLC's certificate alone does not
+  help.
+- "… whose revocation list (CRL) this computer lacks": the CA is known, its
+  revocation list is not; copy it into the folder named.
+- "… was made for another host than …": connect by a name or address the
+  certificate names. "… was revoked by …": ask for the PLC's new certificate.
 - "The server at … did not accept this computer's certificate. Its
   administrator has to trust it; it is in '…'.": the server admits only
   clients whose certificate its administrator trusted. Hand over the file in
