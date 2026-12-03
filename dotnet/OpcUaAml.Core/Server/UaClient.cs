@@ -297,7 +297,7 @@ public sealed partial class UaClient : IAsyncDisposable
         {
             var shown = endpoint.ServerCertificate is { Length: > 0 } raw ? ServerCertificate.From(raw) : null;
             // The server's certificate passes here: the status is the server's, about this computer's certificate (M10).
-            if (await RefusedOursAsync(config, endpoint.ServerCertificate).ConfigureAwait(false))
+            if (CertificateProblems.MayBeAboutOurs(statuses) && await RefusedOursAsync(config, endpoint.ServerCertificate).ConfigureAwait(false))
                 throw new UaConnectionException(
                     $"The server at '{options.EndpointUrl}' did not accept this computer's certificate " +
                     $"({string.Join(", ", statuses.Select(s => Symbol(s)))}). Its administrator has to trust it; it is in " +

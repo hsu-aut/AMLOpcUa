@@ -48,6 +48,14 @@ public static class CertificateProblems
         return found;
     }
 
+    /// <summary>
+    /// Whether the statuses may be a server's about this computer's certificate: not trusted, not valid now or revoked are
+    /// what a server says of a client's; a missing issuer, revocation list or another host are this client's findings about
+    /// the server's (final review, M3).
+    /// </summary>
+    internal static bool MayBeAboutOurs(IReadOnlyList<StatusCode> statuses) =>
+        statuses.Count > 0 && statuses.All(s => s.Code is StatusCodes.BadCertificateUntrusted or StatusCodes.BadCertificateTimeInvalid or StatusCodes.BadCertificateRevoked);
+
     private static bool IsCertificate(StatusCode code) =>
         (StatusCode.LookupSymbolicId(code.Code) ?? "").StartsWith("BadCertificate", StringComparison.Ordinal);
 

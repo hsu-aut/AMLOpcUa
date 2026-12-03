@@ -256,6 +256,18 @@ public class CertificateProblemTests
         }
     }
 
+    // Final review, M3: only statuses a server gives about a client's certificate are taken as its refusal of ours.
+    [Fact]
+    public void Only_untrusted_not_valid_now_or_revoked_may_be_the_servers_refusal_of_ours()
+    {
+        Assert.True(CertificateProblems.MayBeAboutOurs([StatusCodes.BadCertificateUntrusted]));
+        Assert.True(CertificateProblems.MayBeAboutOurs([StatusCodes.BadCertificateTimeInvalid]));
+        Assert.True(CertificateProblems.MayBeAboutOurs([StatusCodes.BadCertificateRevoked]));
+        Assert.False(CertificateProblems.MayBeAboutOurs([StatusCodes.BadCertificateHostNameInvalid]));
+        Assert.False(CertificateProblems.MayBeAboutOurs([StatusCodes.BadCertificateChainIncomplete]));
+        Assert.False(CertificateProblems.MayBeAboutOurs([StatusCodes.BadCertificateUntrusted, StatusCodes.BadCertificateRevocationUnknown]));
+    }
+
     [Fact]
     public void Each_problem_is_read_from_the_statuses_the_stack_gives()
     {
