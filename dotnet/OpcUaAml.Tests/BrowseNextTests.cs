@@ -96,6 +96,22 @@ public class BrowseNextTests : IAsyncLifetime
         Assert.Equal(25, (await refusing.BrowseAsync(LargePlant.Station(1))).Count);
     }
 
+    // Final review, M4: for the server check a node it may not browse is empty; one refused twice for want of
+    // continuation points is no such node, and the check must not take it as one without children.
+    [Fact]
+    public async Task A_browse_refused_twice_for_want_of_continuation_points_fails_also_where_refused_counts_as_empty()
+    {
+        var refusing = RefusingSession.Over(_client.Session, refusals: 2);
+        var browser = new BrowseDescription
+        {
+            NodeId = _client.ToNodeId(LargePlant.Station(1)), BrowseDirection = BrowseDirection.Forward,
+            ReferenceTypeId = ReferenceTypeIds.HierarchicalReferences, IncludeSubtypes = true, ResultMask = (uint)BrowseResultMask.All,
+        };
+
+        await Assert.ThrowsAsync<UaConnectionException>(() =>
+            UaClient.BrowseAllAsync(() => refusing, null, browser, "Station001", CancellationToken.None, refusedIsEmpty: true));
+    }
+
     [Fact]
     public async Task A_client_browses_at_most_three_nodes_at_once()
     {

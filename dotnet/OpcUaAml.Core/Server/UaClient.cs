@@ -638,6 +638,9 @@ public sealed partial class UaClient : IAsyncDisposable
                 await Task.Delay(NoContinuationPointsDelayMs, ct).ConfigureAwait(false);
                 continue;
             }
+            // Out of continuation points a second time is no node without children, also for the server check (final review, M4).
+            if (result.StatusCode == StatusCodes.BadNoContinuationPoints)
+                throw new UaConnectionException($"Browsing {what}: the server had no continuation point left, twice ({result.StatusCode}). Try again later.");
             if (StatusCode.IsBad(result.StatusCode))
                 return refusedIsEmpty ? [] : throw new UaConnectionException($"Browsing {what} failed: {result.StatusCode}.");
             references.AddRange(result.References);
