@@ -112,6 +112,29 @@ minor versions.
 
 ### Fixed
 
+- The export by the inverse of Annex A wrote NodeSets the OPC Foundation's
+  ModelCompiler could not compile (found by `--model-compiler` in the round
+  trip of the OPC Foundation's NodeSets):
+  - A node two parents hold named the one met first as ParentNodeId, in a
+    type often its MachineryBuildingBlocks instead of the type (Mining.General,
+    Glass, Ijt.Base and 16 more); the compiler added the child twice. It names
+    the parent as most models do now: a holder through HasComponent or
+    HasProperty before one through HasAddIn, before a folder; then one no
+    other holder holds; then the first. In an instance hierarchy the second
+    holder's reference, which Opc2Aml keeps as an InternalLink, was lost; it
+    is written now.
+  - A method of an instance (IOLink, IA examples) was written as an object:
+    Opc2Aml writes the method class there without brackets.
+  - The RequiredModels were only the namespaces of the written nodes, in the
+    order they were met (Extrusion_v2 Corrugator listed HaulOff without DI and
+    Machinery). They are all models converted before the model, each after
+    those it requires.
+  - Nodes of another model that a node of this one holds (DI's
+    `<ImageIdentifier>` in Powertrain, Machinery.Jobs in WireHarness) were
+    written into the NodeSet a second time; they are referenced only.
+  - A BrowseName that starts with a digit (Pumps `1XPhase` and `2XPhase`,
+    IRDI) had no SymbolicName, and the compiler derived the same one for
+    two nodes; the inverse writes the one the models write (`S1XPhase`).
 - `uaaml roundtrip`: the null round trip (`--null`) read the written NodeSet
   back without text of white space, so a String of a line break and spaces
   (ADI, CNC and others) or an EUInformation with such a Description (DEXPI)

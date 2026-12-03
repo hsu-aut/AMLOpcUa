@@ -196,14 +196,32 @@ public static partial class AnnexAInverse
             if (IsCopy(e, parentType)) return;
             var id = Assign(e, renewed);
             var typePath = (string?)e.Attribute("RefBaseSystemUnitPath");
-            var isMethod = typePath == MethodClass;
+            var isMethod = IsMethodClass(typePath);
             var type = isMethod ? null : Resolve(typePath);
             var nodeClass = isMethod ? "UAMethod" : type != null && ChainHas(type, "BaseVariableType") ? "UAVariable" : "UAObject";
             // Below Objects an instance is organized, whatever held it before, and follows no ModellingRule.
             var (reference, rule) = heldBy != null ? (heldBy, (string?)null) : HeldBy(e);
 
+            // A node of another model that one of this model holds (Powertrain: DI's
+            // <ImageIdentifier> below DeviceTypeImage): that model has it; this one
+            // references it. Nodes of this model below it are still searched for.
+            if (id.NamespaceUri != _ns)
+            {
+                if (parent != null) Reference(parent, reference, id);
+                foreach (var child in e.Elements(_caex + "InternalElement")) Instance(child, null, id, type);
+                return;
+            }
+
+            // ParentNodeId names the node that holds this one: one of the file, or a node of the base
+            // model (Objects, Server) an instance hangs below. A folder organizes, it holds nothing;
+            // a declaration a folder of its type organizes (with a ModellingRule) is held by it.
+            var organizes = reference.NamespaceUri == UaUri && reference.Identifier == "35";
+            var names = (parent != null || parentId.NamespaceUri == UaUri) && (!organizes || rule != null);
+            Held(id, parentId, reference, names);
+
             // A node held by two parents: Opc2Aml writes it below each, the NodeSet once,
-            // with a reference from each parent.
+            // with a reference from each parent. Which one is its ParentNodeId is decided
+            // when all are known (ParentNodeIds).
             if (_nodes.TryGetValue(id.ToString(), out var written))
             {
                 if (parent != null) Reference(parent, reference, id);
@@ -211,12 +229,7 @@ public static partial class AnnexAInverse
                 return;
             }
             var node = Node(nodeClass, id, Name(e), BrowseNamespace(e));
-
-            // ParentNodeId names the node that holds this one: one of the file, or a node of the base
-            // model (Objects, Server) an instance hangs below. A folder organizes, it holds nothing;
-            // a declaration a folder of its type organizes (with a ModellingRule) is held by it.
-            var organizes = reference.NamespaceUri == UaUri && reference.Identifier == "35";
-            if ((parent != null || parentId.NamespaceUri == UaUri) && (!organizes || rule != null)) node.Add(new XAttribute("ParentNodeId", Text(parentId)));
+            if (names) node.Add(new XAttribute("ParentNodeId", Text(parentId)));
             if (isMethod && MethodDeclaration(Name(e), parentType) is { } declaration && declaration.ToString() != id.ToString())
                 node.Add(new XAttribute("MethodDeclarationId", Text(declaration)));
             ListedReferences(e, id, renewed);
@@ -229,6 +242,70 @@ public static partial class AnnexAInverse
             if (nodeClass == "UAVariable") VariableAttributes(node, e);
 
             foreach (var child in e.Elements(_caex + "InternalElement")) Declaration(child, node, id, type, renewed);
+        }
+
+        // The holders of each node, in the order they were met, and the nodes each holds.
+        private readonly Dictionary<string, List<(UaNodeAddress Parent, UaNodeAddress Reference, bool Names)>> _holders = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<string>> _held = new(StringComparer.Ordinal);
+
+        private void Held(UaNodeAddress id, UaNodeAddress parentId, UaNodeAddress reference, bool names)
+        {
+            var key = id.ToString();
+            if (!_holders.TryGetValue(key, out var holders)) _holders[key] = holders = new();
+            if (holders.Any(h => h.Parent.ToString() == parentId.ToString())) return;
+            holders.Add((parentId, reference, names));
+            if (!_held.TryGetValue(parentId.ToString(), out var children)) _held[parentId.ToString()] = children = new();
+            children.Add(key);
+        }
+
+        /// <summary>
+        /// The ParentNodeId of a node held by two or more parents (Mining.General
+        /// i=5012: by its type through HasComponent and by MachineryBuildingBlocks
+        /// through HasAddIn). Opc2Aml writes the node below each holder, so the AML
+        /// does not say which one the original named; the first one met is not it
+        /// where a type lists its building blocks before the declaration. Chosen as
+        /// most originals do: a holder through a hierarchical reference before one
+        /// that organizes; through HasComponent, HasProperty … before one through
+        /// HasAddIn, which adds a shortcut; then a holder no other holder of the node
+        /// holds, at any depth (the type before its building blocks); then the first
+        /// one met. In the 146 NodeSets of the OPC Foundation the round trip measures,
+        /// 212 such ParentNodeIds differed from the original with the first one met,
+        /// 28 with this rule (LADS, for one, names the building blocks). A ParentNodeId
+        /// into the building blocks made the ModelCompiler add the child twice ("Key
+        /// already exists").
+        /// </summary>
+        private void ParentNodeIds()
+        {
+            foreach (var (key, holders) in _holders)
+            {
+                if (holders.Count < 2 || !_nodes.TryGetValue(key, out var node)) continue;
+                var chosen = holders
+                    .Select((h, i) => (h, i))
+                    .OrderBy(x => IsUa(x.h.Reference, "35"))
+                    .ThenBy(x => IsUa(x.h.Reference, "17604"))
+                    .ThenBy(x => holders.Any(o => o.Parent.ToString() != x.h.Parent.ToString() && Holds(o.Parent.ToString(), x.h.Parent.ToString())))
+                    .ThenBy(x => x.i)
+                    .First();
+                if (chosen.i == 0) continue;
+                if (chosen.h.Names) node.SetAttributeValue("ParentNodeId", Text(chosen.h.Parent));
+            }
+        }
+
+        private static bool IsUa(UaNodeAddress id, string identifier) => id.NamespaceUri == UaUri && id.Identifier == identifier;
+
+        /// <summary>Whether <paramref name="ancestor"/> holds <paramref name="node"/>, at any depth.</summary>
+        private bool Holds(string ancestor, string node)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var open = new Stack<string>();
+            open.Push(ancestor);
+            while (open.Count > 0)
+                foreach (var child in _held.GetValueOrDefault(open.Pop()) ?? new List<string>())
+                {
+                    if (child == node) return true;
+                    if (seen.Add(child)) open.Push(child);
+                }
+            return false;
         }
 
         /// <summary>OPC UA Interfaces become role classes in Annex A: HasInterface from SupportedRoleClass and RoleRequirements.</summary>
@@ -250,7 +327,7 @@ public static partial class AnnexAInverse
             for (var t = holderType; t != null && seen.Add(t); t = Resolve((string?)t.Attribute("RefBaseClassPath")))
             {
                 var method = t.Elements(_caex + "InternalElement")
-                    .FirstOrDefault(m => Name(m) == name && (string?)m.Attribute("RefBaseSystemUnitPath") == MethodClass);
+                    .FirstOrDefault(m => Name(m) == name && IsMethodClass((string?)m.Attribute("RefBaseSystemUnitPath")));
                 if (method != null && NodeIdOf(method) is { } id) return id;
             }
             return null;
@@ -275,8 +352,16 @@ public static partial class AnnexAInverse
             return (UaId(47), null);
         }
 
-        /// <summary>Non-hierarchical references between declarations, from the InternalLinks of a type.</summary>
-        private void Links(XElement type)
+        /// <summary>
+        /// Non-hierarchical references between declarations, from the InternalLinks
+        /// of a type or an instance hierarchy. In an instance hierarchy, a node two
+        /// parents hold is written below one of them only, and the other holds it
+        /// by an InternalLink (Machinery.Examples: Identification below the machine,
+        /// which adds it in, and linked from the component that holds it); with
+        /// <paramref name="hierarchical"/> such links are written as references too,
+        /// and their source counts among the node's holders (ParentNodeIds).
+        /// </summary>
+        private void Links(XElement type, bool hierarchical = false)
         {
             foreach (var link in type.Descendants(_caex + "InternalLink"))
             {
@@ -287,11 +372,13 @@ public static partial class AnnexAInverse
                 var (source, target) = IsInverseEnd(a.Value.Interface) ? (b.Value, a.Value) : (a.Value, b.Value);
                 var refPath = (string?)source.Interface.Attribute("RefBaseClassPath");
                 if (Resolve(refPath) is not { } refClass || NodeIdOf(refClass) is not { } refId) continue;
-                if (IsHierarchicalClass(refClass)) continue;
+                var isHierarchical = IsHierarchicalClass(refClass);
+                if (isHierarchical && !hierarchical) continue;
                 if (!_assigned.TryGetValue(source.Owner, out var from) || !_assigned.TryGetValue(target.Owner, out var to)) continue;
                 if (!_nodes.TryGetValue(from.ToString(), out var fromNode) || !_nodes.TryGetValue(to.ToString(), out var toNode)) continue;
                 Reference(fromNode, refId, to);
                 Reference(toNode, refId, from, forward: false);
+                if (isHierarchical) Held(to, from, refId, !IsUa(refId, "35"));
             }
         }
 

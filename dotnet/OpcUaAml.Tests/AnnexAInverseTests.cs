@@ -158,6 +158,290 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
     private static XElement ByBrowseName(XDocument nodeSet, string browseName) =>
         nodeSet.Root!.Elements().Single(e => (string?)e.Attribute("BrowseName") == browseName);
 
+    /// <summary>
+    /// A NodeSet of <paramref name="uri"/> that requires <paramref name="required"/>
+    /// (the UA base model first), converted with the NodeSets <paramref name="others"/>
+    /// in the catalog, and written back.
+    /// </summary>
+    private static XDocument BackWith(string uri, string[] required, string namespaces, string nodes, params (string File, string Content)[] others)
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-inverse-").FullName;
+        try
+        {
+            foreach (var (name, content) in others) File.WriteAllText(Path.Combine(folder, name), content);
+            var file = Path.Combine(folder, "Test.NodeSet2.xml");
+            File.WriteAllText(file, $"""
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>{uri}</Uri>{namespaces}</NamespaceUris>
+                  <Models><Model ModelUri="{uri}" Version="1.0.0" PublicationDate="2026-09-19T00:00:00Z">
+                    {string.Concat(required.Select(r => $"<RequiredModel ModelUri=\"{r}\" />"))}</Model></Models>
+                {nodes}
+                </UANodeSet>
+                """);
+            var catalog = NodeSetCatalog.Create(new[] { folder });
+            var result = OpcUaAml.Import.NodeSetImporter.Convert(file, catalog);
+            return NodeSetExporter.Export(result.Document, new NodeSetExportOptions { Mode = ExportMode.AnnexAInverse, NamespaceUri = uri });
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_declaration_held_by_its_type_and_by_a_building_block_names_the_type_as_parent()
+    {
+        // Mining.General: MachineryEquipment (i=5012) is held by its type through
+        // HasComponent and by MachineryBuildingBlocks through HasAddIn. Opc2Aml
+        // writes it below both; the inverse named the building blocks, the
+        // element it met first, and the ModelCompiler added the child twice.
+        // Machinery.Examples: Identification is held by an object through
+        // HasComponent and by the machine above it through HasAddIn; the
+        // component's holder is the parent. In the instance hierarchy Opc2Aml
+        // writes the node below the machine only and links the component's
+        // holder to it; that HasComponent was lost.
+        var nodeSet = Back("urn:test:blocks", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:MachineType">
+              <DisplayName>MachineType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5001</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5002</Reference>
+              </References>
+            </UAObjectType>
+            <UAObject NodeId="ns=1;i=5001" BrowseName="1:MachineryBuildingBlocks" ParentNodeId="ns=1;i=1000">
+              <DisplayName>MachineryBuildingBlocks</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">i=61</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+                <Reference ReferenceType="i=17604">ns=1;i=5002</Reference>
+              </References>
+            </UAObject>
+            <UAObject NodeId="ns=1;i=5002" BrowseName="1:Equipment" ParentNodeId="ns=1;i=1000">
+              <DisplayName>Equipment</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=17604" IsForward="false">ns=1;i=5001</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+            </UAObject>
+            <UAObject NodeId="ns=1;i=5010" BrowseName="1:Machine">
+              <DisplayName>Machine</DisplayName>
+              <References>
+                <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+                <Reference ReferenceType="i=17604">ns=1;i=5012</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5011</Reference>
+              </References>
+            </UAObject>
+            <UAObject NodeId="ns=1;i=5011" BrowseName="1:Components" ParentNodeId="ns=1;i=5010">
+              <DisplayName>Components</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5010</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5012</Reference>
+              </References>
+            </UAObject>
+            <UAObject NodeId="ns=1;i=5012" BrowseName="1:Identification" ParentNodeId="ns=1;i=5011">
+              <DisplayName>Identification</DisplayName>
+              <References>
+                <Reference ReferenceType="i=17604" IsForward="false">ns=1;i=5010</Reference>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5011</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+              </References>
+            </UAObject>
+            """);
+
+        Assert.Equal("ns=1;i=1000", (string?)ByBrowseName(nodeSet, "1:Equipment").Attribute("ParentNodeId"));
+        Assert.Equal("ns=1;i=5011", (string?)ByBrowseName(nodeSet, "1:Identification").Attribute("ParentNodeId"));
+        // Both holders keep their references.
+        var held = ByBrowseName(nodeSet, "1:Equipment").Element(Ua + "References")!.Elements().Where(r => (string?)r.Attribute("IsForward") == "false").Select(r => r.Value).ToList();
+        Assert.Contains("ns=1;i=1000", held);
+        Assert.Contains("ns=1;i=5001", held);
+        Assert.Contains(ByBrowseName(nodeSet, "1:Components").Element(Ua + "References")!.Elements(),
+            r => r.Value == "ns=1;i=5012" && (string?)r.Attribute("IsForward") != "false");
+    }
+
+    [Fact]
+    public void A_method_of_an_instance_comes_back_as_a_method()
+    {
+        // IOLink i=10002, IA examples i=7001: a method of an instance, with no
+        // MethodDeclarationId. Opc2Aml writes its class path without brackets
+        // there ("SUC_OpcAmlMetaModel/UaMethodNodeClass"); the inverse wrote an
+        // object, and the ModelCompiler looked for its object type.
+        var nodeSet = Back("urn:test:methods", """
+            <UAObject NodeId="ns=1;i=5000" BrowseName="1:Manager">
+              <DisplayName>Manager</DisplayName>
+              <References>
+                <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5001</Reference>
+              </References>
+            </UAObject>
+            <UAMethod NodeId="ns=1;i=5001" BrowseName="1:Remove" ParentNodeId="ns=1;i=5000">
+              <DisplayName>Remove</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5000</Reference>
+              </References>
+            </UAMethod>
+            """);
+
+        var method = ByBrowseName(nodeSet, "1:Remove");
+        Assert.Equal(Ua + "UAMethod", method.Name);
+        Assert.Equal("ns=1;i=5000", (string?)method.Attribute("ParentNodeId"));
+        Assert.Null(method.Attribute("MethodDeclarationId"));
+    }
+
+    [Fact]
+    public void The_required_models_are_all_the_models_converted_with_it_in_the_order_they_depend_on_each_other()
+    {
+        // Extrusion_v2 Corrugator: the original requires DI, Machinery, the two
+        // GeneralTypes and HaulOff; the inverse listed those its namespace table
+        // needed, HaulOff alone, and the ModelCompiler met HaulOff before DI.
+        // Here the model requires DI and a base model that requires DI; it uses
+        // the base model's type only.
+        const string baseUri = "urn:test:base";
+        var baseModel = $"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+              <NamespaceUris><Uri>{baseUri}</Uri><Uri>{Fixtures.DiUri}</Uri></NamespaceUris>
+              <Models><Model ModelUri="{baseUri}" Version="2.0.0" PublicationDate="2026-01-01T00:00:00Z">
+                <RequiredModel ModelUri="http://opcfoundation.org/UA/" /><RequiredModel ModelUri="{Fixtures.DiUri}" /></Model></Models>
+              <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:BaseMachineType">
+                <DisplayName>BaseMachineType</DisplayName>
+                <References><Reference ReferenceType="i=45" IsForward="false">ns=2;i=1002</Reference></References>
+              </UAObjectType>
+            </UANodeSet>
+            """;
+        var nodeSet = BackWith("urn:test:top", new[] { "http://opcfoundation.org/UA/", Fixtures.DiUri, baseUri },
+            $"<Uri>{Fixtures.DiUri}</Uri><Uri>{baseUri}</Uri>", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:TopMachineType">
+              <DisplayName>TopMachineType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">ns=3;i=1000</Reference></References>
+            </UAObjectType>
+            """, ("Base.NodeSet2.xml", baseModel));
+
+        var required = nodeSet.Root!.Element(Ua + "Models")!.Element(Ua + "Model")!.Elements(Ua + "RequiredModel").ToList();
+        Assert.Equal(new[] { "http://opcfoundation.org/UA/", Fixtures.DiUri, baseUri }, required.Select(r => (string?)r.Attribute("ModelUri")));
+        Assert.Equal("2.0.0", (string?)required[2].Attribute("Version"));
+    }
+
+    [Fact]
+    public void A_required_model_of_instances_only_is_required_too()
+    {
+        // PADIM, WMTP, MetalForming …: the original requires the IRDI dictionary,
+        // a model of instances only, which has no libraries in AML.
+        const string dictUri = "urn:test:dict";
+        var dictionary = $"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+              <NamespaceUris><Uri>{dictUri}</Uri></NamespaceUris>
+              <Models><Model ModelUri="{dictUri}" Version="1.0.0" PublicationDate="2026-01-01T00:00:00Z">
+                <RequiredModel ModelUri="http://opcfoundation.org/UA/" /></Model></Models>
+              <UAObject NodeId="ns=1;s=0112/2///61987#ABA827#003" BrowseName="1:0112/2///61987#ABA827#003">
+                <DisplayName>0112/2///61987#ABA827#003</DisplayName>
+                <References>
+                  <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+                  <Reference ReferenceType="i=40">i=58</Reference>
+                </References>
+              </UAObject>
+            </UANodeSet>
+            """;
+        var nodeSet = BackWith("urn:test:user", new[] { "http://opcfoundation.org/UA/", dictUri }, $"<Uri>{dictUri}</Uri>", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:UserType">
+              <DisplayName>UserType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+            </UAObjectType>
+            """, ("Dict.NodeSet2.xml", dictionary));
+
+        var required = nodeSet.Root!.Element(Ua + "Models")!.Element(Ua + "Model")!.Elements(Ua + "RequiredModel");
+        Assert.Equal(new[] { "http://opcfoundation.org/UA/", dictUri }, required.Select(r => (string?)r.Attribute("ModelUri")));
+    }
+
+    [Fact]
+    public void A_declaration_of_another_model_is_referenced_not_written()
+    {
+        // Powertrain: DeviceTypeImage of the model holds DI's <ImageIdentifier>
+        // (nsu=…/DI/;i=15056) itself, through HasComponent. Opc2Aml writes the DI
+        // node below it; the inverse wrote it into the NodeSet as a node of its
+        // own, a second time beside DI's, and the ModelCompiler stopped. The
+        // reference stays, as in the original.
+        var nodeSet = BackWith("urn:test:foreign", new[] { "http://opcfoundation.org/UA/", Fixtures.DiUri },
+            $"<Uri>{Fixtures.DiUri}</Uri>", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:DriveType">
+              <DisplayName>DriveType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=5004</Reference>
+              </References>
+            </UAObjectType>
+            <UAObject NodeId="ns=1;i=5004" BrowseName="2:DeviceTypeImage" ParentNodeId="ns=1;i=1000">
+              <DisplayName>DeviceTypeImage</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">i=61</Reference>
+                <Reference ReferenceType="i=37">i=80</Reference>
+                <Reference ReferenceType="i=47">ns=2;i=15056</Reference>
+              </References>
+            </UAObject>
+            """);
+
+        var nodes = nodeSet.Root!.Elements().Where(e => e.Name.LocalName.StartsWith("UA", StringComparison.Ordinal)).ToList();
+        Assert.All(nodes, n => Assert.StartsWith("ns=1;", (string)n.Attribute("NodeId")!));
+        var di = nodeSet.Root!.Element(Ua + "NamespaceUris")!.Elements().Select(u => u.Value).ToList().IndexOf(Fixtures.DiUri) + 1;
+        Assert.Contains(ByBrowseName(nodeSet, "2:DeviceTypeImage").Element(Ua + "References")!.Elements(),
+            r => r.Value == $"ns={di};i=15056" && (string?)r.Attribute("IsForward") != "false");
+    }
+
+    [Fact]
+    public void A_BrowseName_that_is_no_identifier_gets_the_SymbolicName_the_models_give_it()
+    {
+        // Pumps: 1XPhase and 2XPhase. Annex A carries no SymbolicName; the
+        // ModelCompiler derived one name for both and stopped. The models of
+        // the corpus write "S" before such a name and "_" for what an
+        // identifier cannot hold (IRDI: 0112/2///61987#ABA827#003 →
+        // S0112_2___61987_ABA827_003). Derived, not carried.
+        var nodeSet = Back("urn:test:symbolic", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:VibrationType">
+              <DisplayName>VibrationType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6001</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6002</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6003</Reference>
+              </References>
+            </UAObjectType>
+            <UAVariable NodeId="ns=1;i=6001" BrowseName="1:1XPhase" SymbolicName="S1XPhase" ParentNodeId="ns=1;i=1000" DataType="i=11">
+              <DisplayName>1XPhase</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">i=63</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6002" BrowseName="1:2X#Phase/1" ParentNodeId="ns=1;i=1000" DataType="i=11">
+              <DisplayName>2X#Phase/1</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">i=63</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6003" BrowseName="1:Phase" ParentNodeId="ns=1;i=1000" DataType="i=11">
+              <DisplayName>Phase</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">i=63</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+            </UAVariable>
+            """);
+
+        Assert.Equal("S1XPhase", (string?)ByBrowseName(nodeSet, "1:1XPhase").Attribute("SymbolicName"));
+        Assert.Equal("S2X_Phase_1", (string?)ByBrowseName(nodeSet, "1:2X#Phase/1").Attribute("SymbolicName"));
+        Assert.Null(ByBrowseName(nodeSet, "1:Phase").Attribute("SymbolicName"));
+    }
+
     [Fact]
     public void A_declaration_a_folder_of_the_type_organizes_is_part_of_the_class_and_comes_back()
     {

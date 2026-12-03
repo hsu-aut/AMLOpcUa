@@ -58,7 +58,18 @@ public static partial class AnnexAInverse
     private static readonly XNamespace Ua = NodeSetExporter.UaNodeSetNamespace;
     private static readonly XNamespace Types = NodeSetExporter.UaTypesNamespace;
     private const string UaUri = "http://opcfoundation.org/UA/";
-    private const string MethodClass = "[SUC_OpcAmlMetaModel]/[UaMethodNodeClass]";
+    private const string MethodClass = "SUC_OpcAmlMetaModel/UaMethodNodeClass";
+
+    /// <summary>
+    /// Whether a class path names the method class. Opc2Aml writes it with
+    /// brackets in the classes ("[SUC_OpcAmlMetaModel]/[UaMethodNodeClass]")
+    /// and without in the instance hierarchy.
+    /// </summary>
+    private static bool IsMethodClass(string? path) => path != null && PathKey(path) == MethodClass;
+
+    /// <summary>"[Lib]/[A]/[B]" or "Lib/A/B" → "Lib/A/B".</summary>
+    private static string PathKey(string path) =>
+        path.StartsWith('[') ? string.Join("/", path.Trim('[', ']').Split("]/[", StringSplitOptions.None)) : path;
 
     private static readonly Dictionary<string, uint> ModellingRules = new()
     {
@@ -260,10 +271,7 @@ public static partial class AnnexAInverse
         private XElement? Resolve(string? path)
         {
             if (string.IsNullOrEmpty(path)) return null;
-            var key = path.StartsWith('[')
-                ? string.Join("/", path.Trim('[', ']').Split("]/[", StringSplitOptions.None))
-                : path;
-            return _byPath.GetValueOrDefault(key);
+            return _byPath.GetValueOrDefault(PathKey(path));
         }
 
         // ── NodeIds ─────────────────────────────────────────────────────────
@@ -457,6 +465,7 @@ public static partial class AnnexAInverse
             var node = new XElement(Ua + nodeClass,
                 new XAttribute("NodeId", Text(id)),
                 new XAttribute("BrowseName", index == 0 ? browseName : $"{index}:{browseName}"),
+                _deriveSymbolicNames ? SymbolicName(browseName) : null,
                 new XElement(Ua + "DisplayName", browseName),
                 new XElement(Ua + "References"));
             _nodes[key] = node;
@@ -464,6 +473,23 @@ public static partial class AnnexAInverse
             _used.Add(key);
             return node;
         }
+
+        // Off in the null round trip, which copies the SymbolicNames a NodeSet has.
+        private bool _deriveSymbolicNames = true;
+
+        /// <summary>
+        /// A SymbolicName for a BrowseName that is no identifier because it starts
+        /// with a digit (Pumps: 1XPhase, IRDI: 0112/2///61987#ABA827#003): "S" before
+        /// it and "_" for every character an identifier cannot hold, as the models
+        /// of the OPC Foundation write it (S1XPhase, S0112_2___61987_ABA827_003).
+        /// Annex A carries no SymbolicName; this one is derived, not carried back.
+        /// Without it the ModelCompiler derives one of its own and gives 1XPhase
+        /// and 2XPhase the same.
+        /// </summary>
+        private static XAttribute? SymbolicName(string browseName) =>
+            browseName.Length > 0 && char.IsAsciiDigit(browseName[0])
+                ? new XAttribute("SymbolicName", "S" + new string(browseName.Select(c => char.IsAsciiLetterOrDigit(c) || c == '_' ? c : '_').ToArray()))
+                : null;
 
         private void Reference(XElement from, UaNodeAddress type, UaNodeAddress to, bool forward = true)
         {
@@ -497,13 +523,15 @@ public static partial class AnnexAInverse
                 foreach (var e in ih.Elements(_caex + "InternalElement")) Instance(e, null, null, null, own);
             }
             foreach (var type in suc?.Descendants(_caex + "SystemUnitClass") ?? Enumerable.Empty<XElement>()) Links(type);
-            foreach (var ih in _root.Elements(_caex + "InstanceHierarchy")) Links(ih);
+            foreach (var ih in _root.Elements(_caex + "InstanceHierarchy")) Links(ih, hierarchical: true);
             foreach (var (from, type, listed, forward, renewed) in _listed)
             {
                 var to = renewed?.GetValueOrDefault(listed.ToString()) ?? listed;
                 if (_nodes.TryGetValue(from.ToString(), out var fromNode)) Reference(fromNode, type, to, forward);
                 if (_nodes.TryGetValue(to.ToString(), out var toNode)) Reference(toNode, type, from, !forward);
             }
+
+            ParentNodeIds();
 
             if (_order.Count == 0)
                 throw new ArgumentException($"The document holds no types or instances of '{_ns}'.");
@@ -517,7 +545,7 @@ public static partial class AnnexAInverse
             var (version, date) = LibraryInfo(_ns);
             if ((_options.Version ?? version) is { } v) model.Add(new XAttribute("Version", v));
             if ((_options.PublicationDate ?? date) is { } d) model.Add(new XAttribute("PublicationDate", d.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)));
-            foreach (var uri in new[] { UaUri }.Concat(_table.Skip(1)))
+            foreach (var uri in RequiredModels())
             {
                 var required = new XElement(Ua + "RequiredModel", new XAttribute("ModelUri", uri));
                 var (rv, rd) = LibraryInfo(uri);
@@ -572,6 +600,67 @@ public static partial class AnnexAInverse
                 }
             }
             return used.Count == 0 ? null : new XElement(Ua + "Aliases", used.Select(a => new XElement(Ua + "Alias", new XAttribute("Alias", a.Key), a.Value)));
+        }
+
+        /// <summary>
+        /// The models this one requires, each after the models it requires. Annex A
+        /// keeps no RequiredModel list, but Opc2Aml converts a model together with
+        /// every model it requires and writes their libraries in the order it
+        /// processes the models: by the number of models each requires, so each
+        /// after its own. Those before the model's own libraries are the ones it
+        /// requires; the UA base model comes first, then models of instances only. A namespace the written nodes
+        /// use without a library in the document is added at the end. Before, the
+        /// list held only the namespaces of the written nodes, in the order they
+        /// were met (Extrusion_v2 Corrugator: HaulOff, without DI and Machinery,
+        /// which the ModelCompiler then met after HaulOff).
+        /// </summary>
+        private List<string> RequiredModels()
+        {
+            var order = LibraryOrder();
+            var own = order.IndexOf(_ns);
+            var result = new List<string> { UaUri };
+            // A model of instances only (the IRDI dictionary, which PADIM requires) has no
+            // libraries; Opc2Aml writes its nodes into the instance hierarchy. Such a model
+            // defines no types and requires the base model only, so it comes right after it.
+            foreach (var uri in _root.Elements(_caex + "InstanceHierarchy").SelectMany(ih => ih.Descendants(_caex + "InternalElement"))
+                         .Select(NodeIdInId).Where(id => id != null).Select(id => id!.NamespaceUri).Distinct())
+                if (uri != _ns && !order.Contains(uri) && !result.Contains(uri)) result.Add(uri);
+            foreach (var uri in own < 0 ? order : order.Take(own))
+                if (uri != _ns && !result.Contains(uri)) result.Add(uri);
+            foreach (var uri in _table.Skip(1))
+                if (!result.Contains(uri)) result.Add(uri);
+            return result;
+        }
+
+        /// <summary>
+        /// The namespaces of the document's Annex A libraries in the order Opc2Aml
+        /// wrote them. Each kind of library (ICL, RCL, SUC, ATL) follows that order
+        /// but only for the models that have one of that kind; the orders of the
+        /// kinds are merged, a namespace first where it comes first in a list.
+        /// </summary>
+        private List<string> LibraryOrder()
+        {
+            var lists = new List<List<string>>();
+            foreach (var kind in new[] { "InterfaceClassLib", "RoleClassLib", "SystemUnitClassLib", "AttributeTypeLib" })
+                lists.Add(_root.Elements(_caex + kind).Select(Name)
+                    .Where(n => n.Length > 4 && n[3] == '_' && Uri.IsWellFormedUriString(n[4..], UriKind.Absolute))
+                    .Select(n => n[4..]).Distinct().ToList());
+            var first = new List<string>();
+            foreach (var uri in _root.Elements().Where(e => e.Name.LocalName.EndsWith("Lib", StringComparison.Ordinal)).Select(Name)
+                         .Where(n => n.Length > 4 && n[3] == '_' && Uri.IsWellFormedUriString(n[4..], UriKind.Absolute)).Select(n => n[4..]))
+                if (!first.Contains(uri)) first.Add(uri);
+            // Kahn's algorithm over "comes before" in a list, ties by first appearance.
+            var before = first.ToDictionary(u => u, _ => new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
+            foreach (var list in lists)
+                for (var i = 1; i < list.Count; i++) before[list[i]].Add(list[i - 1]);
+            var result = new List<string>();
+            while (result.Count < first.Count)
+            {
+                var next = first.FirstOrDefault(u => !result.Contains(u) && before[u].All(result.Contains))
+                           ?? first.First(u => !result.Contains(u)); // a contradiction between lists: take the earliest
+                result.Add(next);
+            }
+            return result;
         }
 
         /// <summary>Version and publication date Opc2Aml wrote into the libraries of a namespace.</summary>

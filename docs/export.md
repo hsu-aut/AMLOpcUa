@@ -281,7 +281,20 @@ writes the name, OPC UA the number), option sets (Annex A writes one boolean
 per option), Arguments, and structures of the namespace itself or of a
 bundled model (UA, DI), whose XML encodings are known. A DisplayName that
 differs from the BrowseName comes back; a node that two parents hold is
-written once with a reference from each. Children that Opc2Aml repeats below typed declarations
+written once with a reference from each (in an instance hierarchy the second
+parent holds it by an InternalLink). The AML does not say which parent the
+original named as ParentNodeId; the inverse names one as most models of the
+OPC Foundation do: a parent through HasComponent, HasProperty … before one
+through HasAddIn, before one that organizes; then a parent no other parent of
+the node holds (a type before its MachineryBuildingBlocks); then the first one
+met. A node of another model that a node of this one holds (DI's
+`<ImageIdentifier>` below a Powertrain declaration) is referenced, not written
+again. The RequiredModels are all models whose libraries Opc2Aml wrote before
+the model's own, in that order, which puts each after the models it requires;
+Annex A keeps no list of them. A BrowseName that starts with a digit gets the
+SymbolicName the models write for it ("S" before it, "_" for any character an
+identifier cannot hold: `1XPhase` → `S1XPhase`); it is derived, Annex A carries
+no SymbolicName. Children that Opc2Aml repeats below typed declarations
 are recognised by their NodeId and written once. A copy the Apply placed below
 an element keeps the NodeId attributes of the instance it was copied from;
 when that instance is in the document too, or an earlier copy took the

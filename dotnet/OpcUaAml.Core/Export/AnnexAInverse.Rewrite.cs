@@ -27,6 +27,7 @@ public static partial class AnnexAInverse
         public XDocument Rewrite(XDocument nodeSet)
         {
             var root = nodeSet.Root ?? throw new ArgumentException("The NodeSet has no root element.", nameof(nodeSet));
+            _deriveSymbolicNames = false;
             var table = new List<string> { UaUri };
             table.AddRange(root.Element(Ua + "NamespaceUris")?.Elements(Ua + "Uri").Select(u => u.Value.Trim()) ?? Enumerable.Empty<string>());
             var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
