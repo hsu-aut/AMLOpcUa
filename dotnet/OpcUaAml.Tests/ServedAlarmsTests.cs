@@ -133,6 +133,54 @@ public class ServedAlarmsTests(AlarmPlantFixture plant) : IClassFixture<AlarmPla
 }
 
 /// <summary>
+/// Industry round P2b (note of P4): asking whether an alarm is acknowledged, the client's path to AckedState/Id found
+/// nothing on the practice plant and it browsed instead. The plant was right: the path's elements did not say
+/// IsInverse = false, and a RelativePathElement of the stack is inverse unless told otherwise.
+/// </summary>
+[Trait("Speed", "Slow")]
+public class AlarmPathTests(StillAlarmPlantFixture plant) : IClassFixture<StillAlarmPlantFixture>
+{
+    [Fact]
+    public async Task Whether_an_alarm_is_acknowledged_is_found_by_its_browse_path_without_browsing()
+    {
+        await using var client = await plant.ConnectAsync();
+        var alarm = new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.String, "Alarms/SpindleOverload");
+        // A session that refuses to browse: only the path may find AckedState/Id.
+        var noBrowsing = UaClient.Over(NoBrowseSession.Over(client.Session), client.EndpointUrl);
+
+        Assert.True(await noBrowsing.ReadAckedAsync(alarm));
+    }
+
+    [Fact]
+    public async Task A_browse_path_to_a_child_of_an_alarm_is_resolved()
+    {
+        await using var client = await plant.ConnectAsync();
+        var alarm = new UaNodeAddress("http://hsu-hh.de/UA/MPS500/", UaIdType.String, "Alarms/SpindleOverload");
+        var path = new Opc.Ua.BrowsePathCollection
+        {
+            new Opc.Ua.BrowsePath
+            {
+                StartingNode = client.ToNodeId(alarm),
+                RelativePath = new Opc.Ua.RelativePath
+                {
+                    Elements = new Opc.Ua.RelativePathElementCollection
+                    {
+                        new Opc.Ua.RelativePathElement { ReferenceTypeId = Opc.Ua.ReferenceTypeIds.HasComponent, IsInverse = false, IncludeSubtypes = true, TargetName = new Opc.Ua.QualifiedName(Opc.Ua.BrowseNames.AckedState) },
+                        new Opc.Ua.RelativePathElement { ReferenceTypeId = Opc.Ua.ReferenceTypeIds.HasProperty, IsInverse = false, IncludeSubtypes = true, TargetName = new Opc.Ua.QualifiedName(Opc.Ua.BrowseNames.Id) },
+                    },
+                },
+            },
+        };
+
+        var found = (await client.Session.TranslateBrowsePathsToNodeIdsAsync(null, path, CancellationToken.None)).Results[0];
+
+        Assert.True(Opc.Ua.StatusCode.IsGood(found.StatusCode), Opc.Ua.StatusCode.LookupSymbolicId(found.StatusCode.Code));
+        var target = Assert.Single(found.Targets);
+        Assert.Equal("Alarms/SpindleOverload/AckedState/Id", Opc.Ua.ExpandedNodeId.ToNodeId(target.TargetId, client.Session.NamespaceUris).Identifier);
+    }
+}
+
+/// <summary>
 /// Cleanup 2026-12-01 (model-to-plant M6): a value a client writes is judged by the alarms at once, the new value,
 /// not the one before it (the write handler ran before the value was taken).
 /// </summary>
@@ -159,5 +207,25 @@ public class WrittenAlarmTests(StillAlarmPlantFixture plant) : IClassFixture<Sti
         Assert.True((await client.WriteValueAsync(speed, "900")).Good);
         for (var i = 0; i < 50 && !Spindle().Skip(raised).Contains(false); i++) await Task.Delay(100);
         Assert.Contains(false, Spindle().Skip(raised));
+    }
+}
+
+/// <summary>A session that passes everything on but Browse and BrowseNext, which fail.</summary>
+public class NoBrowseSession : System.Reflection.DispatchProxy
+{
+    public Opc.Ua.Client.ISession Inner { get; set; } = null!;
+
+    public static Opc.Ua.Client.ISession Over(Opc.Ua.Client.ISession inner)
+    {
+        var proxy = Create<Opc.Ua.Client.ISession, NoBrowseSession>();
+        ((NoBrowseSession)(object)proxy).Inner = inner;
+        return proxy;
+    }
+
+    protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+    {
+        if (targetMethod!.Name is "BrowseAsync" or "BrowseNextAsync") throw new InvalidOperationException("browsed");
+        try { return targetMethod.Invoke(Inner, args); }
+        catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException != null) { throw ex.InnerException; }
     }
 }

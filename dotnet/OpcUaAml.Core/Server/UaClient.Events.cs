@@ -188,8 +188,10 @@ public sealed partial class UaClient
                     {
                         Elements = new RelativePathElementCollection
                         {
-                            new RelativePathElement { ReferenceTypeId = ReferenceTypeIds.HasComponent, IncludeSubtypes = true, TargetName = new QualifiedName(BrowseNames.AckedState) },
-                            new RelativePathElement { ReferenceTypeId = ReferenceTypeIds.HasProperty, IncludeSubtypes = true, TargetName = new QualifiedName(BrowseNames.Id) },
+                            // Forward, said so: the stack's RelativePathElement is inverse unless told otherwise, and the path
+                            // then found nothing on any server (industry round P2b).
+                            new RelativePathElement { ReferenceTypeId = ReferenceTypeIds.HasComponent, IsInverse = false, IncludeSubtypes = true, TargetName = new QualifiedName(BrowseNames.AckedState) },
+                            new RelativePathElement { ReferenceTypeId = ReferenceTypeIds.HasProperty, IsInverse = false, IncludeSubtypes = true, TargetName = new QualifiedName(BrowseNames.Id) },
                         },
                     },
                 },
@@ -200,7 +202,7 @@ public sealed partial class UaClient
                 id = ExpandedNodeId.ToNodeId(found.Targets[0].TargetId, _session.NamespaceUris);
             else
             {
-                // A server that does not resolve the path (the practice plant) is browsed: two small requests.
+                // A server that does not resolve the path is browsed: two small requests.
                 var state = (await BrowseAsync(condition, ct).ConfigureAwait(false)).FirstOrDefault(c => c.BrowseName == BrowseNames.AckedState);
                 var idItem = state == null ? null : (await BrowseAsync(state.Address, ct).ConfigureAwait(false)).FirstOrDefault(c => c.BrowseName == BrowseNames.Id);
                 if (idItem == null) return null;
