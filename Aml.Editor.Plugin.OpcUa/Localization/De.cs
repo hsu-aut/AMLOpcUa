@@ -795,6 +795,8 @@ internal static class De
         ["{0} is not chosen to take the values bound to {1}, as another server calls itself so too. Disconnect it and connect again to choose. Nothing was written."] =
             "{0} ist nicht gewählt, die an {1} gebundenen Werte zu nehmen, denn ein anderer Server nennt sich auch so. Trenne ihn und verbinde neu, um zu wählen. Nichts wurde geschrieben.",
         ["not sent: the connection to the server was lost"] = "nicht gesendet: die Verbindung zum Server ist verloren",
+        ["Stopped: the server gave no answer. Wrote {0} value(s) into the plant, {1} refused, {2} without an answer, {3} not sent."] =
+            "Angehalten: der Server hat nicht geantwortet. {0} Wert(e) in die Anlage geschrieben, {1} abgelehnt, {2} ohne Antwort, {3} nicht gesendet.",
         ["Stopped: the connection to the server was lost. Wrote {0} value(s) into the plant, {1} refused, {2} without an answer, {3} not sent."] =
             "Angehalten: die Verbindung zum Server ist verloren. {0} Wert(e) in die Anlage geschrieben, {1} abgelehnt, {2} ohne Antwort, {3} nicht gesendet.",
         ["{0} without an answer may have reached the plant; the plant could not be read again: read it back once the server answers."] =

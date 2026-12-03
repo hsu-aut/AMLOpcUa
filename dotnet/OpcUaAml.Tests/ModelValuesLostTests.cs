@@ -50,6 +50,8 @@ public class ModelValuesLostTests
         Assert.Equal(ModelValueStop.ConnectionLost, report.Stopped);
         Assert.Equal(2, calls);
         Assert.Equal((1, 0, 10, 0), (report.Written, report.Refused, report.Unanswered, report.NotSent));
+        // No answer is said as such, not as a connection lost (final review, M5).
+        Assert.Equal(ModelValues.NoAnswer, report.Problem);
         Assert.Equal(19, report.NotAttempted.Count);
     }
 

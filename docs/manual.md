@@ -1626,7 +1626,8 @@ reached the plant` for a value whose answer was lost (the column **In the
 plant**, read again, shows what it holds now), `not sent: the connection to
 the server was lost` for a value that never went out, and `not attempted` for
 those left. A connection lost while writing stops it: the line below says
-"Stopped: the connection to the server was lost" and counts the values
+"Stopped: the connection to the server was lost" (or "the server gave no
+answer", where values only got no answer) and counts the values
 without an answer and those not sent apart from those refused. Where the plant
 cannot be read again then, it says so, and the column **In the plant** keeps
 what it showed before: read it back once the server answers. The line

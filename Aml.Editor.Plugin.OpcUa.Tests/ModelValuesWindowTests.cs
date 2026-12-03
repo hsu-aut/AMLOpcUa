@@ -232,6 +232,22 @@ public class ModelValuesWindowTests
         Assert.Contains("may have reached the plant", notes[1]);
     }
 
+    // Final review, M5: a write that only got no answer was told as a connection lost.
+    [Fact]
+    public void A_write_without_an_answer_says_the_server_gave_none()
+    {
+        var german = L.German;
+        L.German = false;
+        try
+        {
+            Assert.StartsWith("Stopped: the server gave no answer.",
+                ModelValuesWindow.Done(ModelValueStop.ConnectionLost, 0, 0, 0, ModelValues.NoAnswer, 1));
+            Assert.StartsWith("Stopped: the connection to the server was lost.",
+                ModelValuesWindow.Done(ModelValueStop.ConnectionLost, 0, 0, 1, "the connection to the server was lost", 0));
+        }
+        finally { L.German = german; }
+    }
+
     // Cleanup 2026-12-01 (model-to-plant M4): closed while writing, the result was lost; the window waits for it.
     [Fact]
     public void The_window_stays_open_while_writing()

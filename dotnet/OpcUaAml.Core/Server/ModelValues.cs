@@ -263,6 +263,7 @@ public static class ModelValues
                 if (answers[k] is { } answer) written[asked[k]] = answer;
             var refused = false;
             var lost = false;
+            var notSent = false;
             for (var k = 0; k < chunk.Count; k++)
             {
                 var row = chunk[k];
@@ -272,14 +273,18 @@ public static class ModelValues
                 each?.Invoke(row, result);
                 refused |= !result.Good && !result.Unknown && !result.NotSent;
                 lost |= result.Unknown || result.NotSent;
+                notSent |= result.NotSent;
             }
             // No answer, or not sent: the connection is gone, and what follows would not be sent either.
-            if (lost) return Stopped(i + chunk.Count, ModelValueStop.ConnectionLost, "the connection to the server was lost");
+            if (lost) return Stopped(i + chunk.Count, ModelValueStop.ConnectionLost, notSent ? "the connection to the server was lost" : NoAnswer);
             // The rows sent in the same request as a refusal are written; those after it are not attempted.
             if (refused && stopAtFirstRefusal && i + chunk.Count < rows.Count) return Stopped(i + chunk.Count, ModelValueStop.Refused);
         }
         return new ModelValueWriteReport(results, [], ModelValueStop.None);
     }
+
+    /// <summary>Why writing stopped when values got no answer and none was found not sent: the connection may still be up (final review, M5).</summary>
+    public const string NoAnswer = "no answer from the server";
 
     /// <summary>The most values written in one request.</summary>
     internal const int ChunkSize = 100;

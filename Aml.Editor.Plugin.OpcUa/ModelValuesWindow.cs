@@ -301,6 +301,9 @@ public sealed class ModelValuesWindow : Window
     /// <summary>What the footer says once written: how many written, refused and not attempted, and why it stopped.</summary>
     internal static string Done(ModelValueStop stopped, int written, int refused, int notAttempted, string? problem = null, int unanswered = 0) => stopped switch
     {
+        ModelValueStop.ConnectionLost when problem == ModelValues.NoAnswer =>
+            L.T("Stopped: the server gave no answer. Wrote {0} value(s) into the plant, {1} refused, {2} without an answer, {3} not sent.",
+                written, refused, unanswered, notAttempted),
         ModelValueStop.ConnectionLost => L.T("Stopped: the connection to the server was lost. Wrote {0} value(s) into the plant, {1} refused, {2} without an answer, {3} not sent.",
             written, refused, unanswered, notAttempted),
         ModelValueStop.None when notAttempted == 0 => L.T("Wrote {0} value(s) into the plant, {1} refused.", written, refused),
