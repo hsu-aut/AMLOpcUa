@@ -208,6 +208,13 @@ public sealed class BoundValuePlan
         return new BoundValuePlan(servers, order, parts);
     }
 
+    /// <summary>
+    /// Whether every server asked could be planned for completely: none failed, and every browse path and alias was
+    /// resolved. A plan that is not complete is no plan to keep: the server may have the node a moment later (a PLC after
+    /// a download), while the document stays as it is (review 2026-12-03, I2).
+    /// </summary>
+    public bool Complete => _refused == null && _parts.All(p => p == null || (p.Failure == null && p.Problems.Count == 0));
+
     /// <summary>Whether this plan was made for these servers, each as reachable as now; else a read needs a new one.</summary>
     public bool Fits(IReadOnlyList<(UaClient Client, string Name)> servers) =>
         servers.Count == _servers.Count

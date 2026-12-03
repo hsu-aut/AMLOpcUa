@@ -278,4 +278,38 @@ public class LargePlantPluginTests
             Assert.Empty(window.Plan.Proposals);
         });
     }
+
+    // Review 2026-12-03 (P3, I2): a plan with a browse path the server could not resolve was kept until the document changed,
+    // so after the PLC got the node (a download, a restart) the page went on without the value.
+    [Fact]
+    public void A_live_page_plan_with_a_browse_path_not_resolved_is_taken_again_at_the_next_request()
+    {
+        var document = LargePlant.Document(1, 10, bound: 5, limitEvery: 0);
+        var station = Station(document, 1);
+        var later = station.InternalElement.Append("Later");
+        later.Attribute.Append("Value");
+        var nodeId = later.Attribute.Append(AnnexANodeId.AttributeName);
+        var root = nodeId.Attribute.Append("RootNodeId");
+        root.Attribute.Append("NamespaceUri").Value = LargePlant.NamespaceUri;
+        root.Attribute.Append("NumericId").Value = LargePlant.Station(1).Identifier;
+        var target = nodeId.Attribute.Append("BrowsePath").Attribute.Append("Elements").Attribute.Append("0").Attribute.Append("TargetName");
+        target.Attribute.Append("NamespaceUri").Value = LargePlant.NamespaceUri;
+        target.Attribute.Append("Name").Value = "NotThereYet";
+        Run(1, 10, document, async (plugin, _) =>
+        {
+            var page = await plugin.StartLivePageAsync(0, false);
+            using var http = new System.Net.Http.HttpClient();
+            async Task Ask()
+            {
+                await Task.Delay(1200);
+                await http.GetStringAsync($"http://127.0.0.1:{page.Port}/values?t={page.Token}");
+            }
+
+            await Ask();
+            await Ask();
+
+            Assert.Equal(2, plugin.PagePlansMade);
+            await plugin.StopLivePageAsync();
+        });
+    }
 }

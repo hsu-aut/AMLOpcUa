@@ -79,7 +79,8 @@ public partial class OpcUaPlugin
             var plan = await BoundValuePlan.PrepareAsync(document, servers, element, ct);
             ct.ThrowIfCancellationRequested();
             Made++;
-            _kept = (changes, document, element, plan);
+            // One with a server that failed or a browse path not resolved is taken again at the next read.
+            _kept = plan.Complete ? (changes, document, element, plan) : null;
             return plan;
         }
     }
