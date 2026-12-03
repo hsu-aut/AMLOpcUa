@@ -59,13 +59,13 @@ public static partial class AnnexAInverse
                 foreach (var f in dt.Elements(_caex + "Attribute").Where(a => Attr(a, "StructureFieldDefinition") != null))
                 {
                     var def = Attr(f, "StructureFieldDefinition")!;
-                    var (fieldType, _) = DataTypeOf(f);
+                    var fieldType = DataTypeOf(f).Type ?? MetaModelFieldType(f);
                     var field = new XElement(Ua + "Field", new XAttribute("Name", Name(f)));
                     if (fieldType != null) field.Add(new XAttribute("DataType", Text(fieldType)));
                     if (Value(def, "ValueRank") is { } vr && vr != "-1") field.Add(new XAttribute("ValueRank", vr));
                     if (Dimensions(Attr(def, "ArrayDimensions")) is { Length: > 0 } ad) field.Add(new XAttribute("ArrayDimensions", ad));
                     if (Value(def, "IsOptional") == "true") field.Add(new XAttribute("IsOptional", "true"));
-                    if (Value(def, "AllowSubTypes") == "true") field.Add(new XAttribute("AllowSubTypes", "true"));
+                    if (AllowSubTypes(def)) field.Add(new XAttribute("AllowSubTypes", "true"));
                     if ((Localized(def, "Description") ?? Localized(f, "Description")) is { Length: > 0 } fd) field.Add(new XElement(Ua + "Description", fd));
                     definition.Add(field);
                 }

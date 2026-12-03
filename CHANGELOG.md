@@ -135,6 +135,26 @@ minor versions.
   - A BrowseName that starts with a digit (Pumps `1XPhase` and `2XPhase`,
     IRDI) had no SymbolicName, and the compiler derived the same one for
     two nodes; the inverse writes the one the models write (`S1XPhase`).
+- The inverse of Annex A on the libraries the OPC Foundation publishes (Opc2Aml
+  1.2.9336): it read the empty ArrayDimensions list that version writes into
+  every field definition as `ArrayDimensions="0"`, and the flag `AllowSubtypes`,
+  spelled so there, not at all. Fields Annex A types with a class of the meta
+  model (BuiltInType, AttributeId, ExplicitNodeId: UA i=15488, i=14273, i=537)
+  were written without their DataType; they get Byte, IntegerId and NodeId.
+- `uaaml roundtrip`, the split "lost on the way into AML / by the inverse": the
+  set of NodeIds in the AML kept the base model's with their namespace, the
+  comparison writes them bare, so every loss of the UA base model counted as
+  lost on the way into AML. What an element in AML does not have
+  (ArrayDimensions of a VariableType, ValueRank and IsAbstract the OPC
+  Foundation's libraries leave out, a structure field Opc2Aml left out because
+  it is called NodeId) counts as lost on the way into AML now, not as lost by
+  the inverse. The comparison takes a field's DataType `i=24` and Value -1 as
+  the schema's defaults where they are not written, and names a TypeId of the
+  base model by its DataType also where the file lacks the encoding node.
+  Chain C of the UA base model keeps 530 facts more (511 values, mostly
+  Arguments, and 19 fields); of its losses none but Documentation is the
+  inverse's. In the 146 NodeSets 32 fields more are kept (BaseDataType written
+  as `i=24`).
 - `uaaml roundtrip`: the null round trip (`--null`) read the written NodeSet
   back without text of white space, so a String of a line break and spaces
   (ADI, CNC and others) or an EUInformation with such a Description (DEXPI)

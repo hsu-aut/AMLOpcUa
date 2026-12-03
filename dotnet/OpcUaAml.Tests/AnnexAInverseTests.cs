@@ -359,6 +359,77 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
     }
 
     [Fact]
+    public void The_NodeIds_in_the_AML_are_written_as_the_comparison_writes_them()
+    {
+        // The comparison writes the base model's NodeIds bare ("i=85"); the set kept
+        // "nsu=http://opcfoundation.org/UA/;i=85", so for the base model every lost
+        // fact counted as never carried into AML.
+        var ids = AnnexAInverse.NodeIdsIn(di.Result.Document.CAEXFile.Node);
+
+        Assert.Contains("i=85", ids);
+        Assert.DoesNotContain("nsu=http://opcfoundation.org/UA/;i=85", ids);
+        Assert.Contains(ids, id => id.StartsWith("nsu=" + Fixtures.DiUri + ";", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Fields_Annex_A_types_with_classes_of_the_meta_model_come_back_with_their_types()
+    {
+        // The base model's BuiltInType fields (Byte, OPC 10000-83 A.3.6) and
+        // AttributeId fields (IntegerId) have the meta model's BuiltInType and
+        // AttributeId enumerations as type, and RelativePathElement's
+        // ReferenceTypeId has ExplicitNodeId; the inverse wrote the fields
+        // without a type.
+        var nodeSet = Back("urn:test:fieldtypes", """
+            <UADataType NodeId="ns=1;i=3000" BrowseName="1:Described">
+              <DisplayName>Described</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=22</Reference></References>
+              <Definition Name="1:Described">
+                <Field Name="Kind" DataType="i=3" />
+                <Field Name="Attribute" DataType="i=288" />
+                <Field Name="Reference" DataType="i=17" />
+              </Definition>
+            </UADataType>
+            """,
+            document =>
+            {
+                var caex = document.CAEXFile.Node.Name.Namespace;
+                var type = document.CAEXFile.Node.Descendants(caex + "AttributeType").Single(t => (string?)t.Attribute("Name") == "Described");
+                foreach (var (field, meta) in new[] { ("Kind", "BuiltInType"), ("Attribute", "AttributeId"), ("Reference", "ExplicitNodeId") })
+                    type.Elements(caex + "Attribute").Single(a => (string?)a.Attribute("Name") == field)
+                        .SetAttributeValue("RefAttributeType", "ATL_OpcAmlMetaModel/" + meta);
+            });
+
+        var fields = ByBrowseName(nodeSet, "1:Described").Element(Ua + "Definition")!.Elements(Ua + "Field")
+            .ToDictionary(f => (string)f.Attribute("Name")!, f => (string?)f.Attribute("DataType"));
+        Assert.Equal("i=3", fields["Kind"]);
+        Assert.Equal("i=288", fields["Attribute"]);
+        Assert.Equal("i=17", fields["Reference"]);
+    }
+
+    [Fact]
+    public void The_OPC_Foundations_AML_comes_back_without_empty_array_dimensions_and_with_AllowSubTypes()
+    {
+        // Opc2Aml 1.2.9336, the version of the libraries the OPC Foundation
+        // publishes, writes a full StructureField below every field: an
+        // ArrayDimensions list with one UInt32 without a value, and the flag as
+        // AllowSubtypes. The inverse read the empty list as ArrayDimensions="0"
+        // and looked for AllowSubTypes only.
+        const string fxData = "http://opcfoundation.org/UA/FX/Data/";
+        var document = OpcUaAml.Import.NodeSetImporter.ReadContainer(Fixtures.Path("uafx", "opc.ua.fx.data.nodeset2.xml.amlx"));
+        var nodeSet = NodeSetExporter.Export(document, new NodeSetExportOptions { Mode = ExportMode.AnnexAInverse, NamespaceUri = fxData });
+        var original = XDocument.Load(Fixtures.Path("uafx", "opc.ua.fx.data.nodeset2.xml"));
+
+        static IEnumerable<(string Type, string Field, XElement Element)> Fields(XDocument d) =>
+            d.Root!.Elements(Ua + "UADataType").SelectMany(t => t.Element(Ua + "Definition")?.Elements(Ua + "Field")
+                .Select(f => (((string)t.Attribute("BrowseName")!).Split(':').Last(), (string)f.Attribute("Name")!, f)) ?? []);
+        var withDimensions = Fields(original).Where(f => f.Element.Attribute("ArrayDimensions") != null).Select(f => (f.Type, f.Field)).ToHashSet();
+        Assert.All(Fields(nodeSet).Where(f => f.Element.Attribute("ArrayDimensions") != null), f => Assert.Contains((f.Type, f.Field), withDimensions));
+        var allowSubTypes = Fields(nodeSet).Where(f => (string?)f.Element.Attribute("AllowSubTypes") == "true").Select(f => f.Field).ToList();
+        Assert.Contains("CommunicationLinks", allowSubTypes);
+        Assert.Contains("Parameter", allowSubTypes);
+    }
+
+    [Fact]
     public void A_declaration_of_another_model_is_referenced_not_written()
     {
         // Powertrain: DeviceTypeImage of the model holds DI's <ImageIdentifier>

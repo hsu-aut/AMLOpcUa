@@ -94,6 +94,29 @@ public static class InverseAnalysis
                 .Select(a => AnnexAInverse.NodeIdsIn(a.Parent!.Parent!).FirstOrDefault())
                 .OfType<string>())
             .ToHashSet(StringComparer.Ordinal);
+        // Attributes Opc2Aml writes for some nodes only: no ArrayDimensions for a VariableType,
+        // and the OPC Foundation's libraries (Opc2Aml 1.2.9336) no ValueRank for a VariableType
+        // and no IsAbstract for a DataType. What the element does not have was not carried.
+        var withAttribute = new[] { "ArrayDimensions", "ValueRank", "IsAbstract" }
+            .ToDictionary(n => "/@" + n, n => AnnexAInverse.NodesWithAttribute(aml, n), StringComparer.Ordinal);
+        // A structure whose fields the AML does not all carry: a field called NodeId meets the
+        // class's NodeId attribute and Opc2Aml leaves it out (UA i=382, i=598); the fields after
+        // it then compare at other positions.
+        var amlFields = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var definition in aml.Descendants(aml.Name.Namespace + "Attribute").Where(a => (string?)a.Attribute("Name") == "StructureFieldDefinition"))
+            if (definition.Parent?.Parent is { } type && AnnexAInverse.NodeIdsIn(type).FirstOrDefault() is { } typeId)
+            {
+                if (!amlFields.TryGetValue(typeId, out var names)) amlFields[typeId] = names = new HashSet<string>(StringComparer.Ordinal);
+                names.Add((string?)definition.Parent.Attribute("Name") ?? "");
+            }
+        var fieldsLeftOut = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (key, value) in left)
+        {
+            var at = key.IndexOf("/definition/field[", StringComparison.Ordinal);
+            if (at < 5) continue;
+            var typeNode = key[5..at];
+            if (amlFields.TryGetValue(typeNode, out var names) && !names.Contains(value.Split(' ')[0])) fieldsLeftOut.Add(typeNode);
+        }
         var totals = Kinds.Select(k => (k.Name, Total: 0, Kept: 0, Lost: new List<string>(), NotInAml: 0)).ToArray();
 
         foreach (var (key, value) in left)
@@ -125,6 +148,8 @@ public static class InverseAnalysis
                              // Annex A writes no Description, or no field definitions, for some DataTypes.
                              || (kindKey == "/@Description" && !withDescriptions.Contains(node))
                              || (kindKey.StartsWith("/definition", StringComparison.Ordinal) && !withDefinitions.Contains(node))
+                             || (kindKey.StartsWith("/definition/field", StringComparison.Ordinal) && fieldsLeftOut.Contains(node))
+                             || (withAttribute.TryGetValue(kindKey, out var nodes) && !nodes.Contains(node))
                              // A field that only lost its description: Annex A keeps none for option bits.
                              || (kindKey.StartsWith("/definition/field", StringComparison.Ordinal) && other != null
                                  && System.Text.RegularExpressions.Regex.Replace(value, " description=.*$", "") == other);

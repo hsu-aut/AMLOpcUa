@@ -22,8 +22,8 @@ public static partial class AnnexAInverse
                 node.Add(new XAttribute("DataType", Text(dataType)));
             var valueRank = Value(e, "ValueRank");
             if (valueRank != null && valueRank != "-1") node.Add(new XAttribute("ValueRank", valueRank));
-            if (Attr(e, "ArrayDimensions") is { } dims && dims.Elements(_caex + "Attribute").Any())
-                node.Add(new XAttribute("ArrayDimensions", string.Join(",", dims.Elements(_caex + "Attribute").Select(d => (string?)d.Element(_caex + "Value") ?? "0"))));
+            if (Dimensions(Attr(e, "ArrayDimensions")) is { Length: > 0 } dims)
+                node.Add(new XAttribute("ArrayDimensions", dims));
             if (value != null && Referenced(e, value) is { } target)
                 node.Add(new XElement(Ua + "Value", new XElement(Types + "NodeId", new XElement(Types + "Identifier", Text(Assign(target))))));
             else if (value != null && ValueXml(value) is { } xml) node.Add(new XElement(Ua + "Value", xml));
@@ -295,7 +295,7 @@ public static partial class AnnexAInverse
             var seen = new HashSet<XElement>();
             for (var t = type; t != null && seen.Add(t); t = Resolve((string?)t.Attribute("RefAttributeType")))
                 if (t.Elements(_caex + "Attribute").FirstOrDefault(f => Name(f) == field) is { } definition)
-                    return Value(Attr(definition, "StructureFieldDefinition"), "AllowSubTypes") == "true";
+                    return AllowSubTypes(Attr(definition, "StructureFieldDefinition"));
             return false;
         }
 
@@ -307,13 +307,39 @@ public static partial class AnnexAInverse
             return false;
         }
 
-        /// <summary>An ArrayDimensions list attribute as the comma separated NodeSet form.</summary>
+        /// <summary>
+        /// An ArrayDimensions list attribute as the comma separated NodeSet form.
+        /// Opc2Aml 1.2.9336, which made the libraries the OPC Foundation publishes,
+        /// writes the list into every StructureFieldDefinition with one UInt32 and
+        /// no value; an item without a value is that placeholder, not a dimension,
+        /// and a list of placeholders only is no ArrayDimensions.
+        /// </summary>
         private string? Dimensions(XElement? list)
         {
             if (list == null) return null;
-            var items = list.Elements(_caex + "Attribute").Select(d => (string?)d.Element(_caex + "Value") ?? "0").ToList();
-            return items.Count > 0 ? string.Join(",", items) : (string?)list.Element(_caex + "Value");
+            var items = list.Elements(_caex + "Attribute").Select(d => (string?)d.Element(_caex + "Value")).ToList();
+            if (items.Count == 0) return (string?)list.Element(_caex + "Value");
+            return items.All(v => v == null) ? null : string.Join(",", items.Select(v => v ?? "0"));
         }
+
+        /// <summary>The field flag; Opc2Aml 1.2.9336 spells it AllowSubtypes, ours AllowSubTypes.</summary>
+        private bool AllowSubTypes(XElement? definition) =>
+            Value(definition, "AllowSubTypes") == "true" || Value(definition, "AllowSubtypes") == "true";
+
+        /// <summary>
+        /// The type of a field Annex A gives a class of the meta model instead of
+        /// its DataType: a BuiltInType field (Byte, OPC 10000-83 A.3.6), an
+        /// AttributeId field (IntegerId) and RelativePathElement's ReferenceTypeId
+        /// (ExplicitNodeId for a NodeId), all in the base model.
+        /// </summary>
+        private static UaNodeAddress? MetaModelFieldType(XElement field) =>
+            ((string?)field.Attribute("RefAttributeType") is { } path ? PathKey(path) : null) switch
+            {
+                "ATL_OpcAmlMetaModel/BuiltInType" => UaId(3),
+                "ATL_OpcAmlMetaModel/AttributeId" => UaId(288),
+                "ATL_OpcAmlMetaModel/ExplicitNodeId" => UaId(17),
+                _ => null,
+            };
 
         private XElement? EnumScalar(XElement attribute, Dictionary<string, string> values)
         {

@@ -145,6 +145,20 @@ counts as none. The facts of a model are those of its own namespace; for the
 base model, whose NodeIds carry no namespace URI, those without one (until
 2026-12-03 the base model itself counted no facts).
 
+A field of a DataType definition compares with the defaults UANodeSet.xsd gives
+it: DataType `i=24` and Value -1 where not written, as ValueRank -1. A TypeId
+of the base model names its DataType and encoding also where the file lacks
+the encoding node (a NodeSet of the base model written without encodings);
+the bundled UA NodeSet gives the name. The split "lost on the way into AML /
+by the inverse" takes the base model's NodeIds in the AML as the comparison
+writes them, bare (before `fix/inverse-mc`, every loss of the base model counted
+as lost on the way into AML), and puts down to the way into AML what the
+element in AML does not have: ArrayDimensions, ValueRank or IsAbstract it was
+written without (Opc2Aml writes no ArrayDimensions for a VariableType; the
+OPC Foundation's libraries no ValueRank for a VariableType and no IsAbstract
+for a DataType), and the fields of a structure of which Opc2Aml left one out (a
+field called NodeId meets the class's NodeId attribute: UA i=382, i=598).
+
 Two losses the import now names rather than leaves to be discovered: a child
 that hangs off its type only through `Organizes` or a reference type the model
 defines itself (DI has two, AutoID two, 122 in the corpus, each taking its

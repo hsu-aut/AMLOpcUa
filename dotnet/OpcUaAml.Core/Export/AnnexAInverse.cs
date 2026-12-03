@@ -125,12 +125,19 @@ public static partial class AnnexAInverse
         return result;
     });
 
-    /// <summary>The NodeIds of all nodes an Annex A document carries as elements or classes.</summary>
+    /// <summary>
+    /// The NodeIds of all nodes an Annex A document carries as elements or
+    /// classes, written as the comparison writes them: those of the base model
+    /// bare ("i=85"), as the other sets here.
+    /// </summary>
     public static IReadOnlySet<string> NodeIdsIn(XElement caexRoot) =>
         caexRoot.DescendantsAndSelf()
             .Where(e => e.Name.LocalName is "InternalElement" or "SystemUnitClass" or "AttributeType" or "InterfaceClass" or "RoleClass")
-            .Select(Writer.NodeIdOf).Where(id => id != null).Select(id => id!.ToString())
+            .Select(Writer.NodeIdOf).Where(id => id != null).Select(id => Compared(id!))
             .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>A NodeId as NodeSetComparer writes it: the base model's without its namespace.</summary>
+    private static string Compared(UaNodeAddress id) => id.NamespaceUri == UaUri ? id.ToString()[(UaUri.Length + 5)..] : id.ToString();
 
     /// <summary>
     /// The references an Annex A document carries at all, as "node|referenceType"

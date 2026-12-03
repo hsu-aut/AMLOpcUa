@@ -395,6 +395,142 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
     }
 
     [Fact]
+    public void A_fact_of_the_base_model_the_AML_carries_is_lost_by_the_inverse_when_lost()
+    {
+        // The comparison writes the base model's NodeIds bare, the set of NodeIds in
+        // the AML kept "nsu=http://opcfoundation.org/UA/;": for the base model every
+        // lost fact counted as lost on the way into AML.
+        const string ua = """
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+              <Models><Model ModelUri="http://opcfoundation.org/UA/" Version="1.05.07" PublicationDate="2026-07-30T00:00:00Z" /></Models>
+              <UAObjectType NodeId="i=61" BrowseName="FolderType">
+                <DisplayName>DISPLAY</DisplayName>
+                <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+              </UAObjectType>
+            </UANodeSet>
+            """;
+        var aml = XElement.Parse("""
+            <CAEXFile xmlns="http://www.dke.de/CAEX">
+              <SystemUnitClassLib Name="SUC_http://opcfoundation.org/UA/">
+                <SystemUnitClass Name="FolderType" ID="nsu%3Dhttp%3A%2F%2Fopcfoundation.org%2FUA%2F%3Bi%3D61" />
+              </SystemUnitClassLib>
+            </CAEXFile>
+            """);
+
+        var criteria = InverseAnalysis.Analyze(XDocument.Parse(ua.Replace("DISPLAY", "FolderType")), aml, XDocument.Parse(ua.Replace("DISPLAY", "Folder")), NodeSetInfo.UaNamespace);
+
+        var displayName = criteria.Single(c => c.Name == "DisplayName kept");
+        Assert.Equal(1, displayName.Total - displayName.Kept);
+        Assert.Contains(displayName.LostExamples, e => e.StartsWith("i=61/@DisplayName", StringComparison.Ordinal));
+    }
+
+    /// <summary>Chain C over a NodeSet of <see cref="NoiseUri"/> made of <paramref name="nodes"/>.</summary>
+    private static RoundtripReport ChainCOf(string nodes)
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-chainc-").FullName;
+        try
+        {
+            var file = Path.Combine(folder, "Noise.NodeSet2.xml");
+            File.WriteAllText(file, $"""
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>{NoiseUri}</Uri></NamespaceUris>
+                  <Models><Model ModelUri="{NoiseUri}" Version="1.0.0" PublicationDate="2026-12-03T00:00:00Z">
+                    <RequiredModel ModelUri="http://opcfoundation.org/UA/" /></Model></Models>
+                {nodes}
+                </UANodeSet>
+                """);
+            return RoundtripRunner.UaAmlUaInverse(file, NodeSetCatalog.Create(Array.Empty<string>()));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void What_the_AML_does_not_carry_is_not_put_down_to_the_inverse()
+    {
+        // UA i=2164, i=12047: Opc2Aml writes no ArrayDimensions for a VariableType.
+        // UA i=382, i=598: a field called NodeId meets the class's NodeId attribute,
+        // and Opc2Aml leaves the field out. Both were counted as lost by the inverse.
+        var report = ChainCOf("""
+            <UAVariableType NodeId="ns=1;i=2000" BrowseName="1:ListType" DataType="i=6" ValueRank="1" ArrayDimensions="0">
+              <DisplayName>ListType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=63</Reference></References>
+            </UAVariableType>
+            <UADataType NodeId="ns=1;i=3000" BrowseName="1:DeleteItem">
+              <DisplayName>DeleteItem</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=22</Reference></References>
+              <Definition Name="1:DeleteItem">
+                <Field Name="NodeId" DataType="i=17" />
+                <Field Name="DeleteTarget" DataType="i=1" />
+              </Definition>
+            </UADataType>
+            """);
+
+        Assert.True(report.Completed, report.Error);
+        var dims = report.Criteria.Single(c => c.Name == "ValueRank and ArrayDimensions kept");
+        Assert.True(dims.Total > dims.Kept, "the ArrayDimensions are lost");
+        Assert.Empty(dims.LostExamples);
+        Assert.Empty(report.Criteria.Single(c => c.Name == "DataType definitions kept (per field)").LostExamples);
+    }
+
+    [Fact]
+    public void A_field_compares_with_the_defaults_the_schema_gives_it()
+    {
+        // UANodeSet.xsd: a field's DataType is i=24 (BaseDataType) and its Value -1
+        // unless written. The inverse writes DataType="i=24"; most models leave it out.
+        static XDocument With(string field) => XDocument.Parse($"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+              <NamespaceUris><Uri>{NoiseUri}</Uri></NamespaceUris>
+              <UADataType NodeId="ns=1;i=3000" BrowseName="1:Pair">
+                <DisplayName>Pair</DisplayName>
+                <Definition Name="1:Pair">{field}</Definition>
+              </UADataType>
+            </UANodeSet>
+            """);
+
+        var comparer = new OpcUaAml.Compare.NodeSetComparer();
+        var left = comparer.Flatten(With("""<Field Name="Value" />"""));
+        var right = comparer.Flatten(With("""<Field Name="Value" DataType="i=24" Value="-1" />"""));
+
+        var key = $"node:nsu={NoiseUri};i=3000/definition/field[0]";
+        Assert.Equal(left[key], right[key]);
+    }
+
+    [Fact]
+    public void A_TypeId_of_the_base_model_names_its_DataType_also_where_the_file_lacks_the_encoding()
+    {
+        // The UA NodeSet holds Argument's encoding i=297, so its Arguments compare as
+        // "encoding of i=296: Default XML"; a NodeSet written without that node kept
+        // "i=297", and some 500 values of the base model (Arguments) counted as lost.
+        static XDocument With(string encoding) => XDocument.Parse($"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+              {encoding}
+              <UAVariable NodeId="i=11490" BrowseName="InputArguments" DataType="i=296" ValueRank="1">
+                <DisplayName>InputArguments</DisplayName>
+                <Value><ListOfExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><ExtensionObject>
+                  <TypeId><Identifier>i=297</Identifier></TypeId>
+                  <Body><Argument><Name>SubscriptionId</Name><DataType><Identifier>i=7</Identifier></DataType><ValueRank>-1</ValueRank><ArrayDimensions /></Argument></Body>
+                </ExtensionObject></ListOfExtensionObject></Value>
+              </UAVariable>
+            </UANodeSet>
+            """);
+
+        var comparer = new OpcUaAml.Compare.NodeSetComparer();
+        var left = comparer.Flatten(With("""
+            <UAObject NodeId="i=297" BrowseName="Default XML">
+              <DisplayName>Default XML</DisplayName>
+              <References><Reference ReferenceType="i=38" IsForward="false">i=296</Reference></References>
+            </UAObject>
+            """));
+        var right = comparer.Flatten(With(""));
+
+        Assert.Equal(left["node:i=11490/@Value"], right["node:i=11490/@Value"]);
+        Assert.Contains("encoding of i=296", right["node:i=11490/@Value"]);
+    }
+
+    [Fact]
     public void The_load_check_can_check_the_original_as_well()
     {
         // A NodeSet that does not load as published is no finding of the round trip.

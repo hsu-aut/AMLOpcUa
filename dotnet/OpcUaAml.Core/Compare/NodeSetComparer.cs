@@ -93,10 +93,14 @@ public sealed class NodeSetComparer
                 var (dataType, encoding) = forward ? (self, other) : (other, self);
                 encodings.TryAdd(encoding, $"encoding of {dataType}: {browseNames.GetValueOrDefault(encoding)}");
             }
+        // A TypeId of the base model whose encoding node the file does not hold (a NodeSet
+        // of the base model written without its encodings) is named as the base model names
+        // it; the base model's NodeIds are fixed.
         string ValueNodeId(string raw)
         {
             var id = ctx.NodeId(raw);
-            return encodings.TryGetValue(id, out var encoding) ? encoding : id;
+            return encodings.TryGetValue(id, out var encoding) ? encoding
+                : BaseModelEncodings.Value.TryGetValue(id, out var known) ? known : id;
         }
 
         foreach (var node in nodes)
@@ -121,12 +125,13 @@ public sealed class NodeSetComparer
                 var i = 0;
                 foreach (var field in definition.Elements(Ua + "Field"))
                 {
-                    var dataType = (string?)field.Attribute("DataType");
+                    // UANodeSet.xsd: a field's DataType is i=24 and its Value -1 where not written.
+                    var dataType = ctx.NodeId((string?)field.Attribute("DataType") ?? "i=24");
                     facts[$"{p}/definition/field[{i++}]"] = string.Join(" ", new[]
                     {
                         (string?)field.Attribute("Name"),
-                        dataType == null ? null : "type=" + ctx.NodeId(dataType),
-                        Named(field, "ValueRank", "-1"), Named(field, "ArrayDimensions", "0"), Named(field, "Value", null),
+                        dataType == "i=24" ? null : "type=" + dataType,
+                        Named(field, "ValueRank", "-1"), Named(field, "ArrayDimensions", "0"), Named(field, "Value", "-1"),
                         Named(field, "IsOptional", "false"),
                         Texts(field, "Description") is { } d ? "description=" + d : null,
                     }.Where(s => s != null));
@@ -153,6 +158,33 @@ public sealed class NodeSetComparer
     }
 
     /// <summary>"Name=value" of an attribute, or null when it is missing or has its default.</summary>
+    /// <summary>
+    /// The encodings of the base model's DataTypes, from the bundled UA NodeSet, as
+    /// a TypeId names them: "encoding of i=296: Default XML" for i=297.
+    /// </summary>
+    private static readonly Lazy<Dictionary<string, string>> BaseModelEncodings = new(() =>
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var file = Path.Combine(OpcUaAml.NodeSets.NodeSetCatalog.BundledFolder, "Opc.Ua.NodeSet2.xml");
+        if (!File.Exists(file)) return result;
+        try
+        {
+            var root = OpcUaAml.SafeXml.Load(file).Root!;
+            foreach (var node in root.Elements(Ua + "UAObject"))
+            {
+                var of = node.Element(Ua + "References")?.Elements(Ua + "Reference")
+                    .FirstOrDefault(r => (string?)r.Attribute("ReferenceType") is "HasEncoding" or "i=38" && (string?)r.Attribute("IsForward") == "false");
+                if (of != null && (string?)node.Attribute("NodeId") is { } id)
+                    result.TryAdd(id.Trim(), $"encoding of {of.Value.Trim()}: {(string?)node.Attribute("BrowseName")}");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or System.Xml.XmlException)
+        {
+            // Without the bundled file a TypeId compares as it is written.
+        }
+        return result;
+    });
+
     private static string? Named(XElement e, string name, string? defaultValue) =>
         (string?)e.Attribute(name) is { } v && v != defaultValue ? $"{name}={v}" : null;
 
