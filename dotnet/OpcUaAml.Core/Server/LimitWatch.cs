@@ -182,15 +182,50 @@ public sealed class LimitRow(Limit limit) : INotifyPropertyChanged
     /// <summary>How often the value went out since the watch began.</summary>
     public int Times { get; private set; }
 
+    /// <summary>The last value was Uncertain: it was judged all the same, and is marked.</summary>
+    public bool Uncertain { get; private set; }
+
+    /// <summary>The status of a Bad value, which tells nothing of the limit ("no valid value"); null while the value is usable.</summary>
+    public string? NoValidValue { get; private set; }
+
+    /// <summary>The quality of the last value the server reported.</summary>
+    public UaQuality Quality { get; private set; } = UaQuality.Good;
+
+    /// <summary>When the source gave the last value, UTC; null where the server did not say.</summary>
+    public DateTime? SourceTimestamp { get; private set; }
+
+    /// <summary>Since when the value is not current: its server's connection was lost then; null while it is.</summary>
+    public DateTime? StaleSince { get; private set; }
+
+    /// <summary>The connection to the value's server is lost: the row stays as it was, as not current since <paramref name="since"/>.</summary>
+    public void MarkStale(DateTime since)
+    {
+        if (StaleSince != null) return;
+        StaleSince = since;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>
-    /// A value the server reported. A bad one, or one that cannot tell the limit (a text for
-    /// a range), changes nothing; a value out already at the first read went out then.
+    /// A value the server reported. An Uncertain one is judged and marked; a Bad one judges
+    /// nothing and leaves the row without a valid value (its status said); one that cannot tell
+    /// the limit (a text for a range) changes nothing; a value out already at the first read went out then.
     /// </summary>
     public LimitChange Take(UaReadResult read, DateTime at)
     {
-        if (!read.Good) return LimitChange.None;
+        Quality = read.Quality;
+        SourceTimestamp = read.SourceTimestamp;
+        StaleSince = null;
+        if (read.Quality == UaQuality.Bad)
+        {
+            NoValidValue = read.Status;
+            Uncertain = false;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            return LimitChange.None;
+        }
+        NoValidValue = null;
+        Uncertain = read.Quality == UaQuality.Uncertain;
         Value = read.ValueText ?? "";
         var change = LimitChange.None;
         switch (Limit.Outside(read.Value))
@@ -329,12 +364,13 @@ public static class LimitWatch
         Csv.Line(text, separator, C(FileTexts.SavedAt), (Time(at), false));
         text.Append(Environment.NewLine);
         Csv.Line(text, separator, C(FileTexts.Since), C(FileTexts.Element), C(FileTexts.Value), C(FileTexts.Limit), C(FileTexts.State),
-            C(FileTexts.BackAt), C(FileTexts.Times), C(FileTexts.Server));
+            C(FileTexts.BackAt), C(FileTexts.Times), C(FileTexts.Server), C(FileTexts.Quality), C(FileTexts.SourceTimestamp));
         foreach (var r in rows)
             Csv.Line(text, separator, (r.Since is { } since ? Time(since) : "", false), (r.Limit.Element, false),
                 Csv.Value(r.Value, culture),
                 (t != null ? t(r.Limit.RuleParts.Format, r.Limit.RuleParts.Args.Cast<object?>().ToArray()) : r.Limit.Rule, false), C(r.Out ? FileTexts.Out : FileTexts.Back), (r.Back is { } back ? Time(back) : "", false),
-                (r.Times.ToString(CultureInfo.InvariantCulture), true), (r.Server is { Length: > 0 } own ? own : only, false));
+                (r.Times.ToString(CultureInfo.InvariantCulture), true), (r.Server is { Length: > 0 } own ? own : only, false),
+                C(FileTexts.QualityWord(r.Quality)), (FileTexts.Utc(r.SourceTimestamp), true));
         return text.ToString();
     }
 

@@ -42,6 +42,23 @@ public sealed class BindingCheckRow(InternalElementType? owner, string element, 
     public bool Good { get; private set; }
     public string Status { get; private set; } = problem == null ? "" : "Unresolved";
 
+    /// <summary>The quality of the last value the server reported.</summary>
+    public UaQuality Quality { get; private set; } = UaQuality.Good;
+
+    /// <summary>When the source gave the last value, UTC; null where the server did not say.</summary>
+    public DateTime? SourceTimestamp { get; private set; }
+
+    /// <summary>Since when the value is not current: its server's connection was lost then; null while it is.</summary>
+    public DateTime? StaleSince { get; private set; }
+
+    /// <summary>The connection to the value's server is lost: the value stays, as one not current since <paramref name="since"/>.</summary>
+    public void MarkStale(DateTime since)
+    {
+        if (StaleSince != null) return;
+        StaleSince = since;
+        Raise(null);
+    }
+
     /// <summary>When the value last changed while checking; null before its first change.</summary>
     public DateTime? Last { get; private set; }
 
@@ -71,13 +88,18 @@ public sealed class BindingCheckRow(InternalElementType? owner, string element, 
     /// </summary>
     public bool Take(UaReadResult read, DateTime at)
     {
-        var value = read.Good ? read.ValueText ?? "" : "";
+        // An Uncertain value is a value: shown, with its status.
+        var usable = read.Quality != UaQuality.Bad;
+        var value = usable ? read.ValueText ?? "" : "";
         var status = read.Good ? "Good" : read.Status;
         var change = _heard && (value != Value || read.Good != Good);
         if (read.Good) _heard = true;
         Value = value;
         Good = read.Good;
         Status = status;
+        Quality = read.Quality;
+        SourceTimestamp = read.SourceTimestamp;
+        StaleSince = null;
         if (change)
         {
             Last = at;
@@ -148,11 +170,12 @@ public static class BindingCheck
         Csv.Line(text, separator, C(FileTexts.CheckedAt), (Time(at), false));
         text.Append(Environment.NewLine);
         Csv.Line(text, separator, C(FileTexts.Checked), C(FileTexts.Element), C(FileTexts.Variable), C(FileTexts.NodeId), C(FileTexts.Value),
-            C(FileTexts.LastChange), C(FileTexts.Changes), C(FileTexts.Status), C(FileTexts.Server));
+            C(FileTexts.LastChange), C(FileTexts.Changes), C(FileTexts.Status), C(FileTexts.Server), C(FileTexts.Quality), C(FileTexts.SourceTimestamp));
         foreach (var r in rows)
             Csv.Line(text, separator, C(r.Checked ? FileTexts.Yes : FileTexts.No), (r.Element, false),
                 (r.Variable, false), (r.Address?.ToString() ?? "", false), Csv.Value(r.Value, culture), (r.Last is { } last ? Time(last) : "", false),
-                (r.Changes.ToString(CultureInfo.InvariantCulture), true), (r.Problem ?? r.Status, false), (r.Server is { Length: > 0 } own ? own : only, false));
+                (r.Changes.ToString(CultureInfo.InvariantCulture), true), (r.Problem ?? r.Status, false), (r.Server is { Length: > 0 } own ? own : only, false),
+                r.Problem != null || r.Status.Length == 0 ? ("", false) : C(FileTexts.QualityWord(r.Quality)), (FileTexts.Utc(r.SourceTimestamp), true));
         return text.ToString();
     }
 

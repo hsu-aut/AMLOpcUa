@@ -257,8 +257,8 @@ public class LimitWatchTests(DiDocument di) : IClassFixture<DiDocument>
         Assert.Equal("Server;opc.tcp://plant:4840", lines[0]);
         Assert.Equal("Saved at;2026-11-27 14:30:51", lines[1]);
         Assert.Equal("", lines[2]);
-        Assert.Equal("Since;Element;Value;Limit;State;Back at;Times;Server", lines[3]);
-        Assert.Equal("2026-11-27 14:29:51;Plant/Station/Speed;1500;allowed 0 to 3000;back;2026-11-27 14:30:02;1;opc.tcp://plant:4840", lines[4]);
+        Assert.Equal("Since;Element;Value;Limit;State;Back at;Times;Server;Quality;Source timestamp (UTC)", lines[3]);
+        Assert.Equal("2026-11-27 14:29:51;Plant/Station/Speed;1500;allowed 0 to 3000;back;2026-11-27 14:30:02;1;opc.tcp://plant:4840;good;", lines[4]);
     }
 
     // Review 2026-11-27: with several servers a row of the CSV could not be told to its server.
@@ -273,10 +273,11 @@ public class LimitWatchTests(DiDocument di) : IClassFixture<DiDocument>
         var lines = LimitWatch.ToCsv([a, b, c], ["opc.tcp://a:4840", "opc.tcp://b:4840"], DateTime.Now, CultureInfo.InvariantCulture)
             .Split(Environment.NewLine);
 
-        Assert.EndsWith(",Line A", lines[4]);
-        Assert.EndsWith(",Line B", lines[5]);
+        // The server is the third column from the end: Quality and Source timestamp (UTC) follow it (P1b).
+        Assert.Equal("Line A", lines[4].Split(',')[^3]);
+        Assert.Equal("Line B", lines[5].Split(',')[^3]);
         // Review 2026-12-02: a row of no server got the list of all of them.
-        Assert.EndsWith(",", lines[6]);
+        Assert.Equal("", lines[6].Split(',')[^3]);
     }
 
     // Review 2026-11-27: the value went through a double, "0012" became 12 and an integer above 2^53 was rounded.

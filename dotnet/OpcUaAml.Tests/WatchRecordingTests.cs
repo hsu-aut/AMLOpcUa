@@ -84,9 +84,9 @@ public class WatchRecordingTests
 
         var lines = recording.ToCsv(Invariant).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
 
-        Assert.Equal("Time;Node;NodeId;Value;Unit;Status", lines[0]);
-        Assert.Equal("2026-11-24T10:00:00.000+01:00;Speed;\"nsu=urn:plant;s=Drill/Speed\";1200.5;min⁻¹;Good", lines[1]);
-        Assert.Equal("2026-11-24T10:00:00.250+01:00;Speed;\"nsu=urn:plant;s=Drill/Speed\";;min⁻¹;BadCommunicationError", lines[2]);
+        Assert.Equal("Time;Node;NodeId;Value;Unit;Status;Quality;Source timestamp (UTC)", lines[0]);
+        Assert.Equal("2026-11-24T10:00:00.000+01:00;Speed;\"nsu=urn:plant;s=Drill/Speed\";1200.5;min⁻¹;Good;good;", lines[1]);
+        Assert.Equal("2026-11-24T10:00:00.250+01:00;Speed;\"nsu=urn:plant;s=Drill/Speed\";;min⁻¹;BadCommunicationError;bad;", lines[2]);
     }
 
     [Fact]
@@ -101,8 +101,8 @@ public class WatchRecordingTests
     // Review of 2026-11-18: in a German spreadsheet 1.5 became the 1st of May, and
     // a semicolon file opened in one column where the list separator is a comma.
     [Theory]
-    [InlineData("de-DE", "2026-11-24T10:00:00.000+01:00;Speed;\"nsu=urn:plant;s=Drill/Speed\";1200,5;min⁻¹;Good")]
-    [InlineData("en-US", "2026-11-24T10:00:00.000+01:00,Speed,nsu=urn:plant;s=Drill/Speed,1200.5,min⁻¹,Good")]
+    [InlineData("de-DE", "2026-11-24T10:00:00.000+01:00;Speed;\"nsu=urn:plant;s=Drill/Speed\";1200,5;min⁻¹;Good;good;")]
+    [InlineData("en-US", "2026-11-24T10:00:00.000+01:00,Speed,nsu=urn:plant;s=Drill/Speed,1200.5,min⁻¹,Good,good,")]
     public void The_CSV_takes_the_list_separator_and_decimal_sign_of_the_spreadsheet(string culture, string row)
     {
         var recording = new WatchRecording();
@@ -133,7 +133,7 @@ public class WatchRecordingTests
         var recording = new WatchRecording();
         recording.Add(T0, "Speed", "", Read(Speed, -2.5));
 
-        Assert.EndsWith(";-2.5;;Good", recording.ToCsv(Invariant).Split(Environment.NewLine)[1]);
+        Assert.EndsWith(";-2.5;;Good;good;", recording.ToCsv(Invariant).Split(Environment.NewLine)[1]);
     }
 
     // An Uncertain value (out of the engineering range, say) was saved without its value.

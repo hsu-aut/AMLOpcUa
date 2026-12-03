@@ -107,11 +107,32 @@ public sealed record UaBrowseItem(
     public ushort BrowseNameIndex { get; init; }
 }
 
+/// <summary>What a status says of its value (OPC 10000-4 7.39): good, usable with care, or none to use.</summary>
+public enum UaQuality { Good, Uncertain, Bad }
+
 /// <summary>The value of a variable as read, with its status.</summary>
 public sealed record UaReadResult(UaNodeAddress Address, object? Value, string? DataType, bool Good, string Status)
 {
+    private readonly UaQuality? _quality;
+
     /// <summary>The value as AML stores it: invariant culture, arrays space separated.</summary>
     public string? ValueText => ValueFormatting.ToAml(Value);
+
+    /// <summary>
+    /// Good, Uncertain (a value, to be used with care: a sensor out of its range, the last usable
+    /// value) or Bad (no value to use). Taken from <see cref="Status"/> where not given.
+    /// </summary>
+    public UaQuality Quality
+    {
+        get => _quality ?? (Good ? UaQuality.Good : Status.StartsWith("Uncertain", StringComparison.Ordinal) ? UaQuality.Uncertain : UaQuality.Bad);
+        init => _quality = value;
+    }
+
+    /// <summary>When the source (the PLC, the sensor) gave the value, UTC; null where the server does not say.</summary>
+    public DateTime? SourceTimestamp { get; init; }
+
+    /// <summary>When the server had the value, UTC; null where it does not say.</summary>
+    public DateTime? ServerTimestamp { get; init; }
 }
 
 public sealed partial class UaClient : IAsyncDisposable
@@ -600,14 +621,10 @@ public sealed partial class UaClient : IAsyncDisposable
         }
         if (request.Count > 0)
         {
-            var response = await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, request, ct).ConfigureAwait(false);
+            // The source's time and the server's: how old a value is, not when it arrived here.
+            var response = await Online.ReadAsync(null, 0, TimestampsToReturn.Both, request, ct).ConfigureAwait(false);
             for (var k = 0; k < response.Results.Count; k++)
-            {
-                var dv = response.Results[k];
-                var i = map[k];
-                results[i] = new UaReadResult(addresses[i], Portable(dv.Value, _session.NamespaceUris), dv.WrappedValue.TypeInfo?.BuiltInType.ToString(),
-                    StatusCode.IsGood(dv.StatusCode), StatusCode.LookupSymbolicId(dv.StatusCode.Code) ?? dv.StatusCode.ToString());
-            }
+                results[map[k]] = ResultOf(addresses[map[k]], response.Results[k]);
         }
         return results;
     }
@@ -667,8 +684,7 @@ public sealed partial class UaClient : IAsyncDisposable
                 // Only from the subscription verified: none while the connection is being restored.
                 if (!tracked.Accepts(monitored) || e.NotificationValue is not MonitoredItemNotification n) return;
                 var dv = n.Value;
-                onChange(new UaReadResult(captured, Portable(dv.Value, _session.NamespaceUris), dv.WrappedValue.TypeInfo?.BuiltInType.ToString(),
-                    StatusCode.IsGood(dv.StatusCode), StatusCode.LookupSymbolicId(dv.StatusCode.Code) ?? dv.StatusCode.ToString()));
+                onChange(ResultOf(captured, dv));
             };
             try
             {
@@ -779,6 +795,34 @@ public sealed partial class UaClient : IAsyncDisposable
                 throw new ArgumentException($"Unknown indirect NodeId {id}.", nameof(id));
         }
     }
+
+    /// <summary>A value as the server gave it: the value, its type, its status and quality, and its two times.</summary>
+    private UaReadResult ResultOf(UaNodeAddress address, DataValue dv) =>
+        new(address, Portable(dv.Value, _session.NamespaceUris), dv.WrappedValue.TypeInfo?.BuiltInType.ToString(),
+            StatusCode.IsGood(dv.StatusCode), StatusCode.LookupSymbolicId(dv.StatusCode.Code) ?? dv.StatusCode.ToString())
+        {
+            Quality = StatusCode.IsGood(dv.StatusCode) ? UaQuality.Good : StatusCode.IsUncertain(dv.StatusCode) ? UaQuality.Uncertain : UaQuality.Bad,
+            SourceTimestamp = Utc(dv.SourceTimestamp),
+            ServerTimestamp = Utc(dv.ServerTimestamp),
+        };
+
+    private static DateTime? Utc(DateTime t) => t == DateTime.MinValue ? null : DateTime.SpecifyKind(t, DateTimeKind.Utc);
+
+    /// <summary>
+    /// The server's clock now (Server/ServerStatus/CurrentTime), UTC: what "the last ten minutes"
+    /// of its history mean, whatever this computer's clock says.
+    /// </summary>
+    public async Task<DateTime> ServerTimeAsync(CancellationToken ct = default)
+    {
+        var read = new ReadValueIdCollection { new ReadValueId { NodeId = VariableIds.Server_ServerStatus_CurrentTime, AttributeId = Attributes.Value } };
+        var dv = (await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results[0];
+        if (!StatusCode.IsGood(dv.StatusCode) || dv.Value is not DateTime now)
+            throw new UaConnectionException($"The server gives no time: {Symbol(dv.StatusCode)}.");
+        return DateTime.SpecifyKind(now, DateTimeKind.Utc);
+    }
+
+    /// <summary>Whether the clocks of this computer and a server differ by more than a minute: worth telling.</summary>
+    public static bool ClocksDiffer(TimeSpan difference) => difference.Duration() > TimeSpan.FromSeconds(60);
 
     internal NodeId ToNodeId(UaNodeAddress address) =>
         NodeId.Parse(address.ToNodeIdString(NamespaceTable));

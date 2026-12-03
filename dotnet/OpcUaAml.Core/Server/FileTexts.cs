@@ -18,7 +18,8 @@ public static class FileTexts
         Checked = "Checked", CheckedAt = "Checked at", SavedAt = "Saved at", LastChange = "Last change", Changes = "Changes", BackAt = "Back at",
         Change = "Change", Before = "Before ({0})", After = "After ({0})", StatusBefore = "Status before", StatusAfter = "Status after",
         Yes = "yes", No = "no", Out = "out", Back = "back",
-        Changed = "changed", Added = "added", Missing = "missing", NotRead = "not read", Same = "same";
+        Changed = "changed", Added = "added", Missing = "missing", NotRead = "not read", Same = "same",
+        Quality = "Quality", SourceTimestamp = "Source timestamp (UTC)", QualityGood = "good", QualityUncertain = "uncertain", QualityBad = "bad";
 
     // The security report (Markdown); the marks (#, -, |) are added around them.
     public const string SecurityTitle = "Security check of {0}",
@@ -48,6 +49,7 @@ public static class FileTexts
         HistoryStopped, HistoryUntimed,
         Server, Element, Variable, NodeId, Value, Status, Time, Unit, Node, Attribute, Limit, State, Since, Times, Checked, CheckedAt, SavedAt,
         LastChange, Changes, BackAt, Change, Before, After, StatusBefore, StatusAfter, Yes, No, Out, Back, Changed, Added, Missing, NotRead, Same,
+        Quality, SourceTimestamp, QualityGood, QualityUncertain, QualityBad,
         SecurityTitle, SecurityChecked, SecurityApplication, SecurityDiscovery, SecurityResult, SecurityEndpoints, SecurityMode, SecurityPolicyColumn,
         SecurityUsers, SecurityUrl, SecurityCertificate, SecuritySubject, SecurityIssuer, SecuritySelfSigned, SecurityValid, SecuritySignature,
         SecurityNames, SecurityThumbprint, SecurityFindings, SecurityNone, SecurityRule, SecuritySeverity, SecurityWhere, SecurityFinding,
@@ -60,4 +62,16 @@ public static class FileTexts
 
     /// <summary>A cell of a CSV header or a word: <paramref name="text"/> through <paramref name="t"/>.</summary>
     internal static (string, bool) Cell(Func<string, object?[], string>? t, string text, params object?[] args) => (T(t, text, args), false);
+
+    /// <summary>A quality as the CSV files write it.</summary>
+    public static string QualityWord(UaQuality quality) => quality switch
+    {
+        UaQuality.Good => QualityGood,
+        UaQuality.Uncertain => QualityUncertain,
+        _ => QualityBad,
+    };
+
+    /// <summary>A source timestamp as the CSV files write it: ISO 8601, UTC; empty where there is none.</summary>
+    public static string Utc(DateTime? time) =>
+        time is { } t ? t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) : "";
 }

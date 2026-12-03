@@ -26,7 +26,7 @@ public class FileTextsTests
 
         Assert.Equal("«Server»,opc.tcp://plant:4840", lines[0]);
         Assert.StartsWith("«Checked at»,", lines[1]);
-        Assert.Equal("«Checked»,«Element»,«Variable»,«NodeId»,«Value»,«Last change»,«Changes»,«Status»,«Server»", lines[3]);
+        Assert.Equal("«Checked»,«Element»,«Variable»,«NodeId»,«Value»,«Last change»,«Changes»,«Status»,«Server»,«Quality»,«Source timestamp (UTC)»", lines[3]);
         Assert.StartsWith("«yes»,", lines[4]);
     }
 
@@ -38,7 +38,7 @@ public class FileTextsTests
 
         var lines = LimitWatch.ToCsv([row], ["opc.tcp://plant:4840"], new DateTime(2026, 12, 2), CultureInfo.InvariantCulture, Mark).Split(Environment.NewLine);
 
-        Assert.Equal("«Since»,«Element»,«Value»,«Limit»,«State»,«Back at»,«Times»,«Server»", lines[3]);
+        Assert.Equal("«Since»,«Element»,«Value»,«Limit»,«State»,«Back at»,«Times»,«Server»,«Quality»,«Source timestamp (UTC)»", lines[3]);
         Assert.Contains(",«allowed 0 to 3000»,«out»,", lines[4]);
     }
 
@@ -75,7 +75,7 @@ public class FileTextsTests
 
         var lines = BindingCheck.ToCsv([row], ["opc.tcp://plant:4840"], new DateTime(2026, 12, 2), CultureInfo.InvariantCulture).Split(Environment.NewLine);
 
-        Assert.Equal("Checked,Element,Variable,NodeId,Value,Last change,Changes,Status,Server", lines[3]);
+        Assert.Equal("Checked,Element,Variable,NodeId,Value,Last change,Changes,Status,Server,Quality,Source timestamp (UTC)", lines[3]);
         Assert.StartsWith("no,", lines[4]);
     }
 }

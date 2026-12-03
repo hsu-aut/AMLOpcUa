@@ -20,8 +20,16 @@ public sealed record LiveUpdate(string What, string? Value, int Updates)
     public Addressing.UaNodeAddress? Address { get; init; }
 }
 
+/// <summary>
+/// The quality of a bound value changed: Bad (the document keeps its last good value), Uncertain
+/// (written, to be used with care), or Good again. <paramref name="Elements"/> are the elements bound to it.
+/// </summary>
+public sealed record LiveQuality(Addressing.UaNodeAddress Address, IReadOnlyList<string> Elements, UaQuality Quality, string Status,
+    DateTime? SourceTimestamp);
+
 public sealed class LiveValues : IAsyncDisposable
 {
+    private readonly Dictionary<Addressing.UaNodeAddress, LiveQuality> _notCurrent;
     private readonly IAsyncDisposable _watch;
     private readonly Counter _counter;
     private readonly Start _start;
@@ -48,8 +56,16 @@ public sealed class LiveValues : IAsyncDisposable
     /// <summary>The bindings it follows, as the document held them when it subscribed.</summary>
     public BindingSet Bindings => _start.Bindings;
 
-    private LiveValues(Start start, IAsyncDisposable watch, Counter counter, int count, int skipped, int notOnServer, IReadOnlyList<string> problems)
+    /// <summary>The bound values whose last value was not Good: Bad (not written) or Uncertain (written, marked).</summary>
+    public IReadOnlyList<LiveQuality> NotCurrent { get { lock (_notCurrent) return _notCurrent.Values.ToList(); } }
+
+    /// <summary>The elements followed, each with its variable, as the document held them when it subscribed.</summary>
+    public IReadOnlyList<(string Element, Addressing.UaNodeAddress Address)> Followed { get; private init; } = [];
+
+    private LiveValues(Start start, IAsyncDisposable watch, Counter counter, int count, int skipped, int notOnServer, IReadOnlyList<string> problems,
+        Dictionary<Addressing.UaNodeAddress, LiveQuality>? notCurrent = null)
     {
+        _notCurrent = notCurrent ?? new();
         _start = start;
         _watch = watch;
         _counter = counter;
@@ -62,11 +78,15 @@ public sealed class LiveValues : IAsyncDisposable
     /// <summary>
     /// Subscribes to every bound value the client's server serves.
     /// <paramref name="dispatch"/> runs a write where the document may be
-    /// changed; <paramref name="changed"/> hears of each write, after it.
+    /// changed; <paramref name="changed"/> hears of each write, after it;
+    /// <paramref name="quality"/>, through <paramref name="dispatch"/>, of each value
+    /// that turns Bad or Uncertain, and back to Good. A Good or Uncertain value is
+    /// written; a Bad one is not: the document keeps the last value it had.
     /// </summary>
     public static Task<LiveValues> FollowAsync(CAEXDocument doc, UaClient client, Action<Action> dispatch,
-        Action<LiveUpdate>? changed = null, int publishingIntervalMs = 1000, CancellationToken ct = default) =>
-        SubscribeAsync(new Start(doc, client, dispatch, changed, publishingIntervalMs, BindingSet.Of(doc)), new Counter(), ct);
+        Action<LiveUpdate>? changed = null, int publishingIntervalMs = 1000, CancellationToken ct = default,
+        Action<LiveQuality>? quality = null) =>
+        SubscribeAsync(new Start(doc, client, dispatch, changed, publishingIntervalMs, BindingSet.Of(doc)) { Quality = quality }, new Counter(), ct);
 
     /// <summary>
     /// When the document's bindings differ from those it follows (an element bound, copied,
@@ -94,6 +114,27 @@ public sealed class LiveValues : IAsyncDisposable
         var byAddress = targets.GroupBy(t => t.Address).ToDictionary(g => g.Key, g => g.ToList());
         // The first values arrive while the subscription is created, before this object exists.
         if (byAddress.Count == 0) return new LiveValues(start, new Nothing(), counter, 0, skipped, 0, problems);
+        var notCurrent = new Dictionary<Addressing.UaNodeAddress, LiveQuality>();
+        // Told when a value's quality changes; the first value tells only when it is not Good.
+        void Tell(UaReadResult result)
+        {
+            if (start.Quality is not { } quality) return;
+            LiveQuality? told = null;
+            lock (notCurrent)
+            {
+                var was = notCurrent.TryGetValue(result.Address, out var before) ? before : null;
+                if (result.Quality == UaQuality.Good)
+                {
+                    if (was == null) return;
+                    notCurrent.Remove(result.Address);
+                }
+                else if (was != null && was.Quality == result.Quality && was.Status == result.Status) return;
+                told = new LiveQuality(result.Address, byAddress[result.Address].Select(t => t.What).ToList(), result.Quality,
+                    result.Good ? "Good" : result.Status, result.SourceTimestamp);
+                if (result.Quality != UaQuality.Good) notCurrent[result.Address] = told;
+            }
+            dispatch(() => quality(told));
+        }
         // A server sends many values at once (a hundred every half second for the
         // MPS 500). Each one a call of its own on the editor's UI thread, through its
         // services one by one, made the editor hardly answer. They are gathered, the
@@ -129,7 +170,10 @@ public sealed class LiveValues : IAsyncDisposable
         }
         var (watch, refused) = await client.WatchCoreAsync(byAddress.Keys.ToList(), result =>
         {
-            if (!result.Good || !byAddress.ContainsKey(result.Address)) return;
+            if (!byAddress.ContainsKey(result.Address)) return;
+            Tell(result);
+            // A Bad value is no value: the document keeps the last one. An Uncertain one is written.
+            if (result.Quality == UaQuality.Bad || result.Value == null) return;
             lock (pending) pending[result.Address] = result;
             if (Interlocked.Exchange(ref flushQueued, 1) == 0) dispatch(Flush);
         }, publishingIntervalMs, ct);
@@ -141,12 +185,18 @@ public sealed class LiveValues : IAsyncDisposable
             notOnServer += bound.Count;
             problems.AddRange(bound.Select(t => $"{t.What}: not followed, {r.Status}"));
         }
-        return new LiveValues(start, watch, counter, targets.Count - notOnServer, skipped, notOnServer, problems);
+        return new LiveValues(start, watch, counter, targets.Count - notOnServer, skipped, notOnServer, problems, notCurrent)
+        {
+            Followed = targets.Select(t => (t.What, t.Address)).ToList(),
+        };
     }
 
     /// <summary>What a subscription is made from, kept to subscribe anew.</summary>
     private sealed record Start(CAEXDocument Doc, UaClient Client, Action<Action> Dispatch, Action<LiveUpdate>? Changed,
-        int PublishingIntervalMs, BindingSet Bindings);
+        int PublishingIntervalMs, BindingSet Bindings)
+    {
+        public Action<LiveQuality>? Quality { get; init; }
+    }
 
     public ValueTask DisposeAsync() => _watch.DisposeAsync();
 

@@ -12,7 +12,13 @@ using OpcUaAml.Addressing;
 namespace OpcUaAml.Server;
 
 /// <summary>One value received.</summary>
-public sealed record WatchEntry(DateTimeOffset Time, string Node, UaNodeAddress Address, string Value, string Unit, string Status, object? Raw = null);
+public sealed record WatchEntry(DateTimeOffset Time, string Node, UaNodeAddress Address, string Value, string Unit, string Status, object? Raw = null)
+{
+    public UaQuality Quality { get; init; }
+
+    /// <summary>When the source gave the value, UTC; null where the server did not say.</summary>
+    public DateTime? SourceTimestamp { get; init; }
+}
 
 public sealed class WatchRecording(int limit = 100_000)
 {
@@ -43,7 +49,10 @@ public sealed class WatchRecording(int limit = 100_000)
     {
         // An Uncertain value (beyond its engineering range, say) is kept: that is when it matters.
         var keep = read.Value != null && !read.Status.StartsWith("Bad", StringComparison.Ordinal);
-        var entry = new WatchEntry(time, node, read.Address, keep ? read.ValueText ?? "" : "", unit, read.Good ? "Good" : read.Status, keep ? read.Value : null);
+        var entry = new WatchEntry(time, node, read.Address, keep ? read.ValueText ?? "" : "", unit, read.Good ? "Good" : read.Status, keep ? read.Value : null)
+        {
+            Quality = read.Quality, SourceTimestamp = read.SourceTimestamp,
+        };
         lock (_lock)
         {
             if (_resent.Remove(entry.Address) && _last.TryGetValue(entry.Address, out var last)
@@ -70,18 +79,21 @@ public sealed class WatchRecording(int limit = 100_000)
     }
 
     /// <summary>The values as CSV for <paramref name="culture"/>'s spreadsheet; the user's culture without one.</summary>
-    public string ToCsv(CultureInfo? culture = null)
+    public string ToCsv(CultureInfo? culture = null, Func<string, object?[], string>? t = null)
     {
         culture ??= CultureInfo.CurrentCulture;
         var separator = Csv.Separator(culture);
         var text = new StringBuilder();
         static (string, bool) T(string s) => (s, false);
-        Csv.Line(text, separator, T("Time"), T("Node"), T("NodeId"), T("Value"), T("Unit"), T("Status"));
+        // Quality and source time last, so a spreadsheet reading by position finds the columns before where they were.
+        Csv.Line(text, separator, T("Time"), T("Node"), T("NodeId"), T("Value"), T("Unit"), T("Status"),
+            FileTexts.Cell(t, FileTexts.Quality), FileTexts.Cell(t, FileTexts.SourceTimestamp));
         foreach (var e in Entries)
         {
             var number = Csv.Number(e.Raw, culture);
             Csv.Line(text, separator, (e.Time.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture), true), T(e.Node), T(e.Address.ToString()),
-                number != null ? (number, true) : T(e.Value), T(e.Unit), T(e.Status));
+                number != null ? (number, true) : T(e.Value), T(e.Unit), T(e.Status),
+                FileTexts.Cell(t, FileTexts.QualityWord(e.Quality)), (FileTexts.Utc(e.SourceTimestamp), true));
         }
         return text.ToString();
     }
