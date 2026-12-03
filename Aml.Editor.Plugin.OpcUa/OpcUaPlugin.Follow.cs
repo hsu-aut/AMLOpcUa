@@ -24,36 +24,41 @@ public partial class OpcUaPlugin
 
     /// <summary>Counts every change of the document but a value written (a unit or a name counts): what a read of bound values takes from it.</summary>
     private long _documentChanges;
+    /// <summary>The attributes whose Value text live values write (each binding's bound attribute); taken again after a change.</summary>
+    private HashSet<XElement>? _boundTargets;
 
     /// <summary>Called for every change of the watched XML (and with null for another document).</summary>
     private void NoteBindingChange(XObject? changed)
     {
-        if (changed == null || ChangesBound(changed)) _bindingChanges++;
-        if (changed == null || !ValueWritten(changed)) _documentChanges++;
+        if (changed != null && ValueWritten(changed, _boundTargets ??= BoundTargets(_document))) return;
+        _documentChanges++;
+        _boundTargets = null;
+        if (changed == null || !UnitOrType(changed)) _bindingChanges++;
     }
 
+    /// <summary>The attributes that hold bound values (a NodeId's Value attribute, an aml-opcua-variable's, a DataVariable).</summary>
+    internal static HashSet<XElement> BoundTargets(CAEXDocument? document) =>
+        document == null ? [] : BindingSet.Of(document).Bindings.Select(b => b.Attribute?.Node).OfType<XElement>().ToHashSet();
+
     /// <summary>
-    /// Whether a change only writes a value: the text of an attribute's Value, unless that Value belongs to a
-    /// binding itself (a NodeId or an aml-opcua-variable and what is below them).
+    /// Whether a change only writes a value: the text of the Value of an attribute that holds a bound value (what live values
+    /// write). Any other Value counts as a change: a DataVariable's RefDataSource, its data source's address or namespace
+    /// table, a NodeId's parts (review 2026-12-03, I1).
     /// </summary>
-    internal static bool ValueWritten(XObject changed)
+    internal static bool ValueWritten(XObject changed, IReadOnlySet<XElement> targets)
     {
         // Text replaced comes as the old text removed, without its parent by then, and the new text added under it.
         if (changed is XText { Parent: null }) return true;
         var value = changed as XElement ?? changed.Parent;
         if (value?.Name.LocalName != "Value" || value.Parent?.Name.LocalName != "Attribute") return false;
-        for (var e = value.Parent; e != null && e.Name.LocalName == "Attribute"; e = e.Parent)
-            if ((string?)e.Attribute("Name") is "NodeId" or OpcUaAml.Addressing.LegacyOpcUaVariable.SubAttribute) return false;
-        return true;
+        return targets.Contains(value.Parent);
     }
 
-    /// <summary>
-    /// Whether a change of the document's XML may change a binding: anything but the text of an
-    /// attribute's Value (a value written), its Unit or its data type, unless that Value belongs to a
-    /// binding itself (a NodeId or an aml-opcua-variable and what is below them).
-    /// </summary>
-    internal static bool ChangesBound(XObject changed) =>
-        !ValueWritten(changed) && !(changed is XAttribute { Name.LocalName: "Unit" or "AttributeDataType" } a && a.Parent?.Name.LocalName == "Attribute");
+    private static bool UnitOrType(XObject changed) =>
+        changed is XAttribute { Name.LocalName: "Unit" or "AttributeDataType" } a && a.Parent?.Name.LocalName == "Attribute";
+
+    /// <summary>Whether a change of the document's XML may change a binding: anything but a value written, a unit or a data type.</summary>
+    internal static bool ChangesBound(XObject changed, IReadOnlySet<XElement> targets) => !ValueWritten(changed, targets) && !UnitOrType(changed);
 
     /// <summary>
     /// The plan of a read of bound values, kept while the document and the servers stay (industry round P3: each read of

@@ -69,18 +69,46 @@ public class LargePlantPluginTests
         doc.CAEXFile.Node.Document!.Changed += (s, _) => last = s as XObject;
 
         value.Value = "42";
-        Assert.False(OpcUaPlugin.ChangesBound(last!));
+        Assert.False(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)));
         value.Unit = "mm";
-        Assert.False(OpcUaPlugin.ChangesBound(last!));
+        Assert.False(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)));
 
         AnnexANodeId.Write(element, LargePlant.Variable(1, 2, 2));
-        Assert.True(OpcUaPlugin.ChangesBound(last!));
+        Assert.True(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)));
         element.Name = "Renamed";
-        Assert.True(OpcUaPlugin.ChangesBound(last!));
+        Assert.True(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)));
         value.Remove();
-        Assert.True(OpcUaPlugin.ChangesBound(last!));
+        Assert.True(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)));
         element.Attribute.Append("Value");
-        Assert.True(OpcUaPlugin.ChangesBound(last!));
+        Assert.True(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)));
+    }
+
+    // Review 2026-12-03 (P3, I1): a DataVariable (BPR) is bound by its RefDataSource and the data source's address and
+    // namespace table, all Values of attributes; an edit there counted as a value written, and following kept the old node.
+    [Fact]
+    public void An_edit_of_a_DataVariables_source_or_namespace_table_changes_bindings_its_own_value_does_not()
+    {
+        var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+        var line = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Line");
+        var source = line.InternalElement.Append("PLC");
+        source.Attribute.Append("EndpointURL").Value = "opc.tcp://plc:4840";
+        var table = source.Attribute.Append("NameSpaceTable").Attribute.Append("1");
+        table.Value = "urn:plc";
+        var dv = line.InternalElement.Append("Motor").Attribute.Append("Speed");
+        dv.Attribute.Append("NodeId").Value = "ns=1;i=1074";
+        var reference = dv.Attribute.Append("RefDataSource");
+        reference.Value = source.ID;
+        XObject? last = null;
+        doc.CAEXFile.Node.Document!.Changed += (s, _) => last = s as XObject;
+
+        dv.Value = "1450";
+        Assert.False(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)), "the DataVariable's own value");
+        reference.Value = "another";
+        Assert.True(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)), "RefDataSource");
+        source.Attribute["EndpointURL"]!.Value = "opc.tcp://plc2:4840";
+        Assert.True(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)), "EndpointURL");
+        table.Value = "urn:plc2";
+        Assert.True(OpcUaPlugin.ChangesBound(last!, OpcUaPlugin.BoundTargets(doc)), "NameSpaceTable");
     }
 
     // Measured 2026-12-03: with 5000 bindings, following live values read every element every two seconds on the UI thread.
