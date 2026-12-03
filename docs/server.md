@@ -92,7 +92,7 @@ server it was bound to ([export](export.md), D16).
   prints each change with its time until Ctrl+C (or `--for <seconds>`); a
   connection lost, each attempt, the restore (or a refusal: another server,
   another certificate) are said on the error stream, so the values stay on
-  their own.
+  their own. A connection not restored ends the watch at once with exit code 1.
 
 ## The server's types
 

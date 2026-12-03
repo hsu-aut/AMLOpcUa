@@ -69,6 +69,43 @@ internal sealed class Uaaml : IDisposable
 [Trait("Speed", "Slow")]
 public class CliTests(TestServer server) : IClassFixture<TestServer>
 {
+    // Whole-branch review, M4: a watch whose connection was not restored went on until --for or Ctrl+C and ended with 0.
+    [Fact]
+    public async Task A_watch_whose_connection_is_not_restored_ends_at_once_and_not_with_success()
+    {
+        var pki = Directory.CreateTempSubdirectory("uaaml-refused-").FullName;
+        var port = Uaaml.FreePort();
+        var nodeSet = Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml");
+        var host = await NodeSetServerHost.StartAsync(new[] { nodeSet }, new NodeSetServerOptions
+        {
+            Port = port, PkiRoot = Path.Combine(pki, "one"), ApplicationUri = "urn:plc:one", MinSessionTimeoutMs = 1000, MinSubscriptionLifetimeMs = 1000,
+        });
+        try
+        {
+            using var uaaml = new Uaaml();
+            var (output, error) = (new StringWriter(), new StringWriter());
+            var watch = uaaml.StartAsync(output, error, "watch", host.EndpointUrl, "i=2258", "--insecure", "--accept", "--for", "120");
+            for (var i = 0; i < 100 && !output.ToString().Contains("2258"); i++) await Task.Delay(100);
+
+            // Another PLC answers at the address now.
+            await host.DisposeAsync();
+            host = await NodeSetServerHost.StartAsync(new[] { nodeSet }, new NodeSetServerOptions
+            {
+                Port = port, PkiRoot = Path.Combine(pki, "two"), ApplicationUri = "urn:plc:two", MinSessionTimeoutMs = 1000, MinSubscriptionLifetimeMs = 1000,
+            });
+            var ended = await Task.WhenAny(watch, Task.Delay(TimeSpan.FromSeconds(60)));
+
+            Assert.Same(watch, ended);
+            Assert.NotEqual(0, await watch);
+            Assert.Contains("not restored", error.ToString());
+        }
+        finally
+        {
+            await host.DisposeAsync();
+            try { Directory.Delete(pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
     private static CAEXDocument Plant()
     {
         var doc = CAEXDocument.New_CAEXDocument();

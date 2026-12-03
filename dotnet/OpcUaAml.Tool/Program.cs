@@ -990,17 +990,25 @@ public static class Program
                        + ValueLine(r);
             lock (gate) Console.WriteLine(line);
         }
-        // A connection lost and restored is said on the error stream, so the values stay on their own.
+        // A connection lost and restored is said on the error stream, so the values stay on their own. One not restored
+        // ends the watch, not with success: no value will come (whole-branch review, M4).
+        var refused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.ConnectionStateChanged += state =>
         {
             if (ConnectionLine(state) is { } line) lock (gate) Console.Error.WriteLine(line);
+            if (state.Kind == OpcUaAml.Server.UaConnectionKind.Refused) refused.TrySetResult();
         };
         await using (await client.WatchAsync(nodes, Print))
         {
             Console.Error.WriteLine(limit != null
                 ? $"Watching {nodes.Count} node(s) for {limit.Value.TotalSeconds:0} s; Ctrl+C stops."
                 : $"Watching {nodes.Count} node(s); Ctrl+C stops.");
-            await UntilStoppedAsync(limit);
+            await UntilStoppedAsync(limit, refused.Task);
+        }
+        if (refused.Task.IsCompleted)
+        {
+            Console.Error.WriteLine("The watch ended: the connection was not restored. Connect again.");
+            return 1;
         }
         return 0;
     }

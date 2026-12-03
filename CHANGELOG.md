@@ -277,6 +277,8 @@ What changes for you after the update, beyond the new commands:
 - An Uncertain value is a value everywhere, as live values write it: **Read values into document** writes it and
   names it among its notes, the live page and the AAS server serve it with its status, and `uaaml read` and `uaaml
   watch` print it marked `uncertain (<status>, source <time>)` instead of the status alone.
+- `uaaml watch` whose connection was not restored (another server at the address, another certificate) went on
+  until `--for` or Ctrl+C and ended with 0; it ends at once with exit code 1 now.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".
