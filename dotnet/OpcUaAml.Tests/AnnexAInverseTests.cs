@@ -1,3 +1,4 @@
+﻿using Aml.Engine.CAEX;
 using Aml.Engine.CAEX.Extensions;
 using System.Xml.Linq;
 using System.Xml.Schema;
@@ -453,5 +454,85 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Equal(new[] { types + "String", types + "String" }, steps!.Elements().Select(e => e.Name));
         Assert.Equal(new[] { "Fill", "Stir" }, steps.Elements().Select(e => e.Value));
         Assert.Equal(model + "Speed", body.Elements().Last().Name);
+    }
+
+    private const string Mixer = """
+        <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:MixerType">
+          <DisplayName>MixerType</DisplayName>
+          <References>
+            <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=1001</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=1002</Reference>
+          </References>
+        </UAObjectType>
+        <UAVariable NodeId="ns=1;i=1001" BrowseName="1:Units" ParentNodeId="ns=1;i=1000" DataType="i=887">
+          <DisplayName>Units</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+          </References>
+        </UAVariable>
+        <UAVariable NodeId="ns=1;i=1002" BrowseName="1:Limits" ParentNodeId="ns=1;i=1000" DataType="i=884">
+          <DisplayName>Limits</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+          </References>
+          <Value>
+            <ExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+              <TypeId><Identifier>i=885</Identifier></TypeId>
+              <Body><Range><Low>1</Low><High>2</High></Range></Body>
+            </ExtensionObject>
+          </Value>
+        </UAVariable>
+        """;
+
+    [Fact]
+    public void A_variable_without_a_value_gets_no_structure_from_the_field_skeleton()
+    {
+        // Opc2Aml gives the Value attribute of every structure variable the fields
+        // of its type, also when the variable has no value. The inverse wrote that
+        // skeleton as an ExtensionObject with empty fields (<UnitId/>, not an
+        // xs:int), which Opc2Aml read back as 0: the fixed point lost the values.
+        var nodeSet = Back("http://example.org/Mixer/", Mixer);
+
+        Assert.Null(ByBrowseName(nodeSet, "1:Units").Element(Ua + "Value"));
+        Assert.NotNull(ByBrowseName(nodeSet, "1:Limits").Element(Ua + "Value"));
+    }
+
+    [Fact]
+    public void A_field_skeleton_does_not_count_as_a_value_carried_into_AML()
+    {
+        // The analysis puts a lost value on the inverse when the AML carries it;
+        // the bare fields of a variable without a value carry none.
+        CAEXDocument? converted = null;
+        Back("http://example.org/Mixer/", Mixer, d => converted = d);
+
+        var withValues = AnnexAInverse.NodesWithValues(converted!.CAEXFile.Node);
+        Assert.DoesNotContain("nsu=http://example.org/Mixer/;i=1001", withValues);
+        Assert.Contains("nsu=http://example.org/Mixer/;i=1002", withValues);
+    }
+
+    [Fact]
+    public void A_number_field_without_a_value_is_left_out_not_written_empty()
+    {
+        // An empty element is no number in the XML encoding (xs:double); a field
+        // left out is read as its default. The other fields stay.
+        var nodeSet = Back("http://example.org/Mixer/", Mixer, d =>
+        {
+            var caex = d.CAEXFile.Node.Name.Namespace;
+            var high = d.CAEXFile.Node.Descendants(caex + "Attribute")
+                .Single(a => (string?)a.Attribute("Name") == "High" && (string?)a.Parent?.Attribute("Name") == "Value"
+                             && a.Ancestors(caex + "InternalElement").Concat(a.Ancestors(caex + "SystemUnitClass")).Any(e => (string?)e.Attribute("Name") == "Limits"));
+            high.Elements(caex + "Value").Remove();
+        });
+
+        XNamespace types = NodeSetExporter.UaTypesNamespace;
+        var range = ByBrowseName(nodeSet, "1:Limits").Element(Ua + "Value")?.Element(types + "ExtensionObject")?.Element(types + "Body")?.Elements().Single();
+        Assert.NotNull(range);
+        Assert.Equal(["Low"], range!.Elements().Select(e => e.Name.LocalName));
+        Assert.Equal("1", range.Element(types + "Low")!.Value);
     }
 }

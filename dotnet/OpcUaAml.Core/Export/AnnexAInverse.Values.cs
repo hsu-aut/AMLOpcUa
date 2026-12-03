@@ -1,4 +1,4 @@
-// The inverse of Annex A: the values of variables, from built-in types to
+﻿// The inverse of Annex A: the values of variables, from built-in types to
 // structures, enumerations, option sets and arguments.
 
 using System.Globalization;
@@ -135,6 +135,10 @@ public static partial class AnnexAInverse
             if (NodeIdOf(type) is not { } typeId) return null;
             if (!_xmlEncoding.TryGetValue(typeId.ToString(), out var encoding) && !(_options.UseBundledEncodings && BundledEncodings.Value.TryGetValue(typeId.ToString(), out encoding))) return null;
             if (!item.Elements(_caex + "Attribute").Any()) return null;
+            // Opc2Aml gives the Value attribute of every structure variable the fields of
+            // its type, with a value or not; fields without any value are the skeleton of
+            // a variable that has none (n2-diagnosis: written as a value, read back as 0).
+            if (!item.Descendants(_caex + "Value").Any()) return null;
             if (StructureBody(item, type, Name(type)) is not { } body) return null;
             return new XElement(Types + "ExtensionObject",
                 new XElement(Types + "TypeId", new XElement(Types + "Identifier", Text(encoding))),
@@ -170,6 +174,9 @@ public static partial class AnnexAInverse
                     }
                     body.Add(list);
                 }
+                // A number, Boolean, date or Guid without a value is left out: an empty element
+                // is not one in the XML encoding, and a field left out is read as its default.
+                else if (IsEmptyNonText(field, element, fieldType)) continue;
                 else if (FieldValue(field, element, fieldType, ns + XmlName(Name(field))) is { } encoded) body.Add(encoded);
                 else return null;
             }
@@ -193,6 +200,21 @@ public static partial class AnnexAInverse
                     order.TryAdd(Name(definition), order.Count);
             // OrderBy is stable: fields of one rank keep the order they have.
             return item.Elements(_caex + "Attribute").OrderBy(f => order.TryGetValue(Name(f), out var rank) ? rank : int.MaxValue).ToList();
+        }
+
+        private static readonly HashSet<string> NonText = new(StringComparer.Ordinal)
+        {
+            "Boolean", "SByte", "Byte", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "Float", "Double",
+            "DateTime", "Guid", "Duration", "UtcTime",
+        };
+
+        /// <summary>A field of a built-in type other than text, with no value and nothing below it.</summary>
+        private bool IsEmptyNonText(XElement field, string typeName, XElement? type)
+        {
+            if (!string.IsNullOrEmpty((string?)field.Element(_caex + "Value")) || field.Elements(_caex + "Attribute").Any()) return false;
+            if (type != null && (EnumValues(type) != null || OptionBits(type) != null)) return false;
+            var builtIn = BuiltIn.Contains(typeName) ? typeName : type == null ? null : BuiltInOf(type);
+            return builtIn != null && NonText.Contains(builtIn);
         }
 
         /// <summary>One field or list item: built-in, enumeration ("Name_Value"), or a nested structure.</summary>

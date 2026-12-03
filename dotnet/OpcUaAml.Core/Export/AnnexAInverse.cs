@@ -164,7 +164,9 @@ public static partial class AnnexAInverse
         foreach (var value in caexRoot.Descendants(caex + "Attribute").Where(a => (string?)a.Attribute("Name") == "Value"))
         {
             if (value.Parent == null || value.Parent.Name.LocalName is "Attribute") continue;
-            if (!value.Elements(caex + "Value").Any(v => v.Value.Length > 0) && !value.Elements(caex + "Attribute").Any()) continue;
+            // Fields, items or a locale count when a value is below them; the bare fields
+            // Opc2Aml writes for a structure variable without a value carry none.
+            if (!value.Elements(caex + "Value").Any(v => v.Value.Length > 0) && !value.Elements(caex + "Attribute").Descendants(caex + "Value").Any()) continue;
             if (Writer.NodeIdOf(value.Parent) is { } id)
                 result.Add(id.NamespaceUri == UaUri ? id.ToString()[(UaUri.Length + 5)..] : id.ToString());
         }

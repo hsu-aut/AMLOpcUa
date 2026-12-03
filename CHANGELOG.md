@@ -111,6 +111,14 @@ minor versions.
 
 ### Fixed
 
+- The export by the inverse of Annex A wrote a value for a structure variable
+  that has none: Opc2Aml gives its Value attribute the fields of the type
+  without values, and the inverse wrote them as an ExtensionObject with empty
+  fields (`<UnitId/>`, not a number), which Opc2Aml read back as 0. The fixed
+  point of chain C lost these values (EUInformation, Range, TimeZoneDataType
+  in 90 of 146 NodeSets). Such fields are no value now; a number, Boolean,
+  date or Guid field without a value is left out instead of written empty;
+  and the analysis no longer counts bare fields as a value carried into AML.
 - The export by the inverse of Annex A wrote the items of an array field of a
   structure value (a `ListOfString` field, say) in the model's own Types
   namespace instead of the namespace of the item type, which OPC 10000-6 fixes
