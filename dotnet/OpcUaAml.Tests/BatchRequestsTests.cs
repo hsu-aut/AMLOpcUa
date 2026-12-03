@@ -165,4 +165,32 @@ public class BatchRequestsTests : IAsyncLifetime
         Assert.Equal(10.0, (await client.ReadAsync(Node(1003))).Value);
         Assert.Equal(["10", "10"], Rows().Select(r => r[14]));
     }
+
+    // Review 2026-12-03 (P3, M8): when the request for all browse paths failed, no value bound by one kept its variable from
+    // the others; they are asked one at a time then.
+    [Fact]
+    public async Task Browse_paths_are_resolved_one_at_a_time_when_asking_all_at_once_fails()
+    {
+        await using var client = await Connect();
+        var doc = Aml.Engine.CAEX.CAEXDocument.New_CAEXDocument();
+        var element = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Drilling");
+        element.Attribute.Append("Value");
+        var nodeId = element.Attribute.Append(AnnexANodeId.AttributeName);
+        var root = nodeId.Attribute.Append("RootNodeId");
+        root.Attribute.Append("NamespaceUri").Value = "http://opcfoundation.org/UA/";
+        root.Attribute.Append("NumericId").Value = "85";
+        var elements = nodeId.Attribute.Append("BrowsePath").Attribute.Append("Elements");
+        var steps = new[] { "MPS500", "ST30_Processing", "MD_Drilling_unit" };
+        for (var i = 0; i < steps.Length; i++)
+        {
+            var target = elements.Attribute.Append(i.ToString(System.Globalization.CultureInfo.InvariantCulture)).Attribute.Append("TargetName");
+            target.Attribute.Append("NamespaceUri").Value = Mps500;
+            target.Attribute.Append("Name").Value = steps[i];
+        }
+
+        var resolved = await ModelBinder.ResolveIndirectAsync(doc, client,
+            (_, _) => throw new Opc.Ua.ServiceResultException(Opc.Ua.StatusCodes.BadTooManyOperations));
+
+        Assert.Equal(await client.ResolveAsync(AnnexANodeId.IndirectOf(element)!) with { ServerUri = null }, Assert.Single(resolved).Value);
+    }
 }

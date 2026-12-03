@@ -182,8 +182,14 @@ public static class ModelBinder
     /// values. What the server cannot resolve, or what is bound to another server, stays out,
     /// bound otherwise.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>> ResolveIndirectAsync(
-        CAEXDocument document, UaClient client, CancellationToken ct = default)
+    public static Task<IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>> ResolveIndirectAsync(
+        CAEXDocument document, UaClient client, CancellationToken ct = default) =>
+        ResolveIndirectAsync(document, client, client.ResolveManyAsync, ct);
+
+    /// <summary><see cref="ResolveIndirectAsync(CAEXDocument, UaClient, CancellationToken)"/>, all asked at once through <paramref name="resolveMany"/> (tests: a request that fails).</summary>
+    internal static async Task<IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>> ResolveIndirectAsync(CAEXDocument document, UaClient client,
+        Func<IReadOnlyList<IndirectNodeId>, CancellationToken, Task<IReadOnlyList<(UaNodeAddress? Address, AddressingException? Problem)>>> resolveMany,
+        CancellationToken ct = default)
     {
         var resolved = new Dictionary<System.Xml.Linq.XElement, UaNodeAddress>();
         var asked = new List<(System.Xml.Linq.XElement Node, IndirectNodeId Id)>();
@@ -198,8 +204,17 @@ public static class ModelBinder
         if (asked.Count == 0) return resolved;
         // All in one request (industry round P3); what the server cannot resolve is not on this server.
         IReadOnlyList<(UaNodeAddress? Address, AddressingException? Problem)> answers;
-        try { answers = await client.ResolveManyAsync(asked.Select(a => a.Id).ToList(), ct).ConfigureAwait(false); }
-        catch (Opc.Ua.ServiceResultException) { return resolved; }
+        try { answers = await resolveMany(asked.Select(a => a.Id).ToList(), ct).ConfigureAwait(false); }
+        catch (Opc.Ua.ServiceResultException)
+        {
+            // The request for all failed: one at a time, as before, so a value bound keeps its variable (review 2026-12-03, M8).
+            foreach (var (node, id) in asked)
+            {
+                try { resolved[node] = (await client.ResolveAsync(id, ct).ConfigureAwait(false)) with { ServerUri = null }; }
+                catch (Exception ex) when (ex is AddressingException or Opc.Ua.ServiceResultException) { /* not on this server */ }
+            }
+            return resolved;
+        }
         for (var i = 0; i < asked.Count; i++)
             if (answers[i].Address is { } address) resolved[asked[i].Node] = address with { ServerUri = null };
         return resolved;
