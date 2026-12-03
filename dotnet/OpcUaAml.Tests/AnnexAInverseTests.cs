@@ -60,7 +60,10 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.True(report.Completed, report.Error);
         AllKept(report, "MethodDeclarationId kept", "ValueRank and ArrayDimensions kept", "IsAbstract, Symmetric, InverseName kept");
         OnlyAnnexALosses(report, "Nodes present, with their node class", "ParentNodeId kept", "DataType kept");
-        Assert.True(C(report, "Values kept").Kept >= 56, $"Values {C(report, "Values kept").Kept}");
+        // Qos (i=6113) has a CommunicationFlowQosDataType value whose fields are all
+        // empty; in AML that is the field skeleton of a variable without a value, which
+        // the inverse writes as none since the n2-diagnosis fix: lost on the way into AML.
+        Assert.True(C(report, "Values kept").Kept >= 55, $"Values {C(report, "Values kept").Kept}");
         Assert.True(C(report, "DataType definitions kept (per field)").Kept >= 230);
     }
 
