@@ -1501,15 +1501,13 @@ differ from the plant's. The line below counts what will be written.
 naming how many of them lie outside their range or in another unit, and below
 how many each element gets (`Plant/ST30/Drilling: 3`, at most eight lines),
 then writes the ticked rows
-in their order, the first alone, then ten, then a hundred in each request to
-the server; a PLC may act on each at once. While it writes, the line
-below counts them and **Cancel** becomes **Stop**: it stops between two
-requests, the values being written still get their answer. **Stop at the first
-refusal** (on by default) leaves the values after one refused alone: a value
-the plugin knows the server will refuse (one only to be read, a text of
-another type) stops the writing before it; a refusal that comes with the
-server's answer stops it after that request, whose other values are written.
-Each value has its own two rows in the write log. The
+in their order; a PLC may act on each at once. With **Stop at the first
+refusal** (on by default) each value goes to the server alone, and nothing
+after a value refused is sent. Without it the values go together, the first
+alone, then ten, then a hundred in each request, which is faster for many
+values. While it writes, the line below counts them and **Cancel** becomes
+**Stop**: it stops between two requests, the values being written still get
+their answer. Each value has its own two rows in the write log. The
 window then stays open, compares again and notes for each row written
 `written` or why the server refused it (`refused: the server does not let it
 be written`, or its status code), `no answer (BadRequestTimeout): may have

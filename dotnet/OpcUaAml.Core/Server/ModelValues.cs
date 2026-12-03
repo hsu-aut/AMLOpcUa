@@ -202,25 +202,30 @@ public static class ModelValues
 
     /// <summary>
     /// Writes the rows, as <see cref="WriteAsync"/> does, and says what happened to each: written,
-    /// refused, or not attempted. The values go in requests of growing size, one value first, then
-    /// ten, then a hundred (industry round P3: one request each made 2000 values take minutes), each
-    /// value with its own rows in the write log. <paramref name="stop"/> is looked at between two
-    /// requests only, never while one waits for its answer, so a request sent is a request answered.
-    /// With <paramref name="stopAtFirstRefusal"/> a refusal leaves the rows after its request alone;
-    /// one the client knows before sending (a variable only to be read, a text of another type) is
-    /// not sent, nor anything after it. A refusal the server gives can only come with the answer to
-    /// the whole request, so the rows sent with it are written. A write log that cannot be written,
+    /// refused, or not attempted, each value with its own rows in the write log. With
+    /// <paramref name="stopAtFirstRefusal"/> the values go one a request, and nothing after a refusal
+    /// is sent. Without it they go in requests of growing size, one value first, then ten, then a
+    /// hundred (industry round P3: one request each made 2000 values take a long time).
+    /// <paramref name="stop"/> is looked at between two requests only, never while one waits for its
+    /// answer, so a request sent is a request answered. A write log that cannot be written,
     /// or writing locked by the administrator, stops at once: nothing of that request is sent.
     /// <paramref name="each"/> hears each answer as it comes.
     /// </summary>
-    public static async Task<ModelValueWriteReport> WriteEachAsync(UaClient client, IReadOnlyList<ModelValueRow> rows, bool stopAtFirstRefusal,
-        Action<ModelValueRow, UaWriteResult>? each = null, CancellationToken stop = default)
+    public static Task<ModelValueWriteReport> WriteEachAsync(UaClient client, IReadOnlyList<ModelValueRow> rows, bool stopAtFirstRefusal,
+        Action<ModelValueRow, UaWriteResult>? each = null, CancellationToken stop = default) =>
+        WriteThroughAsync(client.WriteValuesAsync, rows, stopAtFirstRefusal, each, stop);
+
+    /// <summary><see cref="WriteEachAsync(UaClient, IReadOnlyList{ModelValueRow}, bool, Action{ModelValueRow, UaWriteResult}?, CancellationToken)"/>, the requests going through <paramref name="send"/> (tests: a server that refuses).</summary>
+    internal static async Task<ModelValueWriteReport> WriteThroughAsync(
+        Func<IReadOnlyList<(UaNodeAddress Variable, string Text)>, bool, CancellationToken, Task<IReadOnlyList<UaWriteResult?>>> send,
+        IReadOnlyList<ModelValueRow> rows, bool stopAtFirstRefusal, Action<ModelValueRow, UaWriteResult>? each = null, CancellationToken stop = default)
     {
         var written = new Dictionary<(UaNodeAddress, string), UaWriteResult>();
         var results = new List<(ModelValueRow, UaWriteResult)>();
         ModelValueWriteReport Stopped(int at, ModelValueStop why, string? problem = null) => new(results, rows.Skip(at).ToList(), why, problem);
         var size = 1;
-        for (var i = 0; i < rows.Count; i += size, size = Math.Min(size * 10, ChunkSize))
+        // With stop at the first refusal one value a request, so nothing after a refusal is sent (ruling 2026-12-03).
+        for (var i = 0; i < rows.Count; i += size, size = stopAtFirstRefusal ? 1 : Math.Min(size * 10, ChunkSize))
         {
             if (stop.IsCancellationRequested) return Stopped(i, ModelValueStop.Cancelled);
             var chunk = rows.Skip(i).Take(size).ToList();
@@ -228,7 +233,7 @@ public static class ModelValues
             var asked = chunk.Select(r => (r.Address, Text: r.ModelText ?? "")).Distinct().Where(v => !written.ContainsKey(v)).ToList();
             IReadOnlyList<UaWriteResult?> answers;
             // A request that fails keeps the answers of those written before it: they are on the plant.
-            try { answers = await client.WriteValuesAsync(asked, stopAtFirstRefusal, CancellationToken.None); }
+            try { answers = await send(asked, stopAtFirstRefusal, CancellationToken.None); }
             catch (WriteAuditException ex) { return Stopped(i, ModelValueStop.LogUnavailable, ex.Message); }
             catch (PolicyLockedException ex) { return Stopped(i, ModelValueStop.Locked, ex.Message); }
             catch (Exception ex) { answers = asked.Select(_ => (UaWriteResult?)new UaWriteResult(false, StatusOf(ex))).ToList(); }

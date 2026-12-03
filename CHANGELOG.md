@@ -173,8 +173,9 @@ What changes for you after the update, beyond the new commands:
   the server sends together, not in one call each; a node with more than 500 children shows them
   500 at a time (**Show 500 more of …**); the paths of the checked variables, the comparison of
   **Write model values**, and the browse paths and aliases bound are asked of the server for all at
-  once; **Write model values** writes up to a hundred values in one request (one, then ten, then a
-  hundred), each with its own rows in the write log.
+  once; **Write model values** with **Stop at the first refusal** unticked writes up to a hundred
+  values in one request (one, then ten, then a hundred), each with its own rows in the write log;
+  ticked, it sends one value at a time as before.
 - **Secure** is remembered for each server, never as a default for the others: it follows an address
   chosen (picked, taken from **Find servers**, connected by **Connect all**), ticked unless that server
   was connected without security before; typing leaves it as it is. **Find servers** ticks it for a
