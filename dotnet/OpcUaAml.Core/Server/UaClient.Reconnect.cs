@@ -372,7 +372,8 @@ public sealed partial class UaClient
     // The safety of P4 holds for a session made anew as for the first: the administrator's policy is asked
     // again (a connection without security to another computer may have been locked meanwhile), and the
     // pinned certificate (AcceptCertificateSha256) is the configuration's validator's, which the stack's new
-    // session uses too; a certificate other than the one connected with is refused here in any case. The
+    // session uses too; on a secured connection a certificate other than the one connected with is refused here
+    // (a connection without security checks no certificate: there the ApplicationUri tells the server). The
     // user is not asked again whether to connect without security (ConfirmUnsecured): the new session uses
     // the endpoint and security mode the user agreed to when connecting.
     private Task<(UaRefusal Refusal, string Found)?> CheckRecreatedSessionAsync(ISession fresh) =>
