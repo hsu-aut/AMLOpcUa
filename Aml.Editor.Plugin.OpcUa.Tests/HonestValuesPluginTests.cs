@@ -1,0 +1,211 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using Aml.Editor.Plugin.OpcUa;
+using Aml.Editor.Plugin.OpcUa.Localization;
+using Aml.Engine.CAEX;
+using Opc.Ua;
+using OpcUaAml.Addressing;
+using OpcUaAml.Server;
+using OpcUaAml.Testing;
+using static PluginTests.LessonHarness;
+
+namespace PluginTests;
+
+/// <summary>
+/// Honest values in the plugin (industry round P1b, 2026-12-03): the watched values show their
+/// quality and the source's time and turn stale while their server's connection is lost; the
+/// values kept live name the elements whose value is Bad or Uncertain, in a list, the status
+/// line and the log; a limit with a Bad value has no valid value, an Uncertain one is marked.
+/// </summary>
+[Trait("Speed", "Slow")]
+public class HonestValuesPluginTests
+{
+    private const string Mps500 = "http://hsu-hh.de/UA/MPS500/";
+    private static readonly UaNodeAddress SwivelSpeed = new(Mps500, UaIdType.Numeric, "1074");
+
+    private sealed record Line(OpcUaPlugin Plugin, NodeSetServerHost Host, TcpRelay Relay, UaClient Client, CAEXDocument Document);
+
+    private static string PlantNodeSet()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            if (File.Exists(System.IO.Path.Combine(dir.FullName, "AMLOpcUa.sln")))
+                return System.IO.Path.Combine(dir.FullName, "examples", "mps500", "MPS500.NodeSet2.xml");
+        throw new DirectoryNotFoundException("AMLOpcUa.sln was not found above the test folder.");
+    }
+
+    private static void Run(Func<Line, Task> body)
+    {
+        ProvideConverter();
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-honest-pki-").FullName;
+        try
+        {
+            OnUiThread(async () =>
+            {
+                var window = new Window { Width = 900, Height = 800, ShowInTaskbar = false, Left = -4000 };
+                var plugin = new OpcUaPlugin { ClientPkiRoot = System.IO.Path.Combine(pki, "client") };
+                window.Content = plugin;
+                NodeSetServerHost? host = null;
+                TcpRelay? relay = null;
+                try
+                {
+                    window.Show();
+                    var document = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+                    document.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Station");
+                    plugin.DocumentLoaded(document);
+                    host = await NodeSetServerHost.StartAsync(new[] { PlantNodeSet() },
+                        new NodeSetServerOptions { Port = FreePort(), PkiRoot = System.IO.Path.Combine(pki, "server") });
+                    relay = TcpRelay.Start(new Uri(host.EndpointUrl).Port);
+                    var url = relay.Through(host.EndpointUrl);
+                    var client = await UaClient.ConnectAsync(new UaConnectOptions
+                    {
+                        EndpointUrl = url, UseSecurity = false, AcceptUntrustedServerCertificates = true,
+                        PkiRoot = System.IO.Path.Combine(pki, "client"), OperationTimeoutMs = 1500,
+                        KeepAliveIntervalMs = 500, ReconnectPeriodMs = 500, MaxReconnectPeriodMs = 1000,
+                        AuditFolder = System.IO.Path.Combine(pki, "audit"),
+                    });
+                    await plugin.AttachClientAsync(client, url);
+                    await body(new Line(plugin, host, relay, client, document));
+                }
+                finally
+                {
+                    await plugin.DisconnectAsync();
+                    if (relay != null) await relay.DisposeAsync();
+                    if (host != null) await host.DisposeAsync();
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(pki, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static async Task WatchSpeedAsync(OpcUaPlugin plugin)
+    {
+        var top = plugin.AddressTree.Items.OfType<TreeViewItem>().First(i => i.Tag is UaBrowseItem { DisplayName: "MPS500" });
+        var station = await Child(top, "ST10_Distributing");
+        (await Child(await Child(await Child(station, "MD_Transfer_arm"), "DV_Swivel_drive"), "Speed")).IsSelected = true;
+        await Until(() => plugin.WatchButton.IsEnabled, 5);
+        Click(plugin.WatchButton);
+        await Until(() => plugin.WatchRows.Count == 1 && plugin.WatchRows[0].Received.Length > 0, 10);
+    }
+
+    [Fact]
+    public void A_watched_value_shows_its_quality_and_source_time_and_turns_stale_while_the_connection_is_lost()
+    {
+        (UaQuality Quality, string Status, string Source) uncertain = default;
+        (bool Stale, string Status) lost = default, back = default;
+        Run(async line =>
+        {
+            await WatchSpeedAsync(line.Plugin);
+            line.Host.SetStatus(SwivelSpeed, StatusCodes.UncertainLastUsableValue);
+            await Until(() => line.Plugin.WatchRows[0].Quality == UaQuality.Uncertain, 10);
+            var row = line.Plugin.WatchRows[0];
+            uncertain = (row.Quality, row.Status, row.SourceTime);
+
+            line.Relay.Drop();
+            await Until(() => line.Plugin.WatchRows[0].Stale, 15);
+            lost = (row.Stale, row.Status);
+
+            line.Relay.Restore();
+            await Until(() => !line.Plugin.WatchRows[0].Stale, 20);
+            back = (row.Stale, row.Status);
+        });
+
+        Assert.Equal((UaQuality.Uncertain, "UncertainLastUsableValue"), (uncertain.Quality, uncertain.Status));
+        Assert.Matches(@"^\d\d:\d\d:\d\d", uncertain.Source);
+        Assert.True(lost.Stale);
+        Assert.Matches(@"^stale since \d\d:\d\d:\d\d$", lost.Status);
+        Assert.False(back.Stale);
+    }
+
+    [Fact]
+    public void Live_values_name_the_elements_whose_value_is_bad_and_those_of_a_lost_connection()
+    {
+        string[] bad = [], stale = [];
+        int afterGood = -1, afterRestore = -1;
+        string status = "";
+        bool logged = false;
+        Run(async line =>
+        {
+            var element = line.Document.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Station"]!.InternalElement.Append("Swivel");
+            AnnexANodeId.Write(element, SwivelSpeed);
+            element.Attribute.Append("Value");
+            void Collect(string l) { if (l.Contains("Swivel", StringComparison.Ordinal) && l.Contains("BadSensorFailure", StringComparison.Ordinal)) logged = true; }
+            Aml.Editor.Plugin.OpcUa.Diagnostics.PluginLog.OnLine += Collect;
+            try
+            {
+                Click(line.Plugin.LiveButton);
+                await Until(() => line.Plugin.LiveRunning, 15);
+
+                line.Host.SetStatus(SwivelSpeed, StatusCodes.BadSensorFailure);
+                await Until(() => line.Plugin.NotCurrentRows.Any(r => r.Element == "Swivel"), 15);
+                bad = line.Plugin.NotCurrentRows.Select(r => $"{r.Element}: {r.State}").ToArray();
+                status = line.Plugin.StatusText.Text;
+                line.Host.SetStatus(SwivelSpeed, StatusCodes.Good);
+                await Until(() => line.Plugin.NotCurrentRows.Count == 0, 15);
+                afterGood = line.Plugin.NotCurrentRows.Count;
+
+                line.Relay.Drop();
+                await Until(() => line.Plugin.NotCurrentRows.Count > 0, 15);
+                stale = line.Plugin.NotCurrentRows.Select(r => $"{r.Element}: {r.State}").ToArray();
+                line.Relay.Restore();
+                await Until(() => line.Plugin.NotCurrentRows.Count == 0, 20);
+                afterRestore = line.Plugin.NotCurrentRows.Count;
+            }
+            finally { Aml.Editor.Plugin.OpcUa.Diagnostics.PluginLog.OnLine -= Collect; }
+        });
+
+        Assert.Equal(["Swivel: bad (BadSensorFailure)"], bad);
+        Assert.Contains("Swivel", status);
+        Assert.True(logged, "the log does not name the element and its status");
+        Assert.Equal(0, afterGood);
+        Assert.Single(stale);
+        Assert.Matches(@"^Swivel: stale since \d\d:\d\d:\d\d$", stale[0]);
+        Assert.Equal(0, afterRestore);
+    }
+
+    [Fact]
+    public void A_limit_without_a_valid_value_says_so_and_an_uncertain_one_is_marked()
+    {
+        var german = L.German;
+        L.German = false;
+        try
+        {
+            var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
+            var owner = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Tank");
+            var limit = new Limit(owner, "Plant/Tank", SwivelSpeed, LimitKind.Range) { Min = 0, Max = 100 };
+            UaReadResult Read(object? v, UaQuality q, string s) => new(SwivelSpeed, v, "Double", q == UaQuality.Good, s) { Quality = q };
+
+            var uncertain = new LimitRow(limit);
+            uncertain.Take(Read(120.0, UaQuality.Uncertain, "UncertainEngineeringUnitsExceeded"), DateTime.Now);
+            var bad = new LimitRow(limit);
+            bad.Take(Read(120.0, UaQuality.Good, "Good"), DateTime.Now);
+            bad.Take(Read(null, UaQuality.Bad, "BadSensorFailure"), DateTime.Now);
+            var stale = new LimitRow(limit);
+            stale.Take(Read(120.0, UaQuality.Good, "Good"), DateTime.Now);
+            stale.MarkStale(new DateTime(2026, 12, 3, 10, 42, 13));
+
+            Assert.Equal("out (uncertain)", new LimitListItem(uncertain).State);
+            Assert.Equal("no valid value (BadSensorFailure)", new LimitListItem(bad).State);
+            Assert.Equal("stale since 10:42:13", new LimitListItem(stale).State);
+        }
+        finally { L.German = german; }
+    }
+
+    [Fact]
+    public void The_history_counts_with_the_servers_clock_and_says_when_the_clocks_differ()
+    {
+        var german = L.German;
+        L.German = false;
+        try
+        {
+            Assert.Null(OpcUaPlugin.ClockNote(TimeSpan.FromSeconds(30)));
+            Assert.Equal("The server's clock is 2 min 5 s ahead of this computer's; the times are the server's.", OpcUaPlugin.ClockNote(TimeSpan.FromSeconds(125)));
+            Assert.Equal("The server's clock is 1 h 0 min behind this computer's; the times are the server's.", OpcUaPlugin.ClockNote(TimeSpan.FromHours(-1)));
+        }
+        finally { L.German = german; }
+    }
+}

@@ -972,10 +972,18 @@
                                                         <DataTrigger Binding="{Binding Good}" Value="True">
                                                             <Setter TargetName="Dot" Property="Fill" Value="#2E9E4F"/>
                                                         </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Quality}" Value="Uncertain">
+                                                            <Setter TargetName="Dot" Property="Fill" Value="#E08A00"/>
+                                                        </DataTrigger>
+                                                        <!-- Its server's connection is lost: the value shown is not current. -->
+                                                        <DataTrigger Binding="{Binding Stale}" Value="True">
+                                                            <Setter TargetName="Dot" Property="Fill" Value="#9AA0A6"/>
+                                                        </DataTrigger>
                                                     </DataTemplate.Triggers>
                                                 </DataTemplate>
                                             </GridViewColumn.CellTemplate>
                                         </GridViewColumn>
+                                        <GridViewColumn Header="{l:T 'Source time'}" Width="90" DisplayMemberBinding="{Binding SourceTime}"/>
                                         <GridViewColumn Header="{l:T 'Received'}" Width="80" DisplayMemberBinding="{Binding Received}"/>
                                     </GridView>
                                 </ListView.View>
@@ -1132,9 +1140,17 @@
                                                     <DataTemplate>
                                                         <Border Style="{StaticResource LitCell}"><TextBlock x:Name="Value" Text="{Binding Value}" FontFamily="Consolas" ToolTip="{Binding Status}"/></Border>
                                                         <DataTemplate.Triggers>
-                                                            <DataTrigger Binding="{Binding Good}" Value="False">
+                                                            <DataTrigger Binding="{Binding Quality}" Value="Bad">
                                                                 <Setter TargetName="Value" Property="Text" Value="{Binding Status}"/>
                                                                 <Setter TargetName="Value" Property="Foreground" Value="#C03030"/>
+                                                            </DataTrigger>
+                                                            <!-- Uncertain: a value, marked; its status in the tooltip. -->
+                                                            <DataTrigger Binding="{Binding Quality}" Value="Uncertain">
+                                                                <Setter TargetName="Value" Property="Foreground" Value="#B06A00"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Stale}" Value="True">
+                                                                <Setter TargetName="Value" Property="Foreground" Value="#9AA0A6"/>
+                                                                <Setter TargetName="Value" Property="ToolTip" Value="{l:T 'not current: the connection to its server is lost'}"/>
                                                             </DataTrigger>
                                                             <DataTrigger Binding="{Binding Status}" Value="Unresolved">
                                                                 <Setter TargetName="Value" Property="Text" Value="{l:T 'not resolved'}"/>
@@ -1143,6 +1159,7 @@
                                                     </DataTemplate>
                                                 </GridViewColumn.CellTemplate>
                                             </GridViewColumn>
+                                            <GridViewColumn Header="{l:T 'Source time'}" Width="80" DisplayMemberBinding="{Binding SourceTime, StringFormat=HH:mm:ss, TargetNullValue=''}"/>
                                             <GridViewColumn Header="{l:T 'Last'}" Width="70" DisplayMemberBinding="{Binding Last, StringFormat=HH:mm:ss, TargetNullValue='–'}"/>
                                             <GridViewColumn Header="{l:T 'Changes'}" Width="64" DisplayMemberBinding="{Binding Changes}"/>
                                         </GridView>
@@ -1202,15 +1219,35 @@
                                                                 <Setter TargetName="State" Property="Foreground" Value="#C03030"/>
                                                                 <Setter TargetName="State" Property="FontWeight" Value="SemiBold"/>
                                                             </DataTrigger>
+                                                            <DataTrigger Binding="{Binding NotCurrent}" Value="True">
+                                                                <Setter TargetName="State" Property="Foreground" Value="#9AA0A6"/>
+                                                                <Setter TargetName="State" Property="FontWeight" Value="Normal"/>
+                                                            </DataTrigger>
                                                         </DataTemplate.Triggers>
                                                     </DataTemplate>
                                                 </GridViewColumn.CellTemplate>
                                             </GridViewColumn>
                                             <GridViewColumn Header="{l:T 'Times'}" Width="50" DisplayMemberBinding="{Binding Times}"/>
+                                            <GridViewColumn Header="{l:T 'Source time'}" Width="80" DisplayMemberBinding="{Binding SourceTime}"/>
                                         </GridView>
                                     </ListView.View>
                                 </ListView>
                             </DockPanel>
+                        </TabItem>
+                        <!-- Values kept live that are not current: Bad (the document keeps the last good one), Uncertain (written,
+                             marked), or stale while their server's connection is lost. -->
+                        <TabItem x:Name="NotCurrentTab" Header="{l:T 'Not current'}" HeaderTemplate="{StaticResource SmallTabHeader}" Visibility="Collapsed">
+                            <ListView x:Name="NotCurrentList" MaxHeight="220" BorderThickness="0"
+                                      AutomationProperties.Name="{l:T 'Values kept live that are not current'}">
+                                <ListView.View>
+                                    <GridView>
+                                        <GridViewColumn Header="{l:T 'Element'}" Width="220" DisplayMemberBinding="{Binding Element}"/>
+                                        <GridViewColumn Header="{l:T 'State'}" Width="260" DisplayMemberBinding="{Binding State}"/>
+                                        <GridViewColumn Header="{l:T 'Source time'}" Width="80" DisplayMemberBinding="{Binding SourceTime}"/>
+                                        <GridViewColumn Header="{l:T 'Server'}" Width="160" DisplayMemberBinding="{Binding Server}"/>
+                                    </GridView>
+                                </ListView.View>
+                            </ListView>
                         </TabItem>
                     </TabControl>
                 </Grid>

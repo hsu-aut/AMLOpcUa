@@ -46,8 +46,16 @@ public partial class OpcUaPlugin
             SetStatus(L.T("The server keeps no history for '{0}'.", node.DisplayName));
             return;
         }
+        // "The last ten minutes" are the server's: its clock may differ from this computer's.
+        var serverAhead = TimeSpan.Zero;
+        try { serverAhead = await client.ServerTimeAsync() - DateTime.UtcNow; }
+        catch (Exception ex) { PluginLog.Info($"{client.EndpointUrl} gives no time; the history counts with this computer's clock: {ex.Message}"); }
+        if (ClockNote(serverAhead) is { } note) PluginLog.Warn($"History of {node.Address}: {note}");
         var window = new HistoryWindow(path.Length > 0 ? path : node.DisplayName, client.EndpointUrl,
-            (from, to, ct) => client.ReadHistoryAsync(node.Address, from, to, ct: ct)) { Owner = Window.GetWindow(this) };
+            (from, to, ct) => client.ReadHistoryAsync(node.Address, from, to, ct: ct), () => DateTime.Now + serverAhead)
+        {
+            Owner = Window.GetWindow(this), ClockNote = ClockNote(serverAhead),
+        };
         await (ShowHistory ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
     }
 

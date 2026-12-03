@@ -378,6 +378,9 @@ public partial class OpcUaPlugin
             else PluginLog.Warn($"Connection to {name} ({client.EndpointUrl}) lost ({state.Reason}); reconnecting.");
             SetStatus(text);
         }
+        // The values shown from this server are not current while it is away; once back, they come anew.
+        if (!state.Reachable) MarkStale(client, state.SinceUtc.ToLocalTime());
+        else if (state.Kind == UaConnectionKind.Restored) ClearStale(client);
         RefreshConnectionsBar();
         RefreshServerDots();
         UpdateServerState();

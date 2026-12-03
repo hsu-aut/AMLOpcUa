@@ -40,7 +40,15 @@ internal sealed class LimitListItem : INotifyPropertyChanged
     public string Server => Row.Server;
     public bool Out => Row.Out;
     public int Times => Row.Times;
-    public string State => Row.Out ? L.T("out") : L.T("back at {0}", Row.Back?.ToString("HH:mm:ss") ?? "");
+    public string State => Row.StaleSince is { } since ? OpcUaPlugin.StaleText(since)
+        : Row.NoValidValue is { } status ? L.T("no valid value ({0})", status)
+        : (Row.Out ? L.T("out") : L.T("back at {0}", Row.Back?.ToString("HH:mm:ss") ?? "")) + (Row.Uncertain ? L.T(" (uncertain)") : "");
+
+    /// <summary>The value is not current or not valid: shown greyed.</summary>
+    public bool NotCurrent => Row.StaleSince != null || Row.NoValidValue != null;
+
+    /// <summary>When the source gave the value, in this computer's time; empty where the server did not say.</summary>
+    public string SourceTime => Row.SourceTimestamp?.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) ?? "";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -106,7 +114,11 @@ public partial class OpcUaPlugin
     /// <summary>A limit's rule as part of a sentence in the plugin's language: "allowed 0 to 3000".</summary>
     internal static string RuleText(Limit limit) => L.T(limit.RuleParts.Format, limit.RuleParts.Args);
 
-    private void InitLimitWatch() => LimitList.ItemsSource = _limitItems;
+    private void InitLimitWatch()
+    {
+        LimitList.ItemsSource = _limitItems;
+        NotCurrentList.ItemsSource = _notCurrentRows;
+    }
 
     /// <summary>
     /// Whether a change of the document's XML can change its limits: anything but a value

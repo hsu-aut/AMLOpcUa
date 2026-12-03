@@ -51,6 +51,12 @@ public sealed class BindingCheckRow(InternalElementType? owner, string element, 
     /// <summary>Since when the value is not current: its server's connection was lost then; null while it is.</summary>
     public DateTime? StaleSince { get; private set; }
 
+    /// <summary>Whether the value is not current (<see cref="StaleSince"/>), for a list to grey it.</summary>
+    public bool Stale => StaleSince != null;
+
+    /// <summary><see cref="SourceTimestamp"/> in this computer's time, for a list.</summary>
+    public DateTime? SourceTime => SourceTimestamp?.ToLocalTime();
+
     /// <summary>The connection to the value's server is lost: the value stays, as one not current since <paramref name="since"/>.</summary>
     public void MarkStale(DateTime since)
     {

@@ -78,12 +78,34 @@ public partial class OpcUaPlugin : ISupportsSelection
 
         public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
 
+        /// <summary>Good, Uncertain (a value, shown, to be used with care) or Bad.</summary>
+        public UaQuality Quality { get; private set; } = UaQuality.Good;
+
+        /// <summary>When the source gave the value, in this computer's time; empty where the server did not say.</summary>
+        public string SourceTime { get; private set; } = "";
+
+        /// <summary>The connection to its server is lost: the value shown is not current.</summary>
+        public bool Stale { get; private set; }
+
         public void Update(UaReadResult r)
         {
-            Value = r.ValueText ?? "";
+            Value = r.Quality == UaQuality.Bad ? "" : r.ValueText ?? "";
             Status = r.Good ? "Good" : r.Status;
             Good = r.Good;
+            Quality = r.Quality;
+            SourceTime = r.SourceTimestamp?.ToLocalTime().ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            Stale = false;
             Received = DateTime.Now.ToString("HH:mm:ss");
+            PropertyChanged?.Invoke(this, new(null));
+        }
+
+        /// <summary>The connection to the value's server is lost since <paramref name="since"/>: the value stays, as not current.</summary>
+        public void MarkStale(DateTime since)
+        {
+            if (Stale) return;
+            Stale = true;
+            Good = false;
+            Status = StaleText(since);
             PropertyChanged?.Invoke(this, new(null));
         }
 
@@ -508,7 +530,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
-            File.WriteAllText(dialog.FileName, _recording.ToCsv(), new System.Text.UTF8Encoding(true));
+            File.WriteAllText(dialog.FileName, _recording.ToCsv(null, (format, args) => L.T(format, args)), new System.Text.UTF8Encoding(true));
             var text = L.T("Saved {0} value(s) to {1}.", _recording.Count, dialog.FileName);
             if (_recording.Dropped > 0) text += L.T(" The {0} oldest were dropped to keep the list small.", _recording.Dropped);
             PluginLog.Info(text);
@@ -1579,7 +1601,8 @@ public partial class OpcUaPlugin : ISupportsSelection
                             ShowLiveValue(client, update);
                             if (!_statusLine.MayShowLive(DateTime.Now)) return;
                             ShowStatus(L.T("Live: {0} = {1}  ·  {2} value(s) written.", update.What, update.Value, _live?.Updates ?? update.Updates));
-                        });
+                        },
+                        quality: q => { if (ReferenceEquals(_liveToken, token)) TakeLiveQuality(client, q); });
                 }
                 catch (Exception ex) when (!_released)
                 {
@@ -1719,6 +1742,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         var live = _live;
         _live = null;
         _liveToken = null;
+        _notCurrentRows.Clear();
         if (live != null)
         {
             PluginLog.Info($"Live values stopped after {live.Updates} value(s).");

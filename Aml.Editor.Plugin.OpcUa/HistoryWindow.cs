@@ -47,6 +47,9 @@ public sealed class HistoryWindow : Window
 
     private UaHistory? _history;
 
+    /// <summary>Said with every result when the server's clock and this computer's differ by more than a minute.</summary>
+    internal string? ClockNote { get; init; }
+
     /// <summary>The read now running: a newer choice cancels it, and its answer is not shown.</summary>
     private CancellationTokenSource? _reading;
 
@@ -158,6 +161,7 @@ public sealed class HistoryWindow : Window
             : _history.Values.Count == 0 ? L.T("No values in this time.")
             : L.T("{0} value(s).", _history.Values.Count);
         if (_history.Untimed > 0) Summary.Text += " " + L.T("{0} value(s) without a time left out.", _history.Untimed);
+        if (ClockNote is { } note) Summary.Text += " " + note;
         DialogKit.Announce(Summary);
     }
 

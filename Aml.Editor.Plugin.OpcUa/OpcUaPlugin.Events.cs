@@ -526,7 +526,8 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         if (!watch && _limitClient != null) _ = StopLimitWatchAsync();
         var checking = watch && _checkRows.Count > 0;
         var limits = watch && _limitAll.Count > 0;
-        var any = (watch && _watchRows.Count > 0) || checking || limits || (Shown(PluginFeature.Events) && (ReceivingEvents || _events.Count > 0));
+        var notCurrent = _notCurrentRows.Count > 0;
+        var any = (watch && _watchRows.Count > 0) || checking || limits || notCurrent || (Shown(PluginFeature.Events) && (ReceivingEvents || _events.Count > 0));
         LiveTabs.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         WatchTab.Header = _watchRows.Count == 0 ? L.T("Watched") : L.T("Watched ({0})", _watchRows.Count);
         // Watched shows with watching; it stays empty without a watched value, the check's list goes with the check.
@@ -536,6 +537,9 @@ public partial class OpcUaPlugin : Aml.Editor.Plugin.Contracts.ISupportsAMLConta
         LimitsTab.Visibility = limits ? Visibility.Visible : Visibility.Collapsed;
         var outNow = _limitAll.Count(r => r.Out);
         LimitsTab.Header = outNow == 0 ? L.T("Limits") : L.T("Limits ({0})", outNow);
+        // Values kept live that are not current (Bad, Uncertain, or of a server whose connection is lost).
+        NotCurrentTab.Visibility = notCurrent ? Visibility.Visible : Visibility.Collapsed;
+        NotCurrentTab.Header = L.T("Not current ({0})", _notCurrentRows.Count);
         if (LiveTabs.SelectedItem is TabItem { Visibility: not Visibility.Visible })
             LiveTabs.SelectedItem = LiveTabs.Items.OfType<TabItem>().FirstOrDefault(t => t.Visibility == Visibility.Visible);
     }
