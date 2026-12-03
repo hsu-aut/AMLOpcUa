@@ -571,6 +571,8 @@ public partial class OpcUaPlugin
         {
             if (e.OriginalSource != more) return;
             e.Handled = true;
+            // Reached with the arrow keys, the entry has the focus: the first of the next page takes it over (review 2026-12-03, M5).
+            var focused = more.IsFocused || more.IsKeyboardFocusWithin;
             // After the selection settled: the entry leaves the tree, and the first of the next page is selected in its place.
             Dispatcher.BeginInvoke(() =>
             {
@@ -578,7 +580,13 @@ public partial class OpcUaPlugin
                 if (at < 0) return;
                 parent.Items.Remove(more);
                 ShowChildren(parent, children, next, view, connection);
-                if (parent.Items.Count > at && parent.Items[at] is TreeViewItem first) first.IsSelected = true;
+                if (parent.Items.Count > at && parent.Items[at] is TreeViewItem first)
+                {
+                    first.IsSelected = true;
+                    // Once it is laid out: an entry not yet in the tree takes no focus.
+                    // Once laid out where the entry was: an entry not yet in the tree takes no focus.
+                    if (focused) Dispatcher.BeginInvoke(() => first.Focus(), System.Windows.Threading.DispatcherPriority.Loaded);
+                }
             });
         };
         parent.Items.Add(more);

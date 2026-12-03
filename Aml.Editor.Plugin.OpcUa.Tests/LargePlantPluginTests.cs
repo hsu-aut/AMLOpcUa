@@ -178,9 +178,20 @@ public class LargePlantPluginTests
             Assert.Equal(OpcUaPlugin.MoreTag, more.Tag);
             Assert.Equal("Show 500 more of 1200 …", System.Windows.Automation.AutomationProperties.GetName(more));
 
+            // Reached with the arrow keys, the entry has the keyboard focus; the first of the next page takes it over (review I5).
+            // As the arrow keys reach it: the tree shown, the entry in view, then focused.
+            plugin.Tabs.SelectedItem = plugin.ServerTab;
+            await Until(() => signals.IsLoaded, 5);
+            more.BringIntoView();
+            await Until(() => more.IsLoaded, 5);
+            more.Focus();
+            Assert.True(more.IsFocused, "the entry got the focus");
             more.IsSelected = true;
             await Until(() => Items().Count(i => i.Tag is UaBrowseItem) == 1000, 10);
             Assert.True(Items()[OpcUaPlugin.TreePage].IsSelected, "the first of the next page is selected");
+            await Until(() => Items()[OpcUaPlugin.TreePage].IsFocused, 5);
+            var f = Items()[OpcUaPlugin.TreePage];
+            Assert.True(f.IsFocused, $"focus; loaded {f.IsLoaded} visible {f.IsVisible} moreLoaded {more.IsLoaded} more {more.IsFocused} kb {System.Windows.Input.Keyboard.FocusedElement} fm {System.Windows.Input.FocusManager.GetFocusedElement(Window.GetWindow(f)!)}");
             Assert.Equal("Show 200 more of 1200 …", System.Windows.Automation.AutomationProperties.GetName(Items()[^1]));
 
             Items()[^1].IsSelected = true;
