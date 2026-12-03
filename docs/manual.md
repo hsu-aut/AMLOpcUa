@@ -2737,7 +2737,9 @@ The status line below the modeler says why:
   another host fails: such a certificate is not accepted unasked. Pin it with
   `--accept=<sha256>` after comparing the fingerprint. A certificate signed by
   a CA in the trusted certificates counts as agreed to, with or without
-  `--accept`.
+  `--accept`. Connected to a certificate agreed to that names another host,
+  uaaml says so on the error stream ("warning: the certificate of … was made
+  for another host"), as the plugin does.
 - "The server at … did not accept this computer's certificate. Its
   administrator has to trust it; it is in '…'.": the server admits only
   clients whose certificate its administrator trusted. Hand over the file in

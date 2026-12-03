@@ -247,6 +247,8 @@ What changes for you after the update, beyond the new commands:
 - **Browsing a PLC that keeps few continuation points** (an S7-1500 five per session) failed with
   BadNoContinuationPoints when several folders were opened at once. A client browses at most three nodes at
   once now, and a browse refused so is asked again once a moment later.
+- `uaaml` said nothing when the certificate of a server, trusted or pinned before, names another host; it
+  warns on the error stream now, as the plugin does at every connect.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

@@ -207,6 +207,31 @@ public class CertificateProblemTests
     }
 
     [Fact]
+    public async Task Uaaml_says_when_a_certificate_agreed_to_was_made_for_another_host()
+    {
+        // Review of P2b, M9: the plugin warned of such a certificate at every connect, uaaml said nothing.
+        var wrongHost = Plc(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1), host: "plc1.example");
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-cert-").FullName;
+        try
+        {
+            await using var host = await NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
+                new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server"), Certificate = wrongHost });
+            using var uaaml = new Uaaml();
+            var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(wrongHost.RawData));
+
+            var run = await uaaml.RunAsync("read", host.EndpointUrl, "i=2258", "--accept=" + sha);
+
+            Assert.True(run.Exit == 0, run.Error);
+            Assert.Contains("plc1.example", run.Error);
+            Assert.Contains("another host", run.Error);
+        }
+        finally
+        {
+            try { Directory.Delete(pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
     public void Each_problem_is_read_from_the_statuses_the_stack_gives()
     {
         CertificateProblem Of(params uint[] codes) => CertificateProblems.Of(codes.Select(c => new StatusCode(c)).ToList());

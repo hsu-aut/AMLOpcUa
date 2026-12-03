@@ -648,7 +648,7 @@ public static class Program
         var limit = 20000;
         if (o.One("--limit") is { } given && (!int.TryParse(given, out limit) || limit < 1))
             throw new ArgumentException("--limit needs a whole number of at least 1.");
-        await using var client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
+        await using var client = await ConnectClientAsync(Connect(o, o.Positional[0]));
         var below = o.One("--below") is { } node ? await client.ResolveAsync(node) : null;
         var result = await ServerChecker.CheckAsync(client, below, limit);
         foreach (var f in result.Findings) Console.WriteLine(f);
@@ -885,7 +885,7 @@ public static class Program
     {
         var o = Options.Parse(args, valued: new[] { "--user" }, flags: new[] { "--secure", "--insecure", "--accept" });
         if (o.Positional.Count < 2) throw new ArgumentException("read needs an endpoint and at least one node.");
-        await using var client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
+        await using var client = await ConnectClientAsync(Connect(o, o.Positional[0]));
         var wanted = o.Positional.Skip(1).ToList();
         var nodes = new List<OpcUaAml.Addressing.UaNodeAddress>();
         foreach (var name in wanted) nodes.Add(await client.ResolveAsync(name));
@@ -910,7 +910,7 @@ public static class Program
         var docPath = o.Positional[1];
         var doc = Documents.Load(docPath);
         var model = BindModelOf(doc, o.One("--model"));
-        await using var client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
+        await using var client = await ConnectClientAsync(Connect(o, o.Positional[0]));
         var below = o.One("--below") is { } node ? await client.ResolveAsync(node) : null;
         var found = await OpcUaAml.Binding.ServerVariables.CollectAsync(client, below);
         if (found.Truncated)
@@ -972,7 +972,7 @@ public static class Program
         var o = Options.Parse(args, valued: new[] { "--user", "--for" }, flags: new[] { "--secure", "--insecure", "--accept" });
         if (o.Positional.Count < 2) throw new ArgumentException("watch needs an endpoint and at least one node.");
         var limit = Seconds(o, "--for");
-        await using var client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
+        await using var client = await ConnectClientAsync(Connect(o, o.Positional[0]));
         var wanted = o.Positional.Skip(1).ToList();
         var nodes = new List<OpcUaAml.Addressing.UaNodeAddress>();
         var names = new Dictionary<OpcUaAml.Addressing.UaNodeAddress, string>();
@@ -1025,7 +1025,7 @@ public static class Program
     {
         var o = Options.Parse(args, valued: new[] { "--user" }, flags: new[] { "--secure", "--insecure", "--accept" });
         if (o.Positional.Count is < 1 or > 2) throw new ArgumentException("browse needs an endpoint and optionally a node.");
-        await using var client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
+        await using var client = await ConnectClientAsync(Connect(o, o.Positional[0]));
         var node = o.Positional.Count == 2 ? OpcUaAml.Addressing.UaNodeAddress.Parse(o.Positional[1], client.NamespaceTable) : null;
         foreach (var item in await client.BrowseAsync(node))
             Console.WriteLine($"{item.NodeClass,-9} {item.BrowseName,-30} {item.Address}");
@@ -1040,7 +1040,7 @@ public static class Program
         if (o.Positional.Count < 2) throw new ArgumentException("mirror needs an endpoint and a document, and the nodes to take.");
         var docPath = o.Positional[^1];
         var doc = Documents.Load(docPath);
-        await using var client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
+        await using var client = await ConnectClientAsync(Connect(o, o.Positional[0]));
         var table = client.NamespaceTable;
         var ihName = o.One("--hierarchy") ?? "OpcUaServer";
         var ih = doc.CAEXFile.InstanceHierarchy[ihName];
@@ -1114,7 +1114,7 @@ public static class Program
     {
         var o = Options.Parse(args, valued: new[] { "-o", "--into", "--search", "--user" }, flags: new[] { "--secure", "--insecure", "--accept", "--instances", "--browse" });
         if (o.Positional.Count is < 1 or > 2) throw new ArgumentException("nodeset needs an endpoint and optionally a namespace URI.");
-        await using var client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
+        await using var client = await ConnectClientAsync(Connect(o, o.Positional[0]));
         if (o.Positional.Count == 1)
         {
             foreach (var ns in await OpcUaAml.Server.ServerNodeSets.ListAsync(client))
@@ -1190,7 +1190,7 @@ public static class Program
         var failed = 0;
         foreach (var connection in connections)
         {
-            await using var client = await OpcUaAml.Server.UaClient.ConnectAsync(connection);
+            await using var client = await ConnectClientAsync(connection);
             var result = await OpcUaAml.Server.ValueSnapshot.ApplyAsync(doc, client);
             foreach (var p in result.Problems) Console.Error.WriteLine("warning: " + p);
             Console.WriteLine($"{connection.EndpointUrl}: {result}.");
@@ -1226,7 +1226,7 @@ public static class Program
         {
             if (o.Positional.Count == 2)
             {
-                client = await OpcUaAml.Server.UaClient.ConnectAsync(Connect(o, o.Positional[0]));
+                client = await ConnectClientAsync(Connect(o, o.Positional[0]));
                 values = await OpcUaAml.Server.BoundValueQuery.ReadAsync(doc, [(client, client.EndpointUrl)],
                     new OpcUaAml.Server.BoundValueElement(element.ID, OpcUaAml.Server.StationProfile.PathOf(element)), int.MaxValue, () => DateTimeOffset.Now);
                 if (values.Refused != null) return Fail("The values could not be read: " + string.Join(" ", values.Problems));
@@ -1739,6 +1739,19 @@ public static class Program
             Console.WriteLine($"Report written to {Path.GetFullPath(output)}");
         }
         return failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Connects; a certificate agreed to (trusted, pinned, or signed by a trusted CA) that names another host than the
+    /// one connected to is said on the error stream, as the plugin says it at every connect (review of P2b, M9).
+    /// </summary>
+    private static async Task<OpcUaAml.Server.UaClient> ConnectClientAsync(OpcUaAml.Server.UaConnectOptions options)
+    {
+        var client = await OpcUaAml.Server.UaClient.ConnectAsync(options);
+        if (client.CertificateHostNames is { } names)
+            Console.Error.WriteLine($"warning: the certificate of {options.EndpointUrl} was made for another host: it names {names}. " +
+                                    "Connect by a name or address it names to be sure it is that machine.");
+        return client;
     }
 
     private static int Fail(string message)
