@@ -197,4 +197,57 @@ public class LargePlantPluginTests
             await plugin.StopLivePageAsync();
         });
     }
+
+    private static (InstanceHierarchyType Model, List<OpcUaAml.Binding.ServerVariable> Variables) BigModel()
+    {
+        var variables = new List<OpcUaAml.Binding.ServerVariable>();
+        for (var s = 1; s <= 60; s++)
+            for (var v = 1; v <= 100; v++)
+                variables.Add(new OpcUaAml.Binding.ServerVariable(LargePlant.Variable(s, v, 100), ["LargePlant", $"Station{s:000}", LargePlant.VariableName(s, v)], "Double"));
+        var model = LargePlant.Document(60, 100, bound: 3000, limitEvery: 0);
+        foreach (var e in model.CAEXFile.InstanceHierarchy["Plant"]!.InternalElement["Line"]!.InternalElement.SelectMany(s => s.InternalElement))
+            e.Attribute[AnnexANodeId.AttributeName]?.Remove();
+        return (model.CAEXFile.InstanceHierarchy["Plant"]!, variables);
+    }
+
+    // Measured 2026-12-03: the window proposed on the UI thread, 131 s for 5000 values of a plant of 10 000 variables.
+    [Fact]
+    public void Bind_model_proposes_off_the_UI_thread_and_gives_what_proposing_gives()
+    {
+        OnUiThread(async () =>
+        {
+            var (model, variables) = BigModel();
+            var window = new ModelBindWindow([model], null, new OpcUaAml.Binding.CollectedVariables(variables, false), "the whole server")
+            {
+                Left = -4000, ShowInTaskbar = false,
+            };
+            // Constructed, the window is there at once and says it is proposing.
+            Assert.True(window.Proposing);
+            window.Show();
+            await window.Proposed;
+
+            Assert.False(window.Proposing);
+            var expected = OpcUaAml.Binding.ModelBinder.Propose(ModelBindRows.Signals(model), variables);
+            Assert.Equal(expected.Proposals.Select(p => p.ToString()), window.Plan.Proposals.Select(p => p.ToString()));
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void Bind_model_closed_while_proposing_stops_proposing()
+    {
+        OnUiThread(async () =>
+        {
+            var (model, variables) = BigModel();
+            var window = new ModelBindWindow([model], null, new OpcUaAml.Binding.CollectedVariables(variables, false), "the whole server")
+            {
+                Left = -4000, ShowInTaskbar = false,
+            };
+            window.Show();
+            window.Close();
+            await window.Proposed;
+
+            Assert.Empty(window.Plan.Proposals);
+        });
+    }
 }

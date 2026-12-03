@@ -322,7 +322,7 @@ public static class ModelBinder
     private const int Shown = 5;
 
     /// <summary>Proposes a variable for each signal; see the head of this file.</summary>
-    public static BindingPlan Propose(IReadOnlyList<ModelSignal> signals, IReadOnlyList<ServerVariable> variables)
+    public static BindingPlan Propose(IReadOnlyList<ModelSignal> signals, IReadOnlyList<ServerVariable> variables, CancellationToken ct = default)
     {
         var corpus = new Corpus(variables);
         var objects = ObjectsOf(variables, corpus);
@@ -334,6 +334,7 @@ public static class ModelBinder
         var raw = new List<(ServerVariable Variable, double Score, IReadOnlyList<string> Shared)>[signals.Count];
         for (var i = 0; i < signals.Count; i++)
         {
+            ct.ThrowIfCancellationRequested();
             raw[i] = [];
             if (signals[i].BoundTo is { } b) { reserved.Add(Bare(b)); continue; }
             // Bound by a browse path or the like: its variable is not known here, so it reserves none.

@@ -130,6 +130,7 @@ internal static class De
         ["AutomationML Edition 2.1"] = "AutomationML Edition 2.1",
         ["Below a limit"] = "Grenzwert unten",
         ["Bind a model to the server"] = "Ein Modell an den Server binden",
+        ["Proposing a variable for each of {0} value(s) …"] = "Für jeden von {0} Wert(en) wird eine Variable vorgeschlagen …",
         ["{0} does not seem to be {1}: each name has a word the other lacks, so its values are left to check."] = "{0} scheint nicht {1} zu sein: Jeder der beiden Namen hat ein Wort, das dem anderen fehlt. Seine Werte bleiben darum zu prüfen.",
         ["Base64"] = "Base64",
         ["Bind an element of your own plant model to a variable of the practice plant and read its value."] = "Ein Element deines eigenen Anlagenmodells an eine Variable der Übungsanlage binden und ihren Wert lesen.",

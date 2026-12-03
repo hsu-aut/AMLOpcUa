@@ -199,6 +199,7 @@ public class LargePlantMeasure
                     {
                         var dialog = new ModelBindWindow([model.CAEXFile.InstanceHierarchy["Plant"]!], null, found, "the whole server") { Left = -4000, ShowInTaskbar = false };
                         dialog.Show();
+                        await dialog.Proposed;
                         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                         dialog.Close();
                     }));
@@ -263,6 +264,17 @@ public class LargePlantMeasure
                         var result = AasExport.Build(document, line, true, values,
                             [new AasServer("Large plant", host.EndpointUrl, false, client.ServerUri)]);
                         _ = AasExport.Json(result.Environment).Length;
+                    }));
+                    BoundValuePlan plan5000 = null!;
+                    Add("AAS export: take what to read from the document (once until it changes)", await Time(async () =>
+                        plan5000 = await BoundValuePlan.PrepareAsync(document, [(client, "Large plant")], null)));
+                    BoundValueAnswer read5000 = null!;
+                    Add("AAS export: read 5000 values with it (each request after)", await Time(async () =>
+                        read5000 = await Task.Run(() => plan5000.ReadAsync(10000, () => DateTimeOffset.Now))));
+                    Add("AAS export: build the shells (each request)", await Time(() =>
+                    {
+                        _ = AasExport.Json(AasExport.Build(document, line, true, read5000, [new AasServer("Large plant", host.EndpointUrl, false, client.ServerUri)]).Environment).Length;
+                        return Task.CompletedTask;
                     }));
                     }
                 }
