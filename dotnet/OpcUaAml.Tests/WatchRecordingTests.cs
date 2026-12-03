@@ -33,6 +33,19 @@ public class WatchRecordingTests
     /// more. Each stood in the CSV once more, the first one four times after
     /// four variables were added.
     /// </summary>
+    // Review 2026-12-04 (P1b, minor): the recording decided by the status's name, not by the quality; the 0 a server
+    // gives as UncertainInitialValue before it has measured was kept as a value.
+    [Fact]
+    public void A_value_without_quality_to_use_is_kept_without_its_value()
+    {
+        var recording = new WatchRecording();
+        recording.Add(T0, "Speed", "", Read(Speed, 0.0, good: false, status: "UncertainInitialValue"));
+        recording.Add(T0.AddSeconds(1), "Speed", "", Read(Speed, 12.5, good: false, status: "UncertainEngineeringUnitsExceeded"));
+        recording.Add(T0.AddSeconds(2), "Speed", "", Read(Speed, 3.0, good: false, status: "BadSensorFailure") with { Quality = UaQuality.Bad });
+
+        Assert.Equal(["", "12.5", ""], recording.Entries.Select(e => e.Value));
+    }
+
     [Fact]
     public void A_value_sent_again_after_a_restart_is_kept_once()
     {

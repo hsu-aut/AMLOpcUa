@@ -48,7 +48,8 @@ public sealed class WatchRecording(int limit = 100_000)
     public void Add(DateTimeOffset time, string node, string unit, UaReadResult read)
     {
         // An Uncertain value (beyond its engineering range, say) is kept: that is when it matters.
-        var keep = read.Value != null && !read.Status.StartsWith("Bad", StringComparison.Ordinal);
+        // By the quality, so UncertainInitialValue (no value measured yet) is none (review 2026-12-04).
+        var keep = read.Value != null && read.Quality != UaQuality.Bad;
         var entry = new WatchEntry(time, node, read.Address, keep ? read.ValueText ?? "" : "", unit, read.Good ? "Good" : read.Status, keep ? read.Value : null)
         {
             Quality = read.Quality, SourceTimestamp = read.SourceTimestamp,

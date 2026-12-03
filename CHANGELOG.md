@@ -226,6 +226,8 @@ What changes for you after the update, beyond the new commands:
 - The CSV files of **Check bindings** and **Limits** wrote "good" as the quality of a value stale
   while its connection was lost, and **Limits** also for a limit never read. They write "stale"
   and nothing now.
+- **Save values…** kept a value by the name of its status, so the 0 of an UncertainInitialValue was
+  saved as a value; it goes by the quality now.
 - **Bind model…** below a selected object, and `uaaml bind --below`, rated a
   station's values far lower than against the whole server, though the
   variables proposed were the same: of the 37 values of the AAS example 1
