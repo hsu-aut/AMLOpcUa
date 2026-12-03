@@ -754,6 +754,8 @@ internal static class De
         ["only over a secured connection"] = "nur über eine gesicherte Verbindung",
         ["not a variable"] = "keine Variable",
         ["not watched: {0} ({1})"] = "nicht beobachtet: {0} ({1})",
+        ["{0} and {1} both call themselves {2}. Bindings name a server by this ApplicationUri and cannot tell the two apart: values bound to it are read from {0} only and written there only. Give the PLCs different application names (in TIA Portal, the name of the OPC UA server of each CPU), then connect again."] =
+            "{0} und {1} nennen sich beide {2}. Bindungen nennen einen Server bei dieser ApplicationUri und können die beiden nicht unterscheiden: an sie gebundene Werte werden nur von {0} gelesen und nur dorthin geschrieben. Gib den Steuerungen verschiedene Anwendungsnamen (im TIA Portal den Namen des OPC-UA-Servers jeder CPU) und verbinde neu.",
         ["A structure cannot be written as a whole: write its fields one by one, where the server has them as variables of their own."] =
             "Eine Struktur lässt sich nicht als Ganzes schreiben: schreib ihre Felder einzeln, wo der Server sie als eigene Variablen hat.",
         ["For the modeler or a file; an import takes the types, the objects come in through 'Take into document'."] = "Für den Modeler oder eine Datei; ein Import übernimmt nur die Typen, die Objekte kommen über 'Ins Dokument übernehmen' hinzu.",

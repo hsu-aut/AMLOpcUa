@@ -71,10 +71,28 @@ public partial class OpcUaPlugin
     /// </summary>
     private void ShareUnnamedBindings()
     {
-        foreach (var c in _connections) c.Client.TakesUnnamedBindings = _connections.Count == 1;
+        foreach (var c in _connections)
+        {
+            c.Client.TakesUnnamedBindings = _connections.Count == 1;
+            // Of servers that call themselves the same, the first connected takes the bindings naming them (industry round P2b).
+            c.Client.TakesBindingsNamingItsServer = TwinBefore(c) == null;
+        }
         _boundIndexes.Clear();
         _takenIndexes.Clear();
     }
+
+    /// <summary>An earlier connection whose server calls itself as <paramref name="connection"/>'s does (the same ApplicationUri); null for none.</summary>
+    private ServerConnection? TwinBefore(ServerConnection connection) =>
+        _connections.TakeWhile(c => !ReferenceEquals(c, connection))
+            .FirstOrDefault(c => c.Client.ServerUri != null && connection.Client.ServerUri != null && OwnApplicationUris.Same(c.Client.ServerUri, connection.Client.ServerUri));
+
+    /// <summary>
+    /// What is said when a server calls itself as an earlier one does: two PLCs of a series from one TIA Portal
+    /// project have the same ApplicationUri, and the bindings, which name a server by it, cannot tell them apart.
+    /// </summary>
+    internal static string TwinText(string first, string second, string uri) =>
+        L.T("{0} and {1} both call themselves {2}. Bindings name a server by this ApplicationUri and cannot tell the two apart: values bound to it are read from {0} only and written there only. Give the PLCs different application names (in TIA Portal, the name of the OPC UA server of each CPU), then connect again.",
+            first, second, uri);
 
     private ServerConnection? CurrentConnection => ConnectionOf(AddressTree?.SelectedItem as DependencyObject);
 
@@ -98,10 +116,15 @@ public partial class OpcUaPlugin
         return _connections.FirstOrDefault();
     }
 
-    /// <summary>Whether two clients are connected to the same server: the same ApplicationUri, or the same address.</summary>
+    /// <summary>
+    /// Whether two clients are connected to the same server: the same address, or the same ApplicationUri with the
+    /// same certificate (one server reached by two names). Two machines of a series may share their ApplicationUri;
+    /// their certificates differ, and they are two servers (industry round P2b).
+    /// </summary>
     private static bool SameServer(UaClient a, string urlA, UaClient b, string urlB) =>
-        (a.ServerUri != null && b.ServerUri != null && OwnApplicationUris.Same(a.ServerUri, b.ServerUri))
-        || string.Equals(urlA.TrimEnd('/'), urlB.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+        string.Equals(urlA.TrimEnd('/'), urlB.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
+        || (a.ServerUri != null && b.ServerUri != null && OwnApplicationUris.Same(a.ServerUri, b.ServerUri)
+            && (a.ServerCertificateSha256 == null || b.ServerCertificateSha256 == null || a.ServerCertificateSha256 == b.ServerCertificateSha256));
 
     /// <summary>The name of a new connection: the server's own, with its address where another connection has it already.</summary>
     private string NameOf(UaClient client, string url)

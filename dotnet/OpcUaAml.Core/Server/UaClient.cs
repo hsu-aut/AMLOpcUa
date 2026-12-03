@@ -190,9 +190,25 @@ public sealed partial class UaClient : IAsyncDisposable
     /// </summary>
     public bool TakesUnnamedBindings { get; set; } = true;
 
+    /// <summary>
+    /// Whether bindings that name this client's server by its ApplicationUri are this client's: yes, unless
+    /// another server connected earlier calls itself the same (serial machines from one TIA Portal project).
+    /// Bindings cannot tell the two apart; only the first connected takes them, so no value is read twice
+    /// or written to the other machine (industry round P2b).
+    /// </summary>
+    public bool TakesBindingsNamingItsServer { get; set; } = true;
+
     /// <summary>Whether a binding naming <paramref name="serverUri"/> (or none) is one of this client's server.</summary>
     public bool Serves(string? serverUri) =>
-        serverUri == null ? TakesUnnamedBindings : ServerUri == null || OwnApplicationUris.Same(serverUri, ServerUri);
+        serverUri == null ? TakesUnnamedBindings
+        : ServerUri == null || (OwnApplicationUris.Same(serverUri, ServerUri) && TakesBindingsNamingItsServer);
+
+    /// <summary>
+    /// The SHA-256 of the server's certificate (hex), also for a connection without security, where the server shows it
+    /// on its secured endpoints only; null where it shows none. Two machines of a series may share an ApplicationUri;
+    /// their certificates tell them apart.
+    /// </summary>
+    public string? ServerCertificateSha256 { get; private init; }
 
     public static async Task<UaClient> ConnectAsync(UaConnectOptions options, CancellationToken ct = default)
     {
@@ -230,8 +246,11 @@ public sealed partial class UaClient : IAsyncDisposable
         {
             var session = await new DefaultSessionFactory().CreateAsync(config, configured, false, "AMLOpcUa",
                 (uint)options.SessionTimeoutMs, identity, null, ct).ConfigureAwait(false);
+            var certificate = endpoint.ServerCertificate is { Length: > 0 } shownRaw ? shownRaw
+                : await SecuredCertificateAsync(config, options, ct).ConfigureAwait(false);
             return new UaClient(session, options.EndpointUrl, $"{endpoint.SecurityMode} {SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri)}", options)
             {
+                ServerCertificateSha256 = Thumbprint(certificate),
                 UserName = options.UserName,
                 Secured = endpoint.SecurityMode != MessageSecurityMode.None,
                 ChannelMode = endpoint.SecurityMode.ToString(),
@@ -253,6 +272,20 @@ public sealed partial class UaClient : IAsyncDisposable
         catch (Exception ex)
         {
             throw new UaConnectionException($"Connecting to '{options.EndpointUrl}' failed: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>The certificate a server shows on its secured endpoints, for a connection without security; null where it has none.</summary>
+    private static async Task<byte[]?> SecuredCertificateAsync(ApplicationConfiguration config, UaConnectOptions options, CancellationToken ct)
+    {
+        try
+        {
+            var secured = await CoreClientUtils.SelectEndpointAsync(config, options.EndpointUrl, true, options.OperationTimeoutMs, ct).ConfigureAwait(false);
+            return secured.ServerCertificate is { Length: > 0 } raw ? raw : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
         }
     }
 

@@ -304,7 +304,8 @@ public partial class OpcUaPlugin : ISupportsSelection
             return;
         }
         var first = _connections.Count == 0;
-        _connections.Add(new ServerConnection(client, url, NameOf(client, url)));
+        var connection = new ServerConnection(client, url, NameOf(client, url));
+        _connections.Add(connection);
         _boundValueReads++;
         ShareUnnamedBindings();
         FollowConnection(client);
@@ -322,6 +323,13 @@ public partial class OpcUaPlugin : ISupportsSelection
             // Live values, the check, the limits and the events take the new server in.
             await FollowConnectionsAsync();
             RefreshDocumentServers();
+            // Said last, so no other line covers it.
+            if (TwinBefore(connection) is { } twin)
+            {
+                var warning = TwinText(twin.Name, connection.Name, client.ServerUri ?? "");
+                PluginLog.Warn(warning);
+                SetStatus(warning);
+            }
             return;
         }
         // Hidden events are not received: their list could not be seen.
