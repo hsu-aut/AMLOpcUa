@@ -249,6 +249,10 @@ What changes for you after the update, beyond the new commands:
   once now, and a browse refused so is asked again once a moment later.
 - `uaaml` said nothing when the certificate of a server, trusted or pinned before, names another host; it
   warns on the error stream now, as the plugin does at every connect.
+- A PLC refusing this computer's certificate with a certificate status (BadCertificateUntrusted, or
+  BadCertificateTimeInvalid for an expired client certificate) was told as a problem of the PLC's certificate.
+  Where the PLC's own certificate passes the checks here, the status is the PLC's about ours, and the text says
+  so and where this computer's certificate is.
 - A node the server refused to watch was always "not on this server". The lists and the status line of live
   values give the reason now: "the server allows no more monitored items", "not on this server", "no right
   to read", "only over a secured connection".

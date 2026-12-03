@@ -138,7 +138,8 @@ public partial class OpcUaPlugin : ISupportsSelection
         // The user's No and the administrator's lock are answers, not failures (review 2026-12-02).
         if (ex is UnsecuredDeclinedException) return (L.T("Not connected to {0}: you chose not to connect without security.", url), false);
         if (ex is PolicyLockedException locked) return (LockedText(locked.Action), false);
-        var refused = ex is ClientRefusedException;
+        // The server's status about this computer's certificate, not one of its own (review of P2b, M10).
+        var refused = ex is ClientRefusedException or UaConnectionException { ClientRefused: true };
         for (var inner = ex.InnerException; inner != null && !refused; inner = inner.InnerException)
             refused = inner is Opc.Ua.ServiceResultException { StatusCode: var code } && code == Opc.Ua.StatusCodes.BadSecurityChecksFailed;
         if (refused)

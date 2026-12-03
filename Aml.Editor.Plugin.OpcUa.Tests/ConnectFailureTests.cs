@@ -35,6 +35,22 @@ public class ConnectFailureTests
     }
 
     [Fact]
+    public void A_certificate_status_about_this_computers_certificate_says_the_server_refused_it()
+    {
+        // Review of P2b, M10: the server's status about this computer's certificate was told as one of its own.
+        var refused = new UaConnectionException("The server at 'opc.tcp://plc:4840' did not accept this computer's certificate (BadCertificateTimeInvalid).")
+        {
+            ClientRefused = true,
+        };
+
+        var (text, isError) = Describe(refused);
+
+        Assert.True(isError);
+        Assert.Contains("did not accept this computer's certificate", text);
+        Assert.Contains(Path.Combine(Pki, "own", "certs"), text);
+    }
+
+    [Fact]
     public void A_server_that_refuses_this_computer_names_the_certificate_to_trust()
     {
         var refused = new UaConnectionException("Connecting to 'opc.tcp://plc:4840' failed: BadSecurityChecksFailed",

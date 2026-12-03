@@ -232,6 +232,31 @@ public class CertificateProblemTests
     }
 
     [Fact]
+    public async Task A_certificate_status_is_the_servers_refusal_of_ours_where_its_own_certificate_passes_here()
+    {
+        // Review of P2b, M10: a PLC refusing this computer's certificate (BadCertificateUntrusted, or TimeInvalid for an
+        // expired client certificate, in the fault of CreateSession) was told as a problem of the PLC's certificate.
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-cert-").FullName;
+        try
+        {
+            var config = await UaClient.CreateConfigurationAsync(new UaConnectOptions
+            {
+                EndpointUrl = "opc.tcp://127.0.0.1:4840", PkiRoot = pki, AcceptUntrustedServerCertificates = true,
+            }, CancellationToken.None);
+            var valid = Plc(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1));
+            var expired = Plc(DateTime.UtcNow.AddYears(-2), DateTime.UtcNow.AddDays(-1));
+
+            Assert.True(await UaClient.RefusedOursAsync(config, valid.RawData));
+            Assert.False(await UaClient.RefusedOursAsync(config, expired.RawData));
+            Assert.False(await UaClient.RefusedOursAsync(config, null));
+        }
+        finally
+        {
+            try { Directory.Delete(pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
     public void Each_problem_is_read_from_the_statuses_the_stack_gives()
     {
         CertificateProblem Of(params uint[] codes) => CertificateProblems.Of(codes.Select(c => new StatusCode(c)).ToList());

@@ -78,6 +78,9 @@ public sealed class UaConnectionException : Exception
     /// <summary>The request was not sent: the connection is lost and being restored.</summary>
     public bool Reconnecting { get; init; }
 
+    /// <summary>The server refused this computer's certificate (its status about it), not the other way round.</summary>
+    public bool ClientRefused { get; init; }
+
     /// <summary>The request was not sent: the connection was refused for good when it was to be restored.</summary>
     public UaRefusal Refusal { get; init; }
 
@@ -293,6 +296,15 @@ public sealed partial class UaClient : IAsyncDisposable
         catch (ServiceResultException ex) when (CertificateProblems.Statuses(ex) is { Count: > 0 } statuses)
         {
             var shown = endpoint.ServerCertificate is { Length: > 0 } raw ? ServerCertificate.From(raw) : null;
+            // The server's certificate passes here: the status is the server's, about this computer's certificate (M10).
+            if (await RefusedOursAsync(config, endpoint.ServerCertificate).ConfigureAwait(false))
+                throw new UaConnectionException(
+                    $"The server at '{options.EndpointUrl}' did not accept this computer's certificate " +
+                    $"({string.Join(", ", statuses.Select(s => Symbol(s)))}). Its administrator has to trust it; it is in " +
+                    $"'{Path.Combine(options.PkiRoot, "own", "certs")}'. Where it was refused as not valid now, check this computer's clock.", ex)
+                {
+                    ClientRefused = true,
+                };
             // A wrong clock, a missing issuer or revocation list: trusting the certificate would not help, so it is not
             // offered; the text says what does (P2b: a CA-signed certificate was "not trusted", and once trusted the
             // failure was taken for the server refusing this computer's certificate).
@@ -311,6 +323,31 @@ public sealed partial class UaClient : IAsyncDisposable
         catch (Exception ex)
         {
             throw new UaConnectionException($"Connecting to '{options.EndpointUrl}' failed: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Whether a certificate status a connect failed with is the server's refusal of this computer's certificate: the
+    /// server's own certificate passes this client's checks (review of P2b, M10). A PLC answers CreateSession or
+    /// ActivateSession with BadCertificateUntrusted, or BadCertificateTimeInvalid for an expired client certificate, in
+    /// the same words as the client's own check of the PLC's certificate gives.
+    /// </summary>
+    internal static async Task<bool> RefusedOursAsync(ApplicationConfiguration config, byte[]? serverCertificate)
+    {
+        if (serverCertificate is not { Length: > 0 }) return false;
+        try
+        {
+            using var certificate = Utils.ParseCertificateBlob(serverCertificate);
+            await config.CertificateValidator.ValidateAsync(certificate, CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        catch (ServiceResultException)
+        {
+            return false;
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return false;
         }
     }
 

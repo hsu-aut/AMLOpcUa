@@ -2744,6 +2744,10 @@ The status line below the modeler says why:
   administrator has to trust it; it is in '…'.": the server admits only
   clients whose certificate its administrator trusted. Hand over the file in
   the folder named (see [Connect an existing plant model to a PLC](#connect-an-existing-plant-model-to-a-plc)).
+  A PLC that answers with a certificate status (not trusted, not valid now)
+  about this computer's certificate is told so too, not as a problem of the
+  PLC's certificate: the PLC's own certificate passed the checks here. Where it
+  says "not valid now", check this computer's clock.
 - "Reconnecting since … (attempt …)": the server stopped answering; the plugin
   restores the connection by itself once the server is back. If the attempts
   go on, check the server and the network; the log names the status of each
