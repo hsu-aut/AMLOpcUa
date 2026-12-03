@@ -76,6 +76,24 @@ public class HonestValuesTests : IAsyncLifetime
         Assert.Equal((UaQuality.Bad, "BadSensorFailure"), (bad.Quality, bad.Status));
     }
 
+    // Review 2026-12-04 (P1b, I5): UncertainInitialValue (0x40920000) is what many servers report before the first real
+    // value, often 0 at their start; it was written into the document and judged by limits (a false "Limit out").
+    [Fact]
+    public async Task An_initial_value_the_server_has_not_yet_measured_counts_as_no_value()
+    {
+        _host.SetStatus(Speed, StatusCodes.UncertainInitialValue);
+        var read = await _client.ReadAsync(Speed);
+        var given = new UaReadResult(Speed, 0.0, "Double", false, "UncertainInitialValue");
+        var owner = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0).CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Tank");
+        var row = new LimitRow(new Limit(owner, "Plant/Tank", Speed, LimitKind.Range) { Min = 10, Max = 100 });
+
+        Assert.Equal((UaQuality.Bad, "UncertainInitialValue"), (read.Quality, read.Status));
+        Assert.Equal(UaQuality.Bad, given.Quality);
+        Assert.Equal(LimitChange.None, row.Take(read with { Value = 0.0 }, DateTime.Now));
+        Assert.False(row.Out);
+        Assert.Equal("UncertainInitialValue", row.NoValidValue);
+    }
+
     [Fact]
     public async Task A_watched_value_tells_its_quality_and_source_time()
     {

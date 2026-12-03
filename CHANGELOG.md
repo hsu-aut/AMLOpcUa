@@ -219,6 +219,10 @@ What changes for you after the update, beyond the new commands:
   turned Bad, or went stale with its connection, was in no list, and the line above said "none out
   so far" during an outage. Such limits are listed now, and the line counts them ("1 limit(s)
   watched, 0 out now, 1 without a valid value, 0 stale").
+- UncertainInitialValue, which many servers report before they have measured anything (often a 0
+  right after they start), was taken as an Uncertain value: written into the document and judged
+  by the limit watch, a false "Limit out". It counts as Bad now (`UaReadResult.Quality`): not
+  written, not judged, named as without a valid value.
 - **Bind model…** below a selected object, and `uaaml bind --below`, rated a
   station's values far lower than against the whole server, though the
   variables proposed were the same: of the 37 values of the AAS example 1

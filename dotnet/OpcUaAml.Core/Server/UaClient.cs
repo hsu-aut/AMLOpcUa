@@ -121,10 +121,14 @@ public sealed record UaReadResult(UaNodeAddress Address, object? Value, string? 
     /// <summary>
     /// Good, Uncertain (a value, to be used with care: a sensor out of its range, the last usable
     /// value) or Bad (no value to use). Taken from <see cref="Status"/> where not given.
+    /// UncertainInitialValue counts as Bad: the server has not measured yet, and the value it
+    /// gives (often 0 at its start) is none (review 2026-12-04, I5).
     /// </summary>
     public UaQuality Quality
     {
-        get => _quality ?? (Good ? UaQuality.Good : Status.StartsWith("Uncertain", StringComparison.Ordinal) ? UaQuality.Uncertain : UaQuality.Bad);
+        get => _quality ?? (Good ? UaQuality.Good
+            : Status == "UncertainInitialValue" ? UaQuality.Bad
+            : Status.StartsWith("Uncertain", StringComparison.Ordinal) ? UaQuality.Uncertain : UaQuality.Bad);
         init => _quality = value;
     }
 
@@ -802,10 +806,16 @@ public sealed partial class UaClient : IAsyncDisposable
         new(address, Portable(dv.Value, _session.NamespaceUris), dv.WrappedValue.TypeInfo?.BuiltInType.ToString(),
             StatusCode.IsGood(dv.StatusCode), StatusCode.LookupSymbolicId(dv.StatusCode.Code) ?? dv.StatusCode.ToString())
         {
-            Quality = StatusCode.IsGood(dv.StatusCode) ? UaQuality.Good : StatusCode.IsUncertain(dv.StatusCode) ? UaQuality.Uncertain : UaQuality.Bad,
+            Quality = QualityOf(dv.StatusCode),
             SourceTimestamp = Utc(dv.SourceTimestamp),
             ServerTimestamp = Utc(dv.ServerTimestamp),
         };
+
+    /// <summary>The quality of a status; UncertainInitialValue is no value yet, so Bad (see <see cref="UaReadResult.Quality"/>).</summary>
+    internal static UaQuality QualityOf(StatusCode status) =>
+        StatusCode.IsGood(status) ? UaQuality.Good
+        : status.CodeBits == StatusCodes.UncertainInitialValue ? UaQuality.Bad
+        : StatusCode.IsUncertain(status) ? UaQuality.Uncertain : UaQuality.Bad;
 
     private static DateTime? Utc(DateTime t) => t == DateTime.MinValue ? null : DateTime.SpecifyKind(t, DateTimeKind.Utc);
 
