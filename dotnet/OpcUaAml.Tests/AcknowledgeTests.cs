@@ -79,8 +79,10 @@ public class AcknowledgeTests(SlowAlarmPlantFixture plant) : IClassFixture<SlowA
 
         Assert.False(result.Good);
         Assert.StartsWith("Bad", result.Status);
-        // P4 follow-up: no answer is no refusal; the alarm may have been acknowledged.
-        Assert.True(result.Unknown, result.Status);
+        // P4 follow-up: no answer is no refusal; the alarm may have been acknowledged. With P1a the
+        // client may have noticed the loss before: then nothing was sent (BadNotConnected), which is
+        // known, not unknown.
+        Assert.True(result.Unknown || result.Status == "BadNotConnected", result.Status);
         await subscription.DisposeAsync();
         try { Directory.Delete(pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }

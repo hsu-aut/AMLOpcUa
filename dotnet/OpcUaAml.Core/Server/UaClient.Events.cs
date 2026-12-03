@@ -141,6 +141,13 @@ public sealed partial class UaClient
                 InputArguments = new VariantCollection { new Variant(eventId), new Variant(new LocalizedText(comment)) },
             },
         };
+        // The answer is the status, also while the connection is being restored: nothing is sent then,
+        // and the write log says so.
+        if (!ConnectionState.Reachable)
+        {
+            NotSentWhileLost("Acknowledge", condition.ToString(), "comment: " + comment, null, throwAfter: false);
+            return new UaWriteResult(false, Symbol(StatusCodes.BadNotConnected));
+        }
         return await LoggedAsync("Acknowledge", condition.ToString(), displayName ?? "", null, "comment: " + comment, null, async () =>
         {
             try
@@ -152,6 +159,11 @@ public sealed partial class UaClient
             {
                 // A lost answer is no refusal: the acknowledgement may have reached the controller.
                 return new UaWriteResult(false, Symbol(ex.StatusCode)) { Unknown = LostCodes.Contains(Symbol(ex.StatusCode)) };
+            }
+            catch (UaConnectionException ex) when (ex.Reconnecting || ex.Refusal != UaRefusal.None)
+            {
+                // Lost just before sending: not sent.
+                return new UaWriteResult(false, Symbol(StatusCodes.BadNotConnected));
             }
         }, r => r.Status, ct).ConfigureAwait(false);
     }

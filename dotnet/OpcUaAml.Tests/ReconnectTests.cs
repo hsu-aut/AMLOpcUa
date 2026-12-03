@@ -504,12 +504,13 @@ public class ReconnectTests
         var many = await Assert.ThrowsAsync<UaConnectionException>(() => line.Client.WriteValuesAsync([(Speed, "4.25"), (Speed, "5.25")]));
         var call = await Assert.ThrowsAsync<UaConnectionException>(() =>
             line.Client.CallAsync(new UaNodeAddress(Ns, UaIdType.Numeric, "1000"), new UaNodeAddress(Ns, UaIdType.Numeric, "2001"), []));
-        var ack = await Assert.ThrowsAsync<UaConnectionException>(() =>
-            line.Client.AcknowledgeAsync(new UaNodeAddress(Ns, UaIdType.Numeric, "1000"), [1, 2], "checked"));
+        // An acknowledgement answers with a status, as when the server is gone.
+        var ack = await line.Client.AcknowledgeAsync(new UaNodeAddress(Ns, UaIdType.Numeric, "1000"), [1, 2], "checked");
         watch.Stop();
         line.Relay.Restore();
 
-        Assert.True(write.Reconnecting && many.Reconnecting && call.Reconnecting && ack.Reconnecting);
+        Assert.True(write.Reconnecting && many.Reconnecting && call.Reconnecting);
+        Assert.Equal((false, "BadNotConnected"), (ack.Good, ack.Status));
         Assert.True(watch.ElapsedMilliseconds < 2000, $"{watch.ElapsedMilliseconds} ms");
         var notSent = AuditRows(line).Where(r => r.Contains("Not sent (the connection is being restored)", StringComparison.Ordinal)).ToList();
         Assert.Equal(5, notSent.Count);
