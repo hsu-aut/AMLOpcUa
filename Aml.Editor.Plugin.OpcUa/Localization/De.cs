@@ -754,6 +754,8 @@ internal static class De
         ["only over a secured connection"] = "nur über eine gesicherte Verbindung",
         ["not a variable"] = "keine Variable",
         ["not watched: {0} ({1})"] = "nicht beobachtet: {0} ({1})",
+        ["A structure cannot be written as a whole: write its fields one by one, where the server has them as variables of their own."] =
+            "Eine Struktur lässt sich nicht als Ganzes schreiben: schreib ihre Felder einzeln, wo der Server sie als eigene Variablen hat.",
         ["For the modeler or a file; an import takes the types, the objects come in through 'Take into document'."] = "Für den Modeler oder eine Datei; ein Import übernimmt nur die Typen, die Objekte kommen über 'Ins Dokument übernehmen' hinzu.",
         ["Forget"] = "Vergessen",
         ["Forget earlier conversions"] = "Frühere Umwandlungen vergessen",

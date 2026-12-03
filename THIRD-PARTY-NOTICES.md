@@ -38,7 +38,7 @@ assembly in the package is named here (`PackageTests`).
 |---|---|---|---|---|
 | This project (plugin, core, converter `uaaml`) | `Aml.Editor.Plugin.OpcUa.dll`, `OpcUaAml.Core.dll`, `uaaml.dll`, `uaaml.exe` | see the package | MIT, see [LICENSE](LICENSE) | 2026 Hamied Nabizada and contributors |
 | [Opc2Aml](https://github.com/OPCF-Members/Opc2Aml), built from `third_party/Opc2Aml/` | `Opc2Aml.dll` | commit 9d8fa96 with patches | MIT | 2021 OPC Foundation |
-| [OPC UA .NET Standard](https://github.com/OPCFoundation/UA-.NETStandard) (Opc.Ua.Core, .Types, .Client, .Server, .Configuration, .Security.Certificates, .Gds.Client.Common, .Gds.Server.Common) | `Opc.Ua.*.dll` | 1.5.378.196 | OPC Foundation MIT License 1.00 | 2005-2025 OPC Foundation, Inc. |
+| [OPC UA .NET Standard](https://github.com/OPCFoundation/UA-.NETStandard) (Opc.Ua.Core, .Types, .Client, .Client.ComplexTypes, .Server, .Configuration, .Security.Certificates, .Gds.Client.Common, .Gds.Server.Common) | `Opc.Ua.*.dll` | 1.5.378.196 | OPC Foundation MIT License 1.00 | 2005-2025 OPC Foundation, Inc. |
 | [Aml.Engine](https://github.com/AutomationML/AMLEngine2.1), Aml.Engine.Resources, Aml.Engine.Services; only in `converter/`, the converter's own copy (the plugin itself uses the editor's) | `Aml.Engine.dll`, `Aml.Engine.Resources.dll`, `Aml.Engine.Services.dll` | 4.5.2, 4.2.1, 4.3.1 | MIT | AutomationML e.V. |
 | [Octokit](https://github.com/octokit/octokit.net), a dependency of Aml.Engine.Services; only in `converter/`, not called by this project | `Octokit.dll` | 14.0.0 | MIT | 2017 GitHub, Inc. |
 | [Microsoft Edge WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) (hosts the modeler; the WebView2 Runtime itself comes with Windows and is not shipped) | `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.Wpf.dll`, `Microsoft.Web.WebView2.WinForms.dll`, `WebView2Loader.dll` | 1.0.4191.47 | BSD-3-Clause style license of the package (`LICENSE.txt` in the NuGet package) | Microsoft Corporation |
@@ -78,5 +78,4 @@ the OPC Foundation's dual license (RCL for members, GPL 2.0 otherwise); patch
 |---|---|
 | Aml.Editor.Plugin.Contract, Aml.Editor.API, Aml.Skins, MahApps.Metro, ControlzEx (the editor brings them) | MIT |
 | xunit, Microsoft.NET.Test.Sdk (tests only) | Apache-2.0, MIT |
-| OPC UA .NET Standard Opc.Ua.Client.ComplexTypes 1.5.378.196 (tests only, decodes the practice plant's structures) | OPC Foundation MIT License 1.00 |
 | NodeSet.js build tools (webpack, TypeScript and others) | MIT and others |

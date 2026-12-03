@@ -28,6 +28,7 @@ public static class ValueTexts
             ValueProblem.NotBase64 => L.T("'{0}' is not Base64.", ex.Text),
             ValueProblem.Matrix => L.T("Values with {0} dimensions cannot be typed in.", ex.Range ?? ""),
             ValueProblem.OpenQuote => L.T("'{0}': a quote is not closed.", ex.Text),
+            ValueProblem.Structure => L.T("A structure cannot be written as a whole: write its fields one by one, where the server has them as variables of their own."),
             _ => L.T("Values of the type {0} cannot be typed in.", ex.Type),
         };
         return ex.Argument != null ? ex.Argument + ": " + text : text;

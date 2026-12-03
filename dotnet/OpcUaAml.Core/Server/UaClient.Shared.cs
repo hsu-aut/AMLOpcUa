@@ -191,6 +191,12 @@ public sealed partial class UaClient
         {
             // Only from the subscription verified: none while the connection is being restored.
             if (!tracked.Accepts(monitored) || e.NotificationValue is not MonitoredItemNotification n) return;
+            // A structure the session cannot decode yet comes once the server's types are loaded (UaClient.Structures.cs).
+            if (Undecoded(n.Value.Value) && !TypesSettled(_session))
+            {
+                _ = PassOnDecodedAsync(shared, address, n.Value);
+                return;
+            }
             shared.Received(ResultOf(address, n.Value));
         };
         return item;

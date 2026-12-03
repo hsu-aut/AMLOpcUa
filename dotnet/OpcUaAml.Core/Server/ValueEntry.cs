@@ -22,6 +22,7 @@ public enum ValueProblem
     NotTypeable,
     Matrix,
     OpenQuote,
+    Structure,
 }
 
 /// <summary>A text that is no value of the type asked for; Problem says why, for a message in the user's language.</summary>
@@ -64,6 +65,7 @@ public sealed class ValueEntryException : FormatException
         ValueProblem.NotBase64 => $"'{text}' is not Base64.",
         ValueProblem.Matrix => $"Values with {range} dimensions cannot be typed in.",
         ValueProblem.OpenQuote => $"'{text}': a quote is not closed.",
+        ValueProblem.Structure => "A structure cannot be written as a whole: write its fields one by one, where the server has them as variables of their own.",
         _ => $"Values of the type {type} cannot be typed in.",
     };
 }
@@ -80,6 +82,8 @@ public static class ValueEntry
     /// </summary>
     public static object Parse(string type, int valueRank, string text)
     {
+        // A structure (an UDT of a PLC) is shown field by field, but not written back whole (industry round P2b).
+        if (type == "ExtensionObject") throw new ValueEntryException(ValueProblem.Structure, text, type);
         if (valueRank > 1) throw new ValueEntryException(ValueProblem.Matrix, text, type, valueRank.ToString(CultureInfo.InvariantCulture));
         if (valueRank is 0 or 1)
         {
@@ -134,8 +138,7 @@ public static class ValueEntry
         _ => ValueFormatting.ToAml(value) ?? "",
     };
 
-    private static string Quoted(string element) =>
-        element.Length == 0 || element.Any(c => char.IsWhiteSpace(c) || c == '"') ? "\"" + element.Replace("\"", "\"\"") + "\"" : element;
+    private static string Quoted(string element) => ValueFormatting.Quoted(element);
 
     /// <summary>
     /// The value parsed, as the server is to receive it: a Byte array as an

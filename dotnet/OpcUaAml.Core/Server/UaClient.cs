@@ -627,8 +627,10 @@ public sealed partial class UaClient : IAsyncDisposable
         {
             // In parts the server takes (industry round P3, review I3), with the source's time and the server's: how old a
             // value is, not when it arrived here (P1b).
-            var values = await ReadInPartsAsync(request, ct, TimestampsToReturn.Both).ConfigureAwait(false);
-            for (var k = 0; k < values.Count; k++)
+            var values = (await ReadInPartsAsync(request, ct, TimestampsToReturn.Both).ConfigureAwait(false)).ToArray();
+            // A structure the session cannot decode yet is read again once the server's types are loaded (P2b).
+            await DecodeStructuresAsync(request, values, ct).ConfigureAwait(false);
+            for (var k = 0; k < values.Length; k++)
                 results[map[k]] = ResultOf(addresses[map[k]], values[k]);
         }
         return results;
