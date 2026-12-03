@@ -700,7 +700,6 @@ public sealed partial class UaClient
         Tell(reports);
     }
 
-    /// <summary>Ends a subscription on the server where it still has it, and lets it go here.</summary>
     /// <summary>
     /// After a restore, still under the subscription gate: subscriptions whose watches all ended go, on the server too,
     /// and items no watch wants any more are removed from the others (review of P2b, I3).
@@ -739,6 +738,7 @@ public sealed partial class UaClient
         }
     }
 
+    /// <summary>Ends a subscription on the server where it still has it, and lets it go here.</summary>
     private static async Task RemoveAsync(ISession session, Subscription subscription)
     {
         try { await session.RemoveSubscriptionAsync(subscription, CancellationToken.None).ConfigureAwait(false); }

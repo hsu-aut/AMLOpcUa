@@ -93,10 +93,6 @@ public sealed partial class UaClient
     private static string NotSent(UaConnectionException ex) =>
         ex.Reconnecting ? "Not sent (the connection is being restored)" : "Not sent (the connection was not restored)";
 
-    /// <summary>
-    /// A write, call or acknowledgement asked for while the connection is being restored or was refused:
-    /// it fails at once, as every request does then, and the write log has its row, "Not sent".
-    /// </summary>
     /// <summary>Why nothing is sent now: the connection is being restored, or was refused; null while it is up.</summary>
     private UaConnectionException? LostNow()
     {
@@ -105,6 +101,10 @@ public sealed partial class UaClient
         catch (UaConnectionException ex) { return ex; }
     }
 
+    /// <summary>
+    /// A write, call or acknowledgement asked for while the connection is being restored or was refused:
+    /// it fails at once, as every request does then, and the write log has its row, "Not sent".
+    /// </summary>
     private void NotSentWhileLost(string action, string nodeId, string? newValue, string? onObject, bool throwAfter = true)
     {
         if (ConnectionState.Reachable) return;
