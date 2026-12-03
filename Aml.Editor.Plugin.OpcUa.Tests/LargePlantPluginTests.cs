@@ -348,4 +348,26 @@ public class LargePlantPluginTests
             Click(plugin.LiveButton);
         });
     }
+
+    // Review 2026-12-03 (P3, M7): an exception while proposing went nowhere; the window stayed "proposing" with no rows.
+    [Fact]
+    public void Bind_model_says_why_proposing_failed()
+    {
+        OnUiThread(async () =>
+        {
+            var (model, variables) = BigModel();
+            var window = new ModelBindWindow([model], null, new OpcUaAml.Binding.CollectedVariables(variables, false), "the whole server",
+                propose: (_, _, _) => throw new InvalidOperationException("the proposer broke"))
+            {
+                Left = -4000, ShowInTaskbar = false,
+            };
+            window.Show();
+            await window.Proposed;
+
+            Assert.False(window.Proposing);
+            Assert.Empty(window.Plan.Proposals);
+            Assert.Contains("the proposer broke", window.SummaryText);
+            window.Close();
+        });
+    }
 }

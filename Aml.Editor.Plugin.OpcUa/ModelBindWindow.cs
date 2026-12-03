@@ -169,6 +169,12 @@ public sealed class ModelBindWindow : Window
     /// <summary>For tests: what was proposed.</summary>
     internal BindingPlan Plan => _plan;
 
+    /// <summary>For tests: the line below the table.</summary>
+    internal string SummaryText => _summary.Text;
+
+    /// <summary>How the variables are proposed (tests: one that fails).</summary>
+    private readonly Func<IReadOnlyList<ModelSignal>, IReadOnlyList<ServerVariable>, CancellationToken, BindingPlan> _propose;
+
     /// <summary>The proposals to bind, once the dialog is closed with Bind.</summary>
     public IReadOnlyList<BindingProposal> Kept { get; private set; } = [];
 
@@ -181,8 +187,10 @@ public sealed class ModelBindWindow : Window
     private readonly Func<string?, bool>? _serves;
 
     public ModelBindWindow(IReadOnlyList<CAEXObject> models, CAEXObject? preferred, CollectedVariables variables, string serverPart,
-        IReadOnlyDictionary<System.Xml.Linq.XElement, OpcUaAml.Addressing.UaNodeAddress>? resolved = null, Func<string?, bool>? serves = null)
+        IReadOnlyDictionary<System.Xml.Linq.XElement, OpcUaAml.Addressing.UaNodeAddress>? resolved = null, Func<string?, bool>? serves = null,
+        Func<IReadOnlyList<ModelSignal>, IReadOnlyList<ServerVariable>, CancellationToken, BindingPlan>? propose = null)
     {
+        _propose = propose ?? ModelBinder.Propose;
         _variables = variables;
         _resolved = resolved;
         _serves = serves;
@@ -270,8 +278,22 @@ public sealed class ModelBindWindow : Window
         _bind.IsEnabled = false;
         _summary.Text = L.T("Proposing a variable for each of {0} value(s) …", signals.Count);
         BindingPlan plan;
-        try { plan = await Task.Run(() => ModelBinder.Propose(signals, variables, stop.Token), stop.Token); }
+        try { plan = await Task.Run(() => _propose(signals, variables, stop.Token), stop.Token); }
         catch (OperationCanceledException) { return; }
+        // Anything else is said, with no rows left that could be bound (review 2026-12-03, M7).
+        catch (Exception ex)
+        {
+            if (!ReferenceEquals(_proposing, stop)) return;
+            Diagnostics.PluginLog.Error("Proposing variables for the model failed", ex);
+            _plan = new BindingPlan([], []);
+            foreach (var r in _rows) r.PropertyChanged -= RowChanged;
+            _rows = [];
+            _table.ItemsSource = _rows;
+            _note.Visibility = Visibility.Collapsed;
+            _bind.IsEnabled = false;
+            _summary.Text = L.T("Proposing failed: {0}", ex.Message);
+            return;
+        }
         finally
         {
             if (ReferenceEquals(_proposing, stop))
