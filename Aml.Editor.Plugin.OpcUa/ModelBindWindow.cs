@@ -157,6 +157,23 @@ public sealed class ModelBindWindow : Window
     private readonly Button _bind = DialogKit.Action(L.T("Bind"), primary: true);
     private BindingPlan _plan = new([], []);
     private IReadOnlyList<ModelBindRow> _rows = [];
+    private readonly ProgressBar _busy = new() { IsIndeterminate = true, Height = 4, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
+    private CancellationTokenSource? _proposing;
+
+    /// <summary>Proposing runs (off the UI thread, industry round P3: 5000 values of a large plant took minutes on it).</summary>
+    internal bool Proposing => _proposing != null;
+
+    /// <summary>For tests: the proposing last started, done or stopped.</summary>
+    internal Task Proposed { get; private set; } = Task.CompletedTask;
+
+    /// <summary>For tests: what was proposed.</summary>
+    internal BindingPlan Plan => _plan;
+
+    /// <summary>For tests: the line below the table.</summary>
+    internal string SummaryText => _summary.Text;
+
+    /// <summary>How the variables are proposed (tests: one that fails).</summary>
+    private readonly Func<IReadOnlyList<ModelSignal>, IReadOnlyList<ServerVariable>, CancellationToken, BindingPlan> _propose;
 
     /// <summary>The proposals to bind, once the dialog is closed with Bind.</summary>
     public IReadOnlyList<BindingProposal> Kept { get; private set; } = [];
@@ -170,8 +187,10 @@ public sealed class ModelBindWindow : Window
     private readonly Func<string?, bool>? _serves;
 
     public ModelBindWindow(IReadOnlyList<CAEXObject> models, CAEXObject? preferred, CollectedVariables variables, string serverPart,
-        IReadOnlyDictionary<System.Xml.Linq.XElement, OpcUaAml.Addressing.UaNodeAddress>? resolved = null, Func<string?, bool>? serves = null)
+        IReadOnlyDictionary<System.Xml.Linq.XElement, OpcUaAml.Addressing.UaNodeAddress>? resolved = null, Func<string?, bool>? serves = null,
+        Func<IReadOnlyList<ModelSignal>, IReadOnlyList<ServerVariable>, CancellationToken, BindingPlan>? propose = null)
     {
+        _propose = propose ?? ModelBinder.Propose;
         _variables = variables;
         _resolved = resolved;
         _serves = serves;
@@ -216,6 +235,8 @@ public sealed class ModelBindWindow : Window
             DockPanel.SetDock(limit, Dock.Top);
             body.Children.Add(limit);
         }
+        DockPanel.SetDock(_busy, Dock.Top);
+        body.Children.Add(_busy);
         DockPanel.SetDock(_note, Dock.Top);
         body.Children.Add(_note);
         DockPanel.SetDock(_summary, Dock.Bottom);
@@ -234,13 +255,56 @@ public sealed class ModelBindWindow : Window
         DialogKit.Frame(this, "", DialogKit.Relate, L.T("Bind a model to the server"),
             L.T("For each value of the model, the variable whose path has the same words is proposed. Ticked rows are bound: the element gets the variable's address as its NodeId attribute and a Value attribute, as with Bind to element…."),
             body, report, _bind, DialogKit.Action(L.T("Cancel"), cancel: true));
+        // Closed (Cancel) while proposing: the proposing stops.
+        Closed += (_, _) => _proposing?.Cancel();
         Propose();
     }
 
-    private void Propose()
+    private void Propose() => Proposed = ProposeAsync();
+
+    /// <summary>
+    /// The model's values read here, where the document may be read; the variables proposed on another thread, so the
+    /// editor answers meanwhile; another model chosen or the window closed stops it.
+    /// </summary>
+    private async Task ProposeAsync()
     {
         if ((_models.SelectedItem as ComboBoxItem)?.Tag is not CAEXObject model) return;
-        _plan = ModelBinder.Propose(ModelBindRows.Signals(model, _resolved, _serves), _variables.Variables);
+        _proposing?.Cancel();
+        var stop = _proposing = new CancellationTokenSource();
+        var signals = ModelBindRows.Signals(model, _resolved, _serves);
+        var variables = _variables.Variables;
+        _busy.Visibility = Visibility.Visible;
+        _table.IsEnabled = false;
+        _bind.IsEnabled = false;
+        _summary.Text = L.T("Proposing a variable for each of {0} value(s) …", signals.Count);
+        BindingPlan plan;
+        try { plan = await Task.Run(() => _propose(signals, variables, stop.Token), stop.Token); }
+        catch (OperationCanceledException) { return; }
+        // Anything else is said, with no rows left that could be bound (review 2026-12-03, M7).
+        catch (Exception ex)
+        {
+            if (!ReferenceEquals(_proposing, stop)) return;
+            Diagnostics.PluginLog.Error("Proposing variables for the model failed", ex);
+            _plan = new BindingPlan([], []);
+            foreach (var r in _rows) r.PropertyChanged -= RowChanged;
+            _rows = [];
+            _table.ItemsSource = _rows;
+            _note.Visibility = Visibility.Collapsed;
+            _bind.IsEnabled = false;
+            _summary.Text = L.T("Proposing failed: {0}", ex.Message);
+            return;
+        }
+        finally
+        {
+            if (ReferenceEquals(_proposing, stop))
+            {
+                _proposing = null;
+                _busy.Visibility = Visibility.Collapsed;
+                _table.IsEnabled = true;
+            }
+        }
+        if (stop.IsCancellationRequested) return;
+        _plan = plan;
         foreach (var r in _rows) r.PropertyChanged -= RowChanged;
         _rows = ModelBindRows.From(_plan);
         foreach (var r in _rows) r.PropertyChanged += RowChanged;

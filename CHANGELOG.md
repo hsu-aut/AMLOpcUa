@@ -171,6 +171,15 @@ What changes for you after the update, beyond the new commands:
 ### Changed
 
 - **Connecting to a server whose connection is being restored** replaces that connection instead of saying "Already connected"; its watched values move to the new one. While a connection is being restored, a command that needs its server (also the server check and the list of the server's namespaces) fails at once with "it is being restored", in the plugin's language, instead of waiting for the timeout. Disconnecting while a connection is being restored does not wait for the server; the PLC keeps that session until its timeout.
+- **Large plants** (measured with a generated plant of 10 000 variables and a document of 5 000
+  bindings): keeping values live and checking bindings read the document again only when something
+  other than a value changed, not every two seconds; the check and the limit watch take the values
+  the server sends together, not in one call each; a node with more than 500 children shows them
+  500 at a time (**Show 500 more of …**); the paths of the checked variables, the comparison of
+  **Write model values**, and the browse paths and aliases bound are asked of the server for all at
+  once; **Write model values** with **Stop at the first refusal** unticked writes up to a hundred
+  values in one request (one, then ten, then a hundred), each with its own rows in the write log;
+  ticked, it sends one value at a time as before.
 - **Secure** is remembered for each server, never as a default for the others: it follows an address
   chosen (picked, taken from **Find servers**, connected by **Connect all**), ticked unless that server
   was connected without security before; typing leaves it as it is. **Find servers** ticks it for a

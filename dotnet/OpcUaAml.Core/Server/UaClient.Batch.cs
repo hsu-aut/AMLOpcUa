@@ -35,7 +35,7 @@ public sealed partial class UaClient
             read.Add(new ReadValueId { NodeId = id, AttributeId = Attributes.NodeClass });
         }
         var results = read.Count == 0 ? new DataValueCollection()
-            : (await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
+            : await ReadInPartsAsync(read, ct).ConfigureAwait(false);
         var self = new Dictionary<UaNodeAddress, string>();
         var at = 0;
         for (var i = 0; i < distinct.Count; i++)
@@ -96,10 +96,11 @@ public sealed partial class UaClient
             NodeClassMask = (uint)(NodeClass.Object | NodeClass.Variable | NodeClass.View),
             ResultMask = (uint)BrowseResultMask.All,
         }));
-        var response = await Online.BrowseAsync(null, null, 0, browse, ct).ConfigureAwait(false);
+        var results = await InPartsAsync(browse, MaxNodesPerRequest / 2, true, async part =>
+            (IReadOnlyList<BrowseResult>)(await Online.BrowseAsync(null, null, 0, new BrowseDescriptionCollection(part), ct).ConfigureAwait(false)).Results).ConfigureAwait(false);
         for (var i = 0; i < nodes.Count; i++)
         {
-            var result = response.Results[i];
+            var result = results[i];
             var items = new List<UaBrowseItem>();
             var seen = new Dictionary<UaNodeAddress, int>();
             if (StatusCode.IsBad(result.StatusCode)) { found.Add((nodes[i], null)); continue; }
@@ -121,13 +122,20 @@ public sealed partial class UaClient
             }
             Add(result.References);
             var continuation = result.ContinuationPoint;
+            var failed = false;
             while (continuation is { Length: > 0 })
             {
-                var next = await Online.BrowseNextAsync(null, false, new ByteStringCollection { continuation }, ct).ConfigureAwait(false);
-                Add(next.Results[0].References);
-                continuation = next.Results[0].ContinuationPoint;
+                // A continuation point the server dropped fails this node, not the others (review 2026-12-03, I3).
+                try
+                {
+                    var next = await Online.BrowseNextAsync(null, false, new ByteStringCollection { continuation }, ct).ConfigureAwait(false);
+                    if (StatusCode.IsBad(next.Results[0].StatusCode)) { failed = true; break; }
+                    Add(next.Results[0].References);
+                    continuation = next.Results[0].ContinuationPoint;
+                }
+                catch (ServiceResultException) { failed = true; break; }
             }
-            found.Add((nodes[i], items));
+            found.Add((nodes[i], failed ? null : items));
         }
         return found;
     }
@@ -158,7 +166,7 @@ public sealed partial class UaClient
                 read.Add(new ReadValueId { NodeId = id, AttributeId = attribute });
         }
         var r = read.Count == 0 ? new DataValueCollection()
-            : (await Online.ReadAsync(null, 0, TimestampsToReturn.Neither, read, ct).ConfigureAwait(false)).Results;
+            : await ReadInPartsAsync(read, ct).ConfigureAwait(false);
         var types = new List<NodeId>();
         for (var i = 0; i < r.Count; i += 6)
             if (StatusCode.IsGood(r[i].StatusCode) && r[i].Value is NodeId t && !types.Contains(t)) types.Add(t);
@@ -190,8 +198,8 @@ public sealed partial class UaClient
     /// Writes many values in one Write, each as <see cref="WriteValueAsync"/> writes one: a variable
     /// the server lets only be read is not sent (BadNotWritable), nor a text that is no value of its
     /// type (BadTypeMismatch), nor a node that is no variable (its status). Each value sent leaves its
-    /// own two rows in the write log. When a row before cannot be written, none of the values is
-    /// sent (each row before gets its "Not sent") and <see cref="WriteAuditException"/> is thrown. A
+    /// own two rows in the write log. When the rows before cannot be written, none of the values is
+    /// sent and <see cref="WriteAuditException"/> is thrown. A
     /// lost answer leaves every value of the request Unknown: it may have reached the plant. With
     /// <paramref name="stopAtFirstRefusal"/> the values after one refused before sending are not sent
     /// either; their results are null.
@@ -229,49 +237,79 @@ public sealed partial class UaClient
         }
         if (send.Count == 0) return results;
         ct.ThrowIfCancellationRequested();
-        var entries = new List<AuditEntry>();
-        try
+        // The rows before, all made durable before the request goes out; one write of the log for all (industry round P3).
+        var entries = Audit.BeforeMany(AuditTarget, "Write",
+            send.Select(s => (values[s.Index].Variable.ToString(), s.DisplayName, s.Before, (string?)s.After)).ToList());
+        // In requests the server takes: at most its MaxNodesPerWrite, so the stack never splits one, and smaller ones when the
+        // channel refuses a request as too large, which it does before sending (review 2026-12-03, I3 and M4).
+        var size = WriteLimit;
+        for (var at = 0; at < send.Count;)
         {
-            foreach (var s in send) entries.Add(Audit.Before(AuditTarget, "Write", values[s.Index].Variable.ToString(), s.DisplayName, s.Before, s.After, null));
-        }
-        catch (Exception)
-        {
-            foreach (var e in entries) Audit.After(e, "Not sent (the write log failed for a value written with it)");
-            throw;
-        }
-        WriteResponse response;
-        try { response = await Online.WriteAsync(null, new WriteValueCollection(send.Select(s => s.Write)), ct).ConfigureAwait(false); }
-        catch (ObjectDisposedException)
-        {
-            foreach (var e in entries) Audit.After(e, "Not sent (the session was closed)");
-            throw;
-        }
-        catch (UaConnectionException ex) when (ex.Reconnecting || ex.Refusal != UaRefusal.None)
-        {
-            foreach (var e in entries) Audit.After(e, NotSent(ex));
-            throw;
-        }
-        catch (Exception ex) when (LostAnswer(ex) is { } lost)
-        {
-            foreach (var e in entries) Audit.After(e, UnknownStatus(lost));
-            foreach (var s in send) results[s.Index] = new UaWriteResult(false, UnknownStatus(lost)) { Unknown = true };
-            return results;
-        }
-        catch (Exception ex)
-        {
-            var failed = ex is ServiceResultException sre ? Symbol(sre.StatusCode) : "Failed: " + ex.Message;
-            foreach (var e in entries) Audit.After(e, failed);
-            throw;
-        }
-        for (var k = 0; k < send.Count; k++)
-        {
-            var status = response.Results[k];
-            var answer = Symbol(status);
-            Audit.After(entries[k], LostCodes.Contains(answer) ? UnknownStatus(answer) : answer);
-            results[send[k].Index] = new UaWriteResult(StatusCode.IsGood(status), answer);
+            var n = Math.Min(size, send.Count - at);
+            var part = send.Skip(at).Take(n).ToList();
+            var rows = entries.Skip(at).Take(n).ToList();
+            void NotSentAfter(string why)
+            {
+                Audit.AfterMany(entries.Skip(at + n).ToList(), entries.Skip(at + n).Select(_ => why).ToList());
+                foreach (var s in send.Skip(at + n)) results[s.Index] = new UaWriteResult(false, why);
+            }
+            WriteResponse response;
+            try { response = await Online.WriteAsync(null, new WriteValueCollection(part.Select(s => s.Write)), ct).ConfigureAwait(false); }
+            catch (ServiceResultException ex) when (n > 1 && RefusedBeforeSending.Contains(Symbol(ex.StatusCode)))
+            {
+                size = n / 2;
+                continue;
+            }
+            catch (ObjectDisposedException)
+            {
+                Audit.AfterMany(rows, rows.Select(_ => "Not sent (the session was closed)").ToList());
+                NotSentAfter("Not sent (the session was closed)");
+                if (at == 0) throw;
+                foreach (var s in part) results[s.Index] = new UaWriteResult(false, "Not sent (the session was closed)");
+                return results;
+            }
+            catch (UaConnectionException ex) when (ex.Reconnecting || ex.Refusal != UaRefusal.None)
+            {
+                // Lost before this part went out (Online fails at once while the connection is being restored, or once it was refused).
+                Audit.AfterMany(rows, rows.Select(_ => NotSent(ex)).ToList());
+                NotSentAfter(NotSent(ex));
+                if (at == 0) throw;
+                foreach (var s in part) results[s.Index] = new UaWriteResult(false, NotSent(ex));
+                return results;
+            }
+            catch (Exception ex) when (LostAnswer(ex) is { } lost)
+            {
+                Audit.AfterMany(rows, rows.Select(_ => UnknownStatus(lost)).ToList());
+                foreach (var s in part) results[s.Index] = new UaWriteResult(false, UnknownStatus(lost)) { Unknown = true };
+                NotSentAfter("Not sent (an earlier request got no answer)");
+                return results;
+            }
+            catch (Exception ex)
+            {
+                var failed = ex is ServiceResultException sre ? Symbol(sre.StatusCode) : "Failed: " + ex.Message;
+                Audit.AfterMany(rows, rows.Select(_ => failed).ToList());
+                NotSentAfter("Not sent (an earlier request failed)");
+                throw;
+            }
+            var statuses = new List<string>();
+            for (var k = 0; k < part.Count; k++)
+            {
+                var status = response.Results[k];
+                var answer = Symbol(status);
+                statuses.Add(LostCodes.Contains(answer) ? UnknownStatus(answer) : answer);
+                results[part[k].Index] = new UaWriteResult(StatusCode.IsGood(status), answer);
+            }
+            Audit.AfterMany(rows, statuses);
+            at += n;
         }
         return results;
     }
+
+    /// <summary>
+    /// The most values this client writes in one request: the server's MaxNodesPerWrite where it states one, at most
+    /// <see cref="ModelValues.ChunkSize"/>.
+    /// </summary>
+    public int WriteLimit => _session.OperationLimits?.MaxNodesPerWrite is > 0 and var m ? (int)Math.Min(m, (uint)ModelValues.ChunkSize) : ModelValues.ChunkSize;
 
     /// <summary>
     /// <see cref="ResolveAsync(IndirectNodeId, CancellationToken)"/> for many: the browse paths in one
@@ -315,11 +353,12 @@ public sealed partial class UaClient
             catch (AddressingException ex) { resolved[i] = (null, ex); }
         }
         if (request.Count == 0) return resolved;
-        var response = await Online.TranslateBrowsePathsToNodeIdsAsync(null, request, ct).ConfigureAwait(false);
+        var answers = await InPartsAsync(request, MaxNodesPerRequest / 2, true, async part =>
+            (IReadOnlyList<BrowsePathResult>)(await Online.TranslateBrowsePathsToNodeIdsAsync(null, new BrowsePathCollection(part), ct).ConfigureAwait(false)).Results).ConfigureAwait(false);
         for (var k = 0; k < asked.Count; k++)
         {
             var path = (BrowsePathNodeId)ids[asked[k]];
-            var result = response.Results[k];
+            var result = answers[k];
             resolved[asked[k]] =
                 StatusCode.IsBad(result.StatusCode) || result.Targets.Count == 0
                     ? (null, new AddressingException($"{path}: {StatusCode.LookupSymbolicId(result.StatusCode.Code) ?? result.StatusCode.ToString()}."))
@@ -329,4 +368,53 @@ public sealed partial class UaClient
         }
         return resolved;
     }
+
+    /// <summary>
+    /// The most nodes this client asks of a server in one Read (half of it in one Browse or TranslateBrowsePaths), whatever
+    /// its OperationLimits say: a server that states none may still take only small messages (review 2026-12-03, I3).
+    /// </summary>
+    internal const int MaxNodesPerRequest = 1000;
+
+    /// <summary>The answers that say a request was too large for the server or the channel: asked again in smaller parts.</summary>
+    private static readonly HashSet<string> TooLarge = new(StringComparer.Ordinal)
+    {
+        "BadRequestTooLarge", "BadResponseTooLarge", "BadEncodingLimitsExceeded", "BadTcpMessageTooLarge", "BadTooManyOperations",
+    };
+
+    /// <summary>A request too large for the channel is refused before it is sent: safe to ask again, a write too.</summary>
+    private static readonly HashSet<string> RefusedBeforeSending = new(StringComparer.Ordinal) { "BadRequestTooLarge", "BadEncodingLimitsExceeded" };
+
+    /// <summary>
+    /// Reads in parts of at most <see cref="MaxNodesPerRequest"/>, smaller ones when the server refuses them as too large.
+    /// Values asked with <paramref name="timestamps"/> carry the source's and the server's time (industry round P1b).
+    /// </summary>
+    internal async Task<IReadOnlyList<DataValue>> ReadInPartsAsync(ReadValueIdCollection read, CancellationToken ct,
+        TimestampsToReturn timestamps = TimestampsToReturn.Neither) =>
+        await InPartsAsync(read, MaxNodesPerRequest, true, async part =>
+            (IReadOnlyList<DataValue>)(await Online.ReadAsync(null, 0, timestamps, new ReadValueIdCollection(part), ct).ConfigureAwait(false)).Results)
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// Asks <paramref name="items"/> in parts of at most <paramref name="size"/>, halving a part the server or the channel finds
+    /// too large (or, for a request that only reads, too slow) down to one item; the answers in the order asked.
+    /// </summary>
+    private static async Task<List<T>> InPartsAsync<TItem, T>(IReadOnlyList<TItem> items, int size, bool onlyReads,
+        Func<IReadOnlyList<TItem>, Task<IReadOnlyList<T>>> ask)
+    {
+        var answers = new List<T>(items.Count);
+        for (var at = 0; at < items.Count;)
+        {
+            var n = Math.Min(size, items.Count - at);
+            try
+            {
+                answers.AddRange(await ask(items.Skip(at).Take(n).ToList()).ConfigureAwait(false));
+                at += n;
+            }
+            catch (ServiceResultException ex) when (n > 1 && Smaller(Symbol(ex.StatusCode), onlyReads)) { size = n / 2; }
+        }
+        return answers;
+    }
+
+    private static bool Smaller(string code, bool onlyReads) =>
+        onlyReads ? TooLarge.Contains(code) || code is "BadTimeout" or "BadRequestTimeout" : RefusedBeforeSending.Contains(code);
 }

@@ -96,14 +96,14 @@ public static class LargePlant
     }
 
     /// <summary>
-    /// A document of one's own, Plant/StationNNN/ValueNNN, whose first <paramref name="bound"/> values
+    /// A document of one's own, Plant/Line/StationNNN/ValueNNN, whose first <paramref name="bound"/> values
     /// (station by station) are bound to the plant's variables by NodeId with a Value of type double;
     /// every <paramref name="limitEvery"/>-th bound value gets a limit of 0 to 100 (0: none).
     /// </summary>
     public static CAEXDocument Document(int stations, int perStation, int bound, int limitEvery = 10)
     {
         var doc = CAEXDocument.New_CAEXDocument(CAEXDocument.CAEXSchema.CAEX3_0);
-        var plant = doc.CAEXFile.InstanceHierarchy.Append("Plant");
+        var plant = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Line");
         var n = 0;
         for (var s = 1; s <= stations && n < bound; s++)
         {

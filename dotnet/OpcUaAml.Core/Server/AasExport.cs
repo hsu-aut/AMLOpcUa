@@ -81,13 +81,13 @@ public static partial class AasExport
     public const string AimcSubmodel10 = "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/Submodel";
     public const string BoundValuesSubmodel = "urn:hsu-aut:AMLOpcUa:BoundValues:1:0";
     private const string Aid = "https://admin-shell.io/idta/AssetInterfacesDescription/1/0/";
-    private const string Aimc = "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/";
+    internal const string Aimc = "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/";
     private const string Td = "https://www.w3.org/2019/wot/td#";
     private const string UaBinding = "http://opcfoundation.org/UA/WoT-Binding/";
     private const string AasxRelationships = "http://admin-shell.io/aasx/relationships";
 
     /// <summary>One binding as the export needs it: where it is, which node on which server, its value.</summary>
-    private sealed record Bound(BoundBinding Binding, string Path, string IdShort, string? ServerUri, string? Url, string Node,
+    internal sealed record Bound(XElement Key, string Title, string Path, string IdShort, string? ServerUri, string? Url, string Node,
         string ValueType, string AidType, double? Min, double? Max, string? Unit, string? Value, BrowsePathNodeId? Browse = null);
 
     /// <summary>
@@ -99,16 +99,16 @@ public static partial class AasExport
         SaidId(element) is { } said && Identifier(said) ? said
         : string.IsNullOrWhiteSpace(element.ID) ? "urn:aml:path:" + Uri.EscapeDataString(StationProfile.PathOf(element)) : "urn:aml:" + Uri.EscapeDataString(element.ID.Trim());
 
-    private static string? SaidId(InternalElementType element) => Said(element, "GlobalAssetId") ?? Said(element, "ProductInstanceUri");
+    internal static string? SaidId(InternalElementType element) => Said(element, "GlobalAssetId") ?? Said(element, "ProductInstanceUri");
 
     /// <summary>An Identifier of Part 1: at most 2048 characters, none a control character (review 2026-12-01).</summary>
-    private static bool Identifier(string text) => text.Length <= 2048 && !text.Any(char.IsControl);
+    internal static bool Identifier(string text) => text.Length <= 2048 && !text.Any(char.IsControl);
 
     /// <summary>
     /// What the element says under <paramref name="name"/>: an attribute's value, else (also past an empty attribute,
     /// review 2026-12-01) a child element's Value.
     /// </summary>
-    private static string? Said(InternalElementType element, string name)
+    internal static string? Said(InternalElementType element, string name)
     {
         var text = element.Attribute[name]?.Value;
         if (string.IsNullOrWhiteSpace(text)) text = element.InternalElement[name]?.Attribute["Value"]?.Value;
@@ -121,20 +121,48 @@ public static partial class AasExport
     /// values read now (null: the document's); <paramref name="servers"/> those connected.
     /// </summary>
     public static AasExportResult Build(CAEXDocument doc, InternalElementType element, bool shellPerChild, BoundValueAnswer? values, IReadOnlyList<AasServer> servers,
-        AimcVersion aimc = AimcVersion.V1_0)
+        AimcVersion aimc = AimcVersion.V1_0) =>
+        Build(Plan(doc, element, shellPerChild), values, servers, aimc);
+
+    /// <summary>
+    /// What the shells of <paramref name="element"/> take from the document (industry round P3): the pages, and for each binding
+    /// its path, node, type, range, unit and the document's value. Taken where the document may be read; kept while the
+    /// document does not change, so shells served live are built per request without reading it.
+    /// </summary>
+    public static AasShellPlan Plan(CAEXDocument doc, InternalElementType element, bool shellPerChild)
     {
         var set = BindingSet.Of(doc);
         var alarms = AlarmElements.In(doc);
         var remembered = DocumentServers.Of(doc).Named;
-        var read = values?.Values.Where(v => v.Key != null).GroupBy(v => v.Key!)
-            .ToDictionary(g => g.Key, g => g.OrderBy(v => Good(v) ? 0 : 1).First()) ?? new Dictionary<XElement, BoundValueRow>();
-        var notes = new List<AasNote>();
         var stations = shellPerChild ? StationProfile.Stations(element, set) : [];
         var pages = new List<(InternalElementType Element, IReadOnlyList<InternalElementType> Elsewhere)>();
         if (stations.Count == 0 || set.Bindings.Any(b => StationProfile.Below(b.Owner, element) && !stations.Any(s => StationProfile.Below(b.Owner, s))))
             pages.Add((element, stations));
         pages.AddRange(stations.Select(s => (s, (IReadOnlyList<InternalElementType>)[])));
+        var planned = new List<AasShellPlan.Page>();
+        foreach (var (page, elsewhere) in pages)
+        {
+            var drafts = set.Bindings.Where(b => StationProfile.Below(b.Owner, page) && !elsewhere.Any(s => StationProfile.Below(b.Owner, s)))
+                .Select(b => Draft(doc, b, page, alarms)).ToList();
+            var path = StationProfile.PathOf(page);
+            var noId = string.IsNullOrWhiteSpace(page.ID);
+            var id = noId ? "urn:aml:path:" + Uri.EscapeDataString(path) : "urn:aml:" + Uri.EscapeDataString(page.ID.Trim());
+            var badAssetId = SaidId(page) is { } said && !Identifier(said) ? new AasNote(AasNoteTexts.BadAssetId, path, said.Length > 60 ? said[..60] + "…" : said) : null;
+            planned.Add(new AasShellPlan.Page(id, noId, path, page.Name ?? "", badAssetId, AssetIdOf(page), AssetInformation(page).ToJsonString(), drafts));
+        }
+        return new AasShellPlan(planned, remembered);
+    }
 
+    /// <summary>
+    /// The shells from what <paramref name="plan"/> took from the document and the values read now (null: the document's):
+    /// reads no document, so it may run off the UI thread.
+    /// </summary>
+    public static AasExportResult Build(AasShellPlan plan, BoundValueAnswer? values, IReadOnlyList<AasServer> servers, AimcVersion aimc = AimcVersion.V1_0)
+    {
+        var remembered = plan.Remembered;
+        var read = values?.Values.Where(v => v.Key != null).GroupBy(v => v.Key!)
+            .ToDictionary(g => g.Key, g => g.OrderBy(v => Good(v) ? 0 : 1).First()) ?? new Dictionary<XElement, BoundValueRow>();
+        var notes = new List<AasNote>();
         var shells = new JsonArray();
         var assetIds = new List<string>();
         var submodels = new JsonArray();
@@ -142,28 +170,23 @@ public static partial class AasExport
         var bindings = 0;
         var shellCount = 0;
         var unread = 0;
-        foreach (var (page, elsewhere) in pages)
+        foreach (var page in plan.Pages)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
             var bound = new List<Bound>();
-            foreach (var b in set.Bindings.Where(b => StationProfile.Below(b.Owner, page) && !elsewhere.Any(s => StationProfile.Below(b.Owner, s))))
-                if (Describe(doc, b, page, names, read, values != null, alarms, notes) is { } d)
+            foreach (var draft in page.Drafts)
+                if (Describe(draft, names, read, values != null, notes) is { } d)
                 {
                     bound.Add(d);
-                    if (values != null && !(read.TryGetValue(b.Key, out var r) && Good(r))) unread++;
+                    if (values != null && !(read.TryGetValue(draft.Key, out var r) && Good(r))) unread++;
                 }
             // A shell without a binding would hold empty submodels: none is written.
             if (bound.Count == 0) continue;
             bindings += bound.Count;
             shellCount++;
 
-            string id;
-            if (string.IsNullOrWhiteSpace(page.ID))
-            {
-                notes.Add(new AasNote(AasNoteTexts.NoId, StationProfile.PathOf(page)));
-                id = "urn:aml:path:" + Uri.EscapeDataString(StationProfile.PathOf(page));
-            }
-            else id = "urn:aml:" + Uri.EscapeDataString(page.ID.Trim());
+            if (page.NoId) notes.Add(new AasNote(AasNoteTexts.NoId, page.Path));
+            var id = page.Id;
             var (aidId, valuesId, aimcId) = ($"{id}/sm/AssetInterfacesDescription", $"{id}/sm/BoundValues", $"{id}/sm/AssetInterfacesMappingConfiguration");
             var faces = new JsonArray();
             var sources = new Dictionary<Bound, string>();
@@ -199,15 +222,15 @@ public static partial class AasExport
                 : Submodel(aimcId, "AssetInterfacesMappingConfiguration", AimcSubmodel, new JsonArray(
                     List("MappingConfigurations", Aimc + "1/0/MappingConfigurations", Aimc + "2/0/MappingConfiguration", "SubmodelElementCollection",
                         mapped.Select(b => Mapping(b, aidId, sources[b], valuesId))))));
-            if (SaidId(page) is { } said && !Identifier(said)) notes.Add(new AasNote(AasNoteTexts.BadAssetId, StationProfile.PathOf(page), said.Length > 60 ? said[..60] + "…" : said));
-            assetIds.Add(AssetIdOf(page));
+            if (page.BadAssetId is { } bad) notes.Add(bad);
+            assetIds.Add(page.AssetId);
             shells.Add(new JsonObject
             {
                 ["modelType"] = "AssetAdministrationShell",
                 ["id"] = $"{id}/aas",
                 ["idShort"] = Unique(IdShort(page.Name), shellNames),
-                ["description"] = Text(StationProfile.PathOf(page)),
-                ["assetInformation"] = AssetInformation(page),
+                ["description"] = Text(page.Path),
+                ["assetInformation"] = JsonNode.Parse(page.AssetInformation),
                 ["submodels"] = new JsonArray(new[] { aidId, valuesId, aimcId }.Select(s => (JsonNode?)new JsonObject
                 {
                     ["type"] = "ModelReference",
@@ -227,23 +250,25 @@ public static partial class AasExport
         return new AasExportResult(environment, shellCount, bindings, notes.DistinctBy(n => n.Text).ToList());
     }
 
-    private static bool Good(BoundValueRow r) => r.Value != null && r.Status.StartsWith("Good", StringComparison.Ordinal);
+    internal static bool Good(BoundValueRow r) => r.Value != null && r.Status.StartsWith("Good", StringComparison.Ordinal);
 
-    private static bool SameUrl(string a, string b) => Normalize(a) == Normalize(b);
+    internal static bool SameUrl(string a, string b) => Normalize(a) == Normalize(b);
 
-    private static string Normalize(string u) => u.TrimEnd('/').ToLowerInvariant().Replace("://127.0.0.1", "://localhost");
+    internal static string Normalize(string u) => u.TrimEnd('/').ToLowerInvariant().Replace("://127.0.0.1", "://localhost");
 
-    private static Bound? Describe(CAEXDocument doc, BoundBinding b, InternalElementType page, HashSet<string> names,
-        Dictionary<XElement, BoundValueRow> read, bool readNow, IReadOnlyList<AlarmElement> alarms, List<AasNote> notes)
+    /// <summary>What a binding gives the shells from the document: everything but what the values read now decide.</summary>
+    internal static AasShellPlan.Draft Draft(CAEXDocument doc, BoundBinding b, InternalElementType page, IReadOnlyList<AlarmElement> alarms)
     {
         var path = StationProfile.RelativePath(b.Owner, page) + (b.ElementValue || b.Attribute == null ? "" : "/" + StationProfile.AttributePathOf(b.Attribute));
+        var title = b.ElementValue ? b.Owner.Name : $"{b.Owner.Name} {b.Attribute?.Name}";
+        var notes = new List<AasNote>();
         string? serverUri = null, url = null, node = null;
         BrowsePathNodeId? browse = null;
         try
         {
             if (b.ElementValue)
             {
-                // An alias or a browse path names its node through the server: known only once read (below).
+                // An alias or a browse path names its node through the server: known only once read (Describe).
                 if (AnnexANodeId.IndirectOf(b.Owner) is { } indirect) (serverUri, browse) = (indirect.ServerUri, indirect as BrowsePathNodeId);
                 else if (AnnexANodeId.Of(b.Owner) is { } address) (serverUri, node) = (address.ServerUri, (address with { ServerUri = null }).ToString());
             }
@@ -261,30 +286,40 @@ public static partial class AasExport
         catch (Exception ex) when (ex is AddressingException or FormatException)
         {
             notes.Add(new AasNote(AasNoteTexts.Unreadable, path, ex.Message));
-            return null;
+            return new AasShellPlan.Draft(b.Key, title, path, notes, true, null, null, null, null, "", "", null, null, null, null);
         }
-        read.TryGetValue(b.Key, out var row);
+        var (valueType, aidType) = Types(b.Attribute?.AttributeDataType);
+        var range = LimitWatch.OfBinding(b.Owner, b.Attribute, b.ElementValue, StationProfile.Unresolved, alarms).FirstOrDefault(l => l.Kind == LimitKind.Range);
+        var numeric = aidType is "number" or "integer";
+        return new AasShellPlan.Draft(b.Key, title, path, notes, false, serverUri, url, node, browse, valueType, aidType,
+            numeric ? range?.Min : null, numeric ? range?.Max : null,
+            string.IsNullOrEmpty(b.Attribute?.Unit) ? null : b.Attribute.Unit, b.Attribute?.Value);
+    }
+
+    /// <summary>A binding as a shell gives it, with the values read now; null (and a note) when it has no node.</summary>
+    internal static Bound? Describe(AasShellPlan.Draft d, HashSet<string> names, Dictionary<XElement, BoundValueRow> read, bool readNow, List<AasNote> notes)
+    {
+        notes.AddRange(d.Notes);
+        if (d.Unreadable) return null;
+        read.TryGetValue(d.Key, out var row);
         // An indirect NodeId is resolved by the server: the node it led to when the values were read.
+        var node = d.Node;
         if (node == null && row != null) node = StripServer(row.Node);
         if (node == null)
         {
-            notes.Add(new AasNote(AasNoteTexts.NoNode, path));
+            notes.Add(new AasNote(AasNoteTexts.NoNode, d.Path));
             return null;
         }
-        var type = b.Attribute?.AttributeDataType;
-        var (valueType, aidType) = Types(type);
-        var range = LimitWatch.OfBinding(b.Owner, b.Attribute, b.ElementValue, StationProfile.Unresolved, alarms).FirstOrDefault(l => l.Kind == LimitKind.Range);
         // Asked for the values read now, a binding not read has none: the document's would pass for live.
-        var value = row != null && Good(row) ? row.Value : readNow ? null : b.Attribute?.Value;
-        return new Bound(b, path, Unique(IdShort(path), names), serverUri, url, node, valueType, aidType,
-            aidType is "number" or "integer" ? range?.Min : null, aidType is "number" or "integer" ? range?.Max : null,
-            string.IsNullOrEmpty(b.Attribute?.Unit) ? row?.Unit : b.Attribute.Unit, Fit(value, valueType), browse);
+        var value = row != null && Good(row) ? row.Value : readNow ? null : d.DocumentValue;
+        return new Bound(d.Key, d.Title, d.Path, Unique(IdShort(d.Path), names), d.ServerUri, d.Url, node, d.ValueType, d.AidType,
+            d.Min, d.Max, d.Unit ?? row?.Unit, Fit(value, d.ValueType), d.Browse);
     }
 
-    private static string StripServer(string node) => Regex.Replace(node, "^svu=[^;]*;", "");
+    internal static string StripServer(string node) => Regex.Replace(node, "^svu=[^;]*;", "");
 
     /// <summary>The XSD type of the value in AAS and its type in AID, from the attribute's data type; anything else is a string.</summary>
-    private static (string ValueType, string AidType) Types(string? type) => (type ?? "").Trim() switch
+    internal static (string ValueType, string AidType) Types(string? type) => (type ?? "").Trim() switch
     {
         "xs:double" or "xs:float" or "xs:decimal" => (type!.Trim(), "number"),
         "xs:int" or "xs:integer" or "xs:long" or "xs:short" or "xs:byte" or "xs:unsignedInt" or "xs:unsignedLong" or "xs:unsignedShort" or "xs:unsignedByte"
@@ -294,7 +329,7 @@ public static partial class AasExport
     };
 
     /// <summary>The value in the lexical form of its type, or null when it is none (an AAS value must fit its type).</summary>
-    private static string? Fit(string? value, string valueType)
+    internal static string? Fit(string? value, string valueType)
     {
         if (value == null) return null;
         var v = value.Trim();
@@ -342,9 +377,9 @@ public static partial class AasExport
     }
 
     [GeneratedRegex("[^A-Za-z0-9_]+")]
-    private static partial Regex InvalidRun();
+    internal static partial Regex InvalidRun();
 
-    private static string Unique(string name, HashSet<string> taken)
+    internal static string Unique(string name, HashSet<string> taken)
     {
         // Room for the number: an idShort has 128 characters at most.
         if (name.Length > 120) name = name[..120];
@@ -358,7 +393,7 @@ public static partial class AasExport
     /// endpoint without (AAS-Camel-DMP applies nothing else to OPC UA, 2026-11-30); the channel (and a user name) of a
     /// secured connection (2026-12-01); else, not connected, auto_sc: the client chooses the endpoint (AID 2.26).
     /// </summary>
-    private static JsonObject Interface(string idShort, string title, string? url, string aidId, IReadOnlyList<Bound> bound, AasServer? server)
+    internal static JsonObject Interface(string idShort, string title, string? url, string aidId, IReadOnlyList<Bound> bound, AasServer? server)
     {
         const string Wot = "https://www.w3.org/2019/wot/security#";
         // Secured with mode and policy known: the channel as connected (AID Table 44), and a user name as its token
@@ -402,14 +437,14 @@ public static partial class AasExport
                 Collection("properties", Td + "PropertyAffordance", [Td + "hasPropertyAffordance"], properties.Select(e => e!.DeepClone()).ToArray())));
     }
 
-    private static JsonObject AidProperty(Bound b, AasServer? server)
+    internal static JsonObject AidProperty(Bound b, AasServer? server)
     {
         var forms = new List<JsonNode> { Prop("href", "https://www.w3.org/2019/wot/hypermedia#hasTarget", "/?id=" + b.Node.Replace("#", "%23").Replace("&", "%26")) };
         if (BrowsePathText(b.Browse, server?.Namespaces) is { } path) forms.Add(Prop("uav_browsePath", UaBinding + "browsePath", path));
         var children = new List<JsonNode>
         {
             Prop("key", Aid + "key", b.Path),
-            Prop("title", Td + "title", b.Binding.ElementValue ? b.Binding.Owner.Name : $"{b.Binding.Owner.Name} {b.Binding.Attribute?.Name}"),
+            Prop("title", Td + "title", b.Title),
             Prop("observable", Td + "isObservable", "true", "xs:boolean"),
             Collection("forms", Td + "hasForm", null, forms.ToArray()),
             Prop("type", "https://www.w3.org/1999/02/22-rdf-syntax-ns#type", b.AidType),
@@ -440,7 +475,7 @@ public static partial class AasExport
         return Collection(b.IdShort, Aid + "PropertyDefinition", [Td + "name"], children.ToArray());
     }
 
-    private static JsonObject ValueProperty(Bound b)
+    internal static JsonObject ValueProperty(Bound b)
     {
         var property = new JsonObject
         {
@@ -457,7 +492,7 @@ public static partial class AasExport
     /// AIMC 1.0: the configuration of an interface, referenced, with a relation per binding from its AID property (first)
     /// to its BoundValues property (second).
     /// </summary>
-    private static JsonObject Mapping10(string face, IReadOnlyList<Bound> bound, string aidId, string valuesId)
+    internal static JsonObject Mapping10(string face, IReadOnlyList<Bound> bound, string aidId, string valuesId)
     {
         var a = Aimc + "1/0/";
         return new JsonObject
@@ -482,7 +517,7 @@ public static partial class AasExport
     /// A.3.7.3 suggests and AID asks, forward along each step, every namespace an index of the server's table (base
     /// namespace without one); null otherwise (2026-12-01).
     /// </summary>
-    private static string? BrowsePathText(BrowsePathNodeId? path, IReadOnlyList<string>? namespaces)
+    internal static string? BrowsePathText(BrowsePathNodeId? path, IReadOnlyList<string>? namespaces)
     {
         if (path == null || namespaces == null || path.Root != new UaNodeAddress("http://opcfoundation.org/UA/", UaIdType.Numeric, "84")) return null;
         var text = new System.Text.StringBuilder("/Root");
@@ -500,12 +535,12 @@ public static partial class AasExport
         return text.ToString();
     }
 
-    private static JsonObject AidPropertyReference(Bound b, string aidId, string face) =>
+    internal static JsonObject AidPropertyReference(Bound b, string aidId, string face) =>
         Reference(aidId, ("SubmodelElementCollection", face), ("SubmodelElementCollection", "InteractionMetadata"),
             ("SubmodelElementCollection", "properties"), ("SubmodelElementCollection", b.IdShort));
 
     /// <summary>AIMC 2.0: the configuration of a binding, with its source (the AID property) and its sink (the BoundValues property).</summary>
-    private static JsonObject Mapping(Bound b, string aidId, string face, string valuesId)
+    internal static JsonObject Mapping(Bound b, string aidId, string face, string valuesId)
     {
         var mapping = Aimc + "2/0/MappingConfiguration";
         return new JsonObject
@@ -540,7 +575,7 @@ public static partial class AasExport
     }
 
     /// <summary>The asset: its id, and a SerialNumber the element says as a specific asset id beside it.</summary>
-    private static JsonObject AssetInformation(InternalElementType element)
+    internal static JsonObject AssetInformation(InternalElementType element)
     {
         var information = new JsonObject { ["assetKind"] = "Instance", ["globalAssetId"] = AssetIdOf(element) };
         if (Said(element, "SerialNumber") is { } serial && Identifier(serial))
@@ -548,7 +583,7 @@ public static partial class AasExport
         return information;
     }
 
-    private static JsonObject Submodel(string id, string idShort, string semantic, JsonArray elements) => new()
+    internal static JsonObject Submodel(string id, string idShort, string semantic, JsonArray elements) => new()
     {
         ["modelType"] = "Submodel",
         ["id"] = id,
@@ -558,14 +593,14 @@ public static partial class AasExport
         ["submodelElements"] = elements,
     };
 
-    private static JsonObject Prop(string idShort, string semantic, string? value, string valueType = "xs:string")
+    internal static JsonObject Prop(string idShort, string semantic, string? value, string valueType = "xs:string")
     {
         var property = new JsonObject { ["modelType"] = "Property", ["idShort"] = idShort, ["semanticId"] = Semantic(semantic), ["valueType"] = valueType };
         if (value != null) property["value"] = value;
         return property;
     }
 
-    private static JsonObject Collection(string idShort, string semantic, string[]? supplemental, params JsonNode[] children)
+    internal static JsonObject Collection(string idShort, string semantic, string[]? supplemental, params JsonNode[] children)
     {
         var collection = new JsonObject { ["modelType"] = "SubmodelElementCollection", ["idShort"] = idShort, ["semanticId"] = Semantic(semantic) };
         if (supplemental != null) collection["supplementalSemanticIds"] = new JsonArray(supplemental.Select(s => (JsonNode?)Semantic(s)).ToArray());
@@ -573,7 +608,7 @@ public static partial class AasExport
         return collection;
     }
 
-    private static JsonObject List(string idShort, string semantic, string listElement, string type, IEnumerable<JsonObject> children)
+    internal static JsonObject List(string idShort, string semantic, string listElement, string type, IEnumerable<JsonObject> children)
     {
         var list = new JsonObject
         {
@@ -589,7 +624,7 @@ public static partial class AasExport
         return list;
     }
 
-    private static JsonObject ReferenceElement(string idShort, string semantic, JsonObject reference) => new()
+    internal static JsonObject ReferenceElement(string idShort, string semantic, JsonObject reference) => new()
     {
         ["modelType"] = "ReferenceElement",
         ["idShort"] = idShort,
@@ -597,21 +632,21 @@ public static partial class AasExport
         ["value"] = reference,
     };
 
-    private static JsonObject Reference(string submodel, params (string Type, string Value)[] path) => new()
+    internal static JsonObject Reference(string submodel, params (string Type, string Value)[] path) => new()
     {
         ["type"] = "ModelReference",
         ["keys"] = new JsonArray(new[] { Key("Submodel", submodel) }.Concat(path.Select(p => Key(p.Type, p.Value))).Select(k => (JsonNode?)k).ToArray()),
     };
 
-    private static JsonObject Key(string type, string value) => new() { ["type"] = type, ["value"] = value };
+    internal static JsonObject Key(string type, string value) => new() { ["type"] = type, ["value"] = value };
 
-    private static JsonObject Semantic(string iri) => new()
+    internal static JsonObject Semantic(string iri) => new()
     {
         ["type"] = "ExternalReference",
         ["keys"] = new JsonArray(Key("GlobalReference", iri)),
     };
 
-    private static JsonArray Text(string text) => new(new JsonObject { ["language"] = "en", ["text"] = text });
+    internal static JsonArray Text(string text) => new(new JsonObject { ["language"] = "en", ["text"] = text });
 
     /// <summary>The environment as indented JSON.</summary>
     public static string Json(JsonObject environment) => environment.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
@@ -632,4 +667,24 @@ public static partial class AasExport
         using (var s = data.GetStream(FileMode.Create)) s.Write(new UTF8Encoding(false).GetBytes(Json(environment)));
         origin.CreateRelationship(dataUri, TargetMode.Internal, AasxRelationships + "/aas-spec");
     }
+}
+
+/// <summary>What the shells of an element take from the document (AasExport.Plan): built from it with the values read now (AasExport.Build).</summary>
+public sealed class AasShellPlan
+{
+    internal sealed record Draft(XElement Key, string Title, string Path, IReadOnlyList<AasNote> Notes, bool Unreadable, string? ServerUri, string? Url,
+        string? Node, BrowsePathNodeId? Browse, string ValueType, string AidType, double? Min, double? Max, string? Unit, string? DocumentValue);
+
+    internal sealed record Page(string Id, bool NoId, string Path, string Name, AasNote? BadAssetId, string AssetId, string AssetInformation,
+        IReadOnlyList<Draft> Drafts);
+
+    internal AasShellPlan(IReadOnlyList<Page> pages, IReadOnlyList<NamedServer> remembered)
+    {
+        Pages = pages;
+        Remembered = remembered;
+    }
+
+    internal IReadOnlyList<Page> Pages { get; }
+
+    internal IReadOnlyList<NamedServer> Remembered { get; }
 }

@@ -621,10 +621,11 @@ public sealed partial class UaClient : IAsyncDisposable
         }
         if (request.Count > 0)
         {
-            // The source's time and the server's: how old a value is, not when it arrived here.
-            var response = await Online.ReadAsync(null, 0, TimestampsToReturn.Both, request, ct).ConfigureAwait(false);
-            for (var k = 0; k < response.Results.Count; k++)
-                results[map[k]] = ResultOf(addresses[map[k]], response.Results[k]);
+            // In parts the server takes (industry round P3, review I3), with the source's time and the server's: how old a
+            // value is, not when it arrived here (P1b).
+            var values = await ReadInPartsAsync(request, ct, TimestampsToReturn.Both).ConfigureAwait(false);
+            for (var k = 0; k < values.Count; k++)
+                results[map[k]] = ResultOf(addresses[map[k]], values[k]);
         }
         return results;
     }

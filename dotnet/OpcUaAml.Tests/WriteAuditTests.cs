@@ -75,6 +75,35 @@ public class WriteAuditTests
         Assert.Contains("\"a,b\nc\"", text.Replace("\r\n", "\n"));
     }
 
+    // Industry round P3: a row each, each flushed to the disk, made 2000 values take 20 seconds.
+    [Fact]
+    public void The_rows_of_writes_sent_together_are_written_together_each_with_its_own_id()
+    {
+        var folder = Folder();
+        var audit = new WriteAudit(folder);
+        var at = DateTime.UtcNow;
+
+        var entries = audit.BeforeMany(Target, "Write", [("nsu=urn:x;i=1", "A", "1", "2"), ("nsu=urn:x;i=2", "B", null, "3")]);
+        audit.AfterMany(entries, ["Good", "BadOutOfRange"]);
+
+        var rows = Lines(folder, at).Skip(1).Select(l => l.Split(',')).ToArray();
+        Assert.Equal(["before", "before", "after", "after"], rows.Select(r => r[2]));
+        Assert.Equal([entries[0].Id, entries[1].Id, entries[0].Id, entries[1].Id], rows.Select(r => r[1]));
+        Assert.Equal(["A", "B", "A", "B"], rows.Select(r => r[12]));
+        Assert.Equal(["", "", "Good", "BadOutOfRange"], rows.Select(r => r[15]));
+        Assert.NotEqual(entries[0].Id, entries[1].Id);
+        Assert.All(entries, e => Assert.NotNull(e.File));
+    }
+
+    [Fact]
+    public void Writes_sent_together_without_a_log_throw_before_anything_is_sent()
+    {
+        var blocked = Path.Combine(Folder(), "blocked");
+        File.WriteAllText(blocked, "a file where the folder should be");
+
+        Assert.Throws<WriteAuditException>(() => new WriteAudit(blocked).BeforeMany(Target, "Write", [("nsu=urn:x;i=1", "A", "1", "2")]));
+    }
+
     [Fact]
     public void Rows_are_added_to_the_months_file_never_replaced()
     {

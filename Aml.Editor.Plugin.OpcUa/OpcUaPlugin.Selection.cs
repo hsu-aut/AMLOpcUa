@@ -142,6 +142,7 @@ public partial class OpcUaPlugin
         // Without a sender: another document is watched (Watch).
         if (sender is not System.Xml.Linq.XObject changed || TouchesBindings(changed)) _boundIndexes.Clear();
         if (sender is not System.Xml.Linq.XObject touched || TouchesLimits(touched)) _limitDirty = true;
+        NoteBindingChange(sender as System.Xml.Linq.XObject);
     }
 
     /// <summary>
@@ -531,8 +532,8 @@ public partial class OpcUaPlugin
                 // A View organizes its nodes by its own references; below them, browsing keeps to the View.
                 var isView = node.NodeClass == "View";
                 var filter = CurrentFilter();
-                foreach (var child in await client.BrowseAsync(node.Address, isView ? null : view))
-                    if (filter.Shows(child)) item.Items.Add(NodeItem(child, view, connection ?? ConnectionOf(item)));
+                var children = (await client.BrowseAsync(node.Address, isView ? null : view)).Where(filter.Shows).ToList();
+                ShowChildren(item, children, 0, view, connection ?? ConnectionOf(item));
             }
             catch (Exception ex)
             {
@@ -545,6 +546,50 @@ public partial class OpcUaPlugin
             }
         };
         return item;
+    }
+
+    /// <summary>How many children of a node the tree shows at once; more come on asking (industry round P3).</summary>
+    internal const int TreePage = 500;
+
+    /// <summary>The tag of the entry that shows the next children of a node.</summary>
+    internal const string MoreTag = "more";
+
+    /// <summary>
+    /// Shows <paramref name="children"/> from <paramref name="from"/> on, a page at a time: a folder of
+    /// 10 000 variables took the editor half a minute and a lot of memory with an entry, a menu and a box
+    /// each. The last entry shows the next page when it is selected (a click, or the arrow keys reaching it).
+    /// </summary>
+    private void ShowChildren(TreeViewItem parent, IReadOnlyList<UaBrowseItem> children, int from, UaNodeAddress? view, ServerConnection? connection)
+    {
+        foreach (var child in children.Skip(from).Take(TreePage)) parent.Items.Add(NodeItem(child, view, connection));
+        var next = from + TreePage;
+        if (next >= children.Count) return;
+        var text = L.T("Show {0} more of {1} …", Math.Min(TreePage, children.Count - next), children.Count);
+        var more = new TreeViewItem { Header = new TextBlock { Text = text, FontStyle = FontStyles.Italic }, Tag = MoreTag };
+        System.Windows.Automation.AutomationProperties.SetName(more, text);
+        more.Selected += (_, e) =>
+        {
+            if (e.OriginalSource != more) return;
+            e.Handled = true;
+            // Reached with the arrow keys, the entry has the focus: the first of the next page takes it over (review 2026-12-03, M5).
+            var focused = more.IsFocused || more.IsKeyboardFocusWithin;
+            // After the selection settled: the entry leaves the tree, and the first of the next page is selected in its place.
+            Dispatcher.BeginInvoke(() =>
+            {
+                var at = parent.Items.IndexOf(more);
+                if (at < 0) return;
+                parent.Items.Remove(more);
+                ShowChildren(parent, children, next, view, connection);
+                if (parent.Items.Count > at && parent.Items[at] is TreeViewItem first)
+                {
+                    first.IsSelected = true;
+                    // Once it is laid out: an entry not yet in the tree takes no focus.
+                    // Once laid out where the entry was: an entry not yet in the tree takes no focus.
+                    if (focused) Dispatcher.BeginInvoke(() => first.Focus(), System.Windows.Threading.DispatcherPriority.Loaded);
+                }
+            });
+        };
+        parent.Items.Add(more);
     }
 
     private async void Filter_Changed(object sender, RoutedEventArgs e) => await LoadRootAsync();

@@ -125,16 +125,72 @@ public class BatchRequestsTests : IAsyncLifetime
         using var stop = new CancellationTokenSource();
 
         // Stopped after the first answer: the first request held one value, so the other 24 were not attempted.
-        var report = await ModelValues.WriteEachAsync(client, rows, stopAtFirstRefusal: true, (_, _) => stop.Cancel(), stop.Token);
+        var report = await ModelValues.WriteEachAsync(client, rows, stopAtFirstRefusal: false, (_, _) => stop.Cancel(), stop.Token);
 
         Assert.Equal(ModelValueStop.Cancelled, report.Stopped);
         Assert.Single(report.Results);
         Assert.Equal(24, report.NotAttempted.Count);
         Assert.Equal(1.0, (await client.ReadAsync(Node(1003))).Value);
 
-        var all = await ModelValues.WriteEachAsync(client, rows, stopAtFirstRefusal: true);
+        var all = await ModelValues.WriteEachAsync(client, rows, stopAtFirstRefusal: false);
         Assert.Equal((ModelValueStop.None, 25), (all.Stopped, all.Written));
         Assert.Equal(25.0, (await client.ReadAsync(Node(1003))).Value);
         Assert.Equal(2 * 26, Rows().Length);
+    }
+
+    // Ruling 2026-12-03: with Stop at the first refusal, nothing after a value the server refuses is sent.
+    [Fact]
+    public async Task With_stop_at_the_first_refusal_nothing_after_a_value_the_server_refuses_is_sent()
+    {
+        await using var client = await Connect();
+        var rows = Enumerable.Range(1, 5).Select(i => new ModelValueRow(null, $"Speed{i}", Node(1003), "Machine/Speed",
+            (i * 10).ToString(System.Globalization.CultureInfo.InvariantCulture), "1.5", ModelValueState.Differs, null, null)).ToList();
+        var asked = new List<string>();
+        // The server refuses the second value; every other goes to the server as it is.
+        async Task<IReadOnlyList<UaWriteResult?>> Server(IReadOnlyList<(UaNodeAddress Variable, string Text)> values, bool stopAtFirstRefusal, CancellationToken ct)
+        {
+            asked.AddRange(values.Select(v => v.Text));
+            var results = new UaWriteResult?[values.Count];
+            for (var k = 0; k < values.Count; k++)
+                results[k] = values[k].Text == "20" ? new UaWriteResult(false, "BadOutOfRange")
+                    : (await client.WriteValuesAsync([values[k]], stopAtFirstRefusal, ct))[0];
+            return results;
+        }
+
+        var report = await ModelValues.WriteThroughAsync(Server, rows, stopAtFirstRefusal: true);
+
+        Assert.Equal(["10", "20"], asked);
+        Assert.Equal(ModelValueStop.Refused, report.Stopped);
+        Assert.Equal(["Speed3", "Speed4", "Speed5"], report.NotAttempted.Select(r => r.What));
+        Assert.Equal(10.0, (await client.ReadAsync(Node(1003))).Value);
+        Assert.Equal(["10", "10"], Rows().Select(r => r[14]));
+    }
+
+    // Review 2026-12-03 (P3, M8): when the request for all browse paths failed, no value bound by one kept its variable from
+    // the others; they are asked one at a time then.
+    [Fact]
+    public async Task Browse_paths_are_resolved_one_at_a_time_when_asking_all_at_once_fails()
+    {
+        await using var client = await Connect();
+        var doc = Aml.Engine.CAEX.CAEXDocument.New_CAEXDocument();
+        var element = doc.CAEXFile.InstanceHierarchy.Append("Plant").InternalElement.Append("Drilling");
+        element.Attribute.Append("Value");
+        var nodeId = element.Attribute.Append(AnnexANodeId.AttributeName);
+        var root = nodeId.Attribute.Append("RootNodeId");
+        root.Attribute.Append("NamespaceUri").Value = "http://opcfoundation.org/UA/";
+        root.Attribute.Append("NumericId").Value = "85";
+        var elements = nodeId.Attribute.Append("BrowsePath").Attribute.Append("Elements");
+        var steps = new[] { "MPS500", "ST30_Processing", "MD_Drilling_unit" };
+        for (var i = 0; i < steps.Length; i++)
+        {
+            var target = elements.Attribute.Append(i.ToString(System.Globalization.CultureInfo.InvariantCulture)).Attribute.Append("TargetName");
+            target.Attribute.Append("NamespaceUri").Value = Mps500;
+            target.Attribute.Append("Name").Value = steps[i];
+        }
+
+        var resolved = await ModelBinder.ResolveIndirectAsync(doc, client,
+            (_, _) => throw new Opc.Ua.ServiceResultException(Opc.Ua.StatusCodes.BadTooManyOperations));
+
+        Assert.Equal(await client.ResolveAsync(AnnexANodeId.IndirectOf(element)!) with { ServerUri = null }, Assert.Single(resolved).Value);
     }
 }

@@ -182,8 +182,14 @@ public static class ModelBinder
     /// values. What the server cannot resolve, or what is bound to another server, stays out,
     /// bound otherwise.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>> ResolveIndirectAsync(
-        CAEXDocument document, UaClient client, CancellationToken ct = default)
+    public static Task<IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>> ResolveIndirectAsync(
+        CAEXDocument document, UaClient client, CancellationToken ct = default) =>
+        ResolveIndirectAsync(document, client, client.ResolveManyAsync, ct);
+
+    /// <summary><see cref="ResolveIndirectAsync(CAEXDocument, UaClient, CancellationToken)"/>, all asked at once through <paramref name="resolveMany"/> (tests: a request that fails).</summary>
+    internal static async Task<IReadOnlyDictionary<System.Xml.Linq.XElement, UaNodeAddress>> ResolveIndirectAsync(CAEXDocument document, UaClient client,
+        Func<IReadOnlyList<IndirectNodeId>, CancellationToken, Task<IReadOnlyList<(UaNodeAddress? Address, AddressingException? Problem)>>> resolveMany,
+        CancellationToken ct = default)
     {
         var resolved = new Dictionary<System.Xml.Linq.XElement, UaNodeAddress>();
         var asked = new List<(System.Xml.Linq.XElement Node, IndirectNodeId Id)>();
@@ -198,8 +204,17 @@ public static class ModelBinder
         if (asked.Count == 0) return resolved;
         // All in one request (industry round P3); what the server cannot resolve is not on this server.
         IReadOnlyList<(UaNodeAddress? Address, AddressingException? Problem)> answers;
-        try { answers = await client.ResolveManyAsync(asked.Select(a => a.Id).ToList(), ct).ConfigureAwait(false); }
-        catch (Opc.Ua.ServiceResultException) { return resolved; }
+        try { answers = await resolveMany(asked.Select(a => a.Id).ToList(), ct).ConfigureAwait(false); }
+        catch (Opc.Ua.ServiceResultException)
+        {
+            // The request for all failed: one at a time, as before, so a value bound keeps its variable (review 2026-12-03, M8).
+            foreach (var (node, id) in asked)
+            {
+                try { resolved[node] = (await client.ResolveAsync(id, ct).ConfigureAwait(false)) with { ServerUri = null }; }
+                catch (Exception ex) when (ex is AddressingException or Opc.Ua.ServiceResultException) { /* not on this server */ }
+            }
+            return resolved;
+        }
         for (var i = 0; i < asked.Count; i++)
             if (answers[i].Address is { } address) resolved[asked[i].Node] = address with { ServerUri = null };
         return resolved;
@@ -322,7 +337,7 @@ public static class ModelBinder
     private const int Shown = 5;
 
     /// <summary>Proposes a variable for each signal; see the head of this file.</summary>
-    public static BindingPlan Propose(IReadOnlyList<ModelSignal> signals, IReadOnlyList<ServerVariable> variables)
+    public static BindingPlan Propose(IReadOnlyList<ModelSignal> signals, IReadOnlyList<ServerVariable> variables, CancellationToken ct = default)
     {
         var corpus = new Corpus(variables);
         var objects = ObjectsOf(variables, corpus);
@@ -334,12 +349,19 @@ public static class ModelBinder
         var raw = new List<(ServerVariable Variable, double Score, IReadOnlyList<string> Shared)>[signals.Count];
         for (var i = 0; i < signals.Count; i++)
         {
+            ct.ThrowIfCancellationRequested();
             raw[i] = [];
             if (signals[i].BoundTo is { } b) { reserved.Add(Bare(b)); continue; }
             // Bound by a browse path or the like: its variable is not known here, so it reserves none.
             if (signals[i].BoundOtherwise) continue;
             var words = Weighted(signals[i].Path, SignalLevels);
-            foreach (var v in corpus.Near(words.Where(w => w.Level == 0).Select(w => w.Word)))
+            // A number of the signal's name or its parent's must be in the variable's path (Score): only those
+            // that have them all are scored (industry round P3: Value001 scored all 10 000 variables of a plant).
+            var numbered = corpus.WithAll(words.Where(w => w.Level <= 1 && IsNumber(w.Word)).Select(w => w.Word).Distinct().ToList());
+            var (near, at) = corpus.Near(words.Where(w => w.Level == 0).Select(w => w.Word).ToList());
+            // In the order Near found them, so that equal scores fall as they did.
+            IEnumerable<ServerVariable> pool = numbered == null ? near : numbered.Where(at.ContainsKey).OrderBy(v => at[v]);
+            foreach (var v in pool)
             {
                 var (score, shared) = Score(words, signals[i].DataType, corpus.WordsOf(v), v.DataType, corpus);
                 if (score > 0) raw[i].Add((v, score, shared));
@@ -356,11 +378,14 @@ public static class ModelBinder
         for (var i = 0; i < signals.Count; i++)
         {
             candidates[i] = [];
+            // The objects the signal's parents stand for, once per signal, not once per candidate.
+            var within = stands.Where(s => s.Stands && IsBelow(signals[i].Path, s.Prefix)).Select(s => s.Object + "/").ToList();
             foreach (var (v, first, shared) in raw[i])
             {
                 var score = first;
-                foreach (var (prefix, obj, _, _) in stands.Where(s => s.Stands && IsBelow(signals[i].Path, s.Prefix)))
-                    if (!v.PathText.StartsWith(obj + "/", StringComparison.Ordinal)) score *= Elsewhere;
+                var path = v.PathText;
+                foreach (var obj in within)
+                    if (!path.StartsWith(obj, StringComparison.Ordinal)) score *= Elsewhere;
                 if (score < Least) continue;
                 candidates[i].Add((v, score, shared));
             }
@@ -562,6 +587,7 @@ public static class ModelBinder
     {
         private readonly Dictionary<string, int> _count = new(StringComparer.Ordinal);
         private readonly Dictionary<string, List<ServerVariable>> _near = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<ServerVariable>> _with = new(StringComparer.Ordinal);
         private readonly Dictionary<ServerVariable, List<(string Word, int Level, double Weight)>> _words = new(ReferenceEqualityComparer.Instance);
         private readonly int _n;
 
@@ -575,6 +601,8 @@ public static class ModelBinder
                 foreach (var w in words)
                 {
                     _count[w.Word] = _count.GetValueOrDefault(w.Word) + 1;
+                    if (!_with.TryGetValue(w.Word, out var all)) _with[w.Word] = all = [];
+                    all.Add(v);
                     if (w.Level <= 1)
                     {
                         if (!_near.TryGetValue(w.Word, out var list)) _near[w.Word] = list = [];
@@ -590,15 +618,38 @@ public static class ModelBinder
         public double? Rarity(string word) =>
             _count.TryGetValue(word, out var df) ? Math.Log(1 + (double)_n / df) : null;
 
-        /// <summary>The variables whose own name or parent's name has a word that matches one of these.</summary>
-        public IEnumerable<ServerVariable> Near(IEnumerable<string> words)
+        /// <summary>The variables that have each of these words somewhere in their path; null for no words (all).</summary>
+        public IReadOnlySet<ServerVariable>? WithAll(IReadOnlyList<string> words)
         {
-            var found = new HashSet<ServerVariable>(ReferenceEqualityComparer.Instance);
+            if (words.Count == 0) return null;
+            HashSet<ServerVariable>? all = null;
+            foreach (var w in words.OrderBy(w => _count.GetValueOrDefault(w)))
+            {
+                if (!_with.TryGetValue(w, out var those)) return new HashSet<ServerVariable>();
+                if (all == null) all = new HashSet<ServerVariable>(those, ReferenceEqualityComparer.Instance);
+                else all.IntersectWith(those);
+            }
+            return all;
+        }
+
+        private readonly Dictionary<string, (List<ServerVariable>, Dictionary<ServerVariable, int>)> _nearOf = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The variables whose own name or parent's name has a word that matches one of these, in the order found,
+        /// with the place of each; the same words are looked up once (a thousand signals named Speed).
+        /// </summary>
+        public (List<ServerVariable> Found, Dictionary<ServerVariable, int> At) Near(IReadOnlyList<string> words)
+        {
+            var key = string.Join("|", words);
+            if (_nearOf.TryGetValue(key, out var known)) return known;
+            var at = new Dictionary<ServerVariable, int>(ReferenceEqualityComparer.Instance);
+            var found = new List<ServerVariable>();
             foreach (var w in words)
-                foreach (var (key, list) in _near)
-                    if (Words.Match(w, key) > 0)
-                        foreach (var v in list) found.Add(v);
-            return found;
+                foreach (var (word, list) in _near)
+                    if (Words.Match(w, word) > 0)
+                        foreach (var v in list)
+                            if (at.TryAdd(v, found.Count)) found.Add(v);
+            return _nearOf[key] = (found, at);
         }
     }
 
