@@ -40,7 +40,14 @@ What changes for you after the update, beyond the new commands:
   serving to the network with `%ProgramData%\AMLOpcUa\policy.json` (manual, For administrators). A
   file with a key the plugin does not know locks everything.
 - **`uaaml`** refuses `--accept` together with `--user`; give the server's fingerprint instead:
-  `--accept=<sha256>`.
+  `--accept=<sha256>`. `--accept` also refuses a certificate made for another host than the one in the
+  endpoint (a name or address it does not name): compare its fingerprint and pin it with
+  `--accept=<sha256>`, or trust it, then it connects with a warning.
+- **Live values write Uncertain values** into the document (0.5.3 left out everything that was not Good):
+  a value the server marks as usable with care (a sensor out of its range, the last usable value) is
+  written and named under **Not current**. A Bad value is still not written.
+- **Live values follow every half second** instead of every second, as the check, the limits and the
+  watch do; they share one monitored item per node with them.
 - **Files.** The log moved to `%LOCALAPPDATA%\AMLOpcUa\logs`; the old `%TEMP%\opcua-plugin` can be
   deleted. CSV files and the security report are German when the plugin is.
 - **Manual.** **Manual** opens the manual of the version installed, and the copy beside the plugin where
