@@ -273,6 +273,37 @@ public class ReconnectTests
         Assert.Equal(1, await ServerItemsAsync(line));
     }
 
+    // Final review, I1: the ids of items whose removal failed were kept when the subscription was made anew; a server that
+    // numbers its items from 1 again after a restart then had a live item removed by them, and its values froze.
+    [Fact]
+    public async Task Items_whose_removal_failed_before_a_restart_are_not_removed_from_the_subscription_made_anew()
+    {
+        await using var line = await OpenAsync(subscriptionLifetimeMs: 1500);
+        // Count first: its item is the server's first; Speed's the second.
+        var other = await line.Client.WatchAsync(new[] { Count }, _ => { }, publishingIntervalMs: 200);
+        var seen = new List<double>();
+        await using var watch = await WatchSpeedAsync(line, seen);
+        await AssertValuesFlowAsync(line, seen, 14.5, "before");
+        line.Client.BeforeRemovingItems = () =>
+        {
+            line.Client.BeforeRemovingItems = null;
+            throw new Opc.Ua.ServiceResultException(Opc.Ua.StatusCodes.BadTimeout);
+        };
+        await other.DisposeAsync();
+
+        // The plant restarts: the subscription is made anew, and the server numbers its items from 1 again.
+        await line.Host.DisposeAsync();
+        Assert.True(await Until(() => line.Client.ConnectionState.Kind == UaConnectionKind.Reconnecting, 10));
+        line.Host = await StartPlantAsync(line.Pki, line.Port);
+        await RestoredAsync(line, 40);
+        // A change of the subscription: what failed before would be removed now.
+        var third = await line.Client.WatchAsync(new[] { Speed }, _ => { }, publishingIntervalMs: 200);
+        await third.DisposeAsync();
+
+        Assert.Equal(1, await ServerItemsAsync(line));
+        await AssertValuesFlowAsync(line, seen, 15.5, "after the restart");
+    }
+
     [Fact]
     public async Task The_last_value_of_a_node_is_not_given_to_a_new_watch_while_the_connection_is_lost()
     {

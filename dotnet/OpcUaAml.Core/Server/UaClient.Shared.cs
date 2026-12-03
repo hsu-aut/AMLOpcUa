@@ -305,7 +305,7 @@ public sealed partial class UaClient
         if (session == null)
         {
             // Not asked of the server now: removed at the next change or check (review of P2b, I3).
-            lock (tracked.Strays) foreach (var id in ids) tracked.Strays.Add(id);
+            tracked.AddStrays(subscription.Id, ids);
             return;
         }
         // By their ids, so a removal that fails is tried again at the next change (review of P2b, M2).

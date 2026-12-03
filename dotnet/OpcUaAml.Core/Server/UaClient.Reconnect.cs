@@ -596,6 +596,8 @@ public sealed partial class UaClient
         // Made anew from a copy: the subscription stays tracked by its copy whatever fails from here on.
         var again = subscription.CloneSubscription(copyEventHandlers: true);
         tracked.Current = again;
+        // Items of the old subscription: the new one has none of them (final review, I1).
+        lock (tracked.Strays) tracked.Strays.Clear();
         if (onSession) await RemoveAsync(session, subscription).ConfigureAwait(false);
         else
         {
@@ -721,11 +723,8 @@ public sealed partial class UaClient
     private async Task RemoveStraysAsync(ISession session, Tracked tracked, Subscription subscription, IReadOnlyCollection<uint> ids, CancellationToken ct)
     {
         uint[] all;
-        lock (tracked.Strays)
-        {
-            foreach (var id in ids) tracked.Strays.Add(id);
-            all = tracked.Strays.ToArray();
-        }
+        tracked.AddStrays(subscription.Id, ids);
+        lock (tracked.Strays) all = tracked.Strays.ToArray();
         if (all.Length == 0 || !subscription.Created) return;
         try
         {
@@ -803,6 +802,23 @@ public sealed partial class UaClient
         /// subscription, or when it is checked after a lost connection (review of P2b, M2).
         /// </summary>
         public readonly HashSet<uint> Strays = new();
+
+        /// <summary>
+        /// The server's id of the subscription the <see cref="Strays"/> are items of: ids of another subscription (one made
+        /// anew after a restart, whose server may number its items from 1 again) are never sent (final review, I1).
+        /// </summary>
+        public uint StraysOf;
+
+        /// <summary>Keeps <paramref name="ids"/> as items of <paramref name="subscriptionId"/> to remove; those of another subscription are dropped.</summary>
+        public void AddStrays(uint subscriptionId, IEnumerable<uint> ids)
+        {
+            lock (Strays)
+            {
+                if (StraysOf != subscriptionId) Strays.Clear();
+                StraysOf = subscriptionId;
+                foreach (var id in ids) Strays.Add(id);
+            }
+        }
 
         /// <summary>For a shared subscription: whether a watch still wants a node; items of nodes no one wants are let go.</summary>
         public Func<UaNodeAddress, bool>? Wanted { get; set; }

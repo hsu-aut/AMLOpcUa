@@ -240,7 +240,8 @@ What changes for you after the update, beyond the new commands:
 - **A list ended while a lost connection was being restored** (live values stopped, a check ended) kept its
   subscription or its monitored items on the PLC for good. They are removed once the restore is done; a
   subscription whose items no list wants any more is no longer made anew at every restore, and a removal the
-  server did not take is tried again at the next change. A list that starts while the connection is lost no
+  server did not take is tried again at the next change, only in the subscription it was of: a subscription made
+  anew after a restart (where a server may number its items from 1 again) never loses a live item by it. A list that starts while the connection is lost no
   longer gets a value from before the loss as if it were current.
 - **The host check of server certificates** warned where nothing was wrong: connected by name to a certificate
   with IP addresses only (as TIA Portal makes them), or by `plc1` to one made for `plc1.plant.local`, `uaaml
