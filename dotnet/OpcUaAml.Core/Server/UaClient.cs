@@ -86,6 +86,12 @@ public sealed class UaConnectionException : Exception
 
     /// <summary>The server's certificate, where <see cref="CertificateProblem"/> is about it.</summary>
     public ServerCertificate? ProblemCertificate { get; init; }
+
+    /// <summary>
+    /// The hosts the server's certificate names, where none is the host connected to (a certificate offered for trust
+    /// that was made for another host): to be said beside the question whether to trust it. Null where it fits.
+    /// </summary>
+    public string? CertificateHostNames { get; init; }
 }
 
 /// <summary>A server's certificate, as the user checks it before trusting it.</summary>
@@ -216,6 +222,12 @@ public sealed partial class UaClient : IAsyncDisposable
     /// </summary>
     public string? ServerCertificateSha256 { get; private init; }
 
+    /// <summary>
+    /// The hosts the server's certificate names, where none is the host connected to (a secured connection to a
+    /// certificate trusted before, or pinned): the stack does not refuse it, so it is said at every connect. Null where it fits.
+    /// </summary>
+    public string? CertificateHostNames { get; private init; }
+
     public static async Task<UaClient> ConnectAsync(UaConnectOptions options, CancellationToken ct = default)
     {
         OpcUaStack.UseOwnTypes();
@@ -243,6 +255,18 @@ public sealed partial class UaClient : IAsyncDisposable
         if (!options.UseSecurity && endpoint.SecurityMode == MessageSecurityMode.None && options.UserName != null)
             throw new UaConnectionException("A user name over an unsecured connection would send its password in clear text. Switch security on, or connect anonymously.");
         await CheckUnsecuredAsync(options, endpoint).ConfigureAwait(false);
+        var shownAtStart = endpoint.ServerCertificate is { Length: > 0 } offered ? ServerCertificate.From(offered) : null;
+        // The stack's client does not refuse a certificate made for another host. Accepted without asking (--accept),
+        // such a certificate could be anyone's at that address: it is refused then; a person asked is told; one trusted
+        // or pinned before is used, and said at every connect (industry round P2b).
+        var otherHosts = endpoint.SecurityMode == MessageSecurityMode.None ? null : CertificateHosts.Other(endpoint.ServerCertificate, options.EndpointUrl);
+        if (otherHosts != null && options.AcceptUntrustedServerCertificates && !CertificateHosts.Consented(endpoint.ServerCertificate!, options))
+            throw new UaConnectionException(
+                CertificateProblems.Text(CertificateProblem.HostNameInvalid, options.EndpointUrl, shownAtStart, options.PkiRoot, DateTime.UtcNow) +
+                $" It names {otherHosts}. Such a certificate is not accepted without asking: trust it after comparing its fingerprint, or pin it by its SHA-256.")
+            {
+                CertificateProblem = CertificateProblem.HostNameInvalid, ProblemCertificate = shownAtStart, CertificateHostNames = otherHosts,
+            };
 
         var configured = new ConfiguredEndpoint(null, endpoint, EndpointConfiguration.Create(config));
         IUserIdentity identity = options.UserName == null
@@ -257,6 +281,7 @@ public sealed partial class UaClient : IAsyncDisposable
             return new UaClient(session, options.EndpointUrl, $"{endpoint.SecurityMode} {SecurityPolicies.GetDisplayName(endpoint.SecurityPolicyUri)}", options)
             {
                 ServerCertificateSha256 = Thumbprint(certificate),
+                CertificateHostNames = otherHosts,
                 UserName = options.UserName,
                 Secured = endpoint.SecurityMode != MessageSecurityMode.None,
                 ChannelMode = endpoint.SecurityMode.ToString(),
@@ -278,9 +303,9 @@ public sealed partial class UaClient : IAsyncDisposable
                 };
             throw new UaConnectionException(
                 $"The server certificate of '{options.EndpointUrl}' is not trusted. Trust it, or copy it into " +
-                $"'{Path.Combine(options.PkiRoot, "trusted", "certs")}'.", ex)
+                $"'{Path.Combine(options.PkiRoot, "trusted", "certs")}'." + (otherHosts == null ? "" : $" It was made for another host: it names {otherHosts}."), ex)
             {
-                UntrustedCertificate = shown,
+                UntrustedCertificate = shown, CertificateHostNames = otherHosts,
             };
         }
         catch (Exception ex)

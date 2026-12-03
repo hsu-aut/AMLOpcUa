@@ -149,6 +149,63 @@ public class CertificateProblemTests
         }
     }
 
+    /// <summary>Connects to a plant showing <paramref name="certificate"/>, the client prepared by <paramref name="prepare"/>; the client or the failure.</summary>
+    private static async Task<(UaClient? Client, UaConnectionException? Failure, string Pki, NodeSetServerHost Host)> TryAsync(X509Certificate2 certificate,
+        bool accept, Action<string>? prepare = null)
+    {
+        var pki = Directory.CreateTempSubdirectory("opcuaaml-cert-").FullName;
+        var host = await NodeSetServerHost.StartAsync(new[] { Path.Combine(Repository.Root, "examples", "mps500", "MPS500.NodeSet2.xml") },
+            new NodeSetServerOptions { Port = NodeSetServerFixture.FreePort(), PkiRoot = Path.Combine(pki, "server"), Certificate = certificate });
+        prepare?.Invoke(Path.Combine(pki, "client"));
+        try
+        {
+            return (await UaClient.ConnectAsync(new UaConnectOptions
+            {
+                EndpointUrl = host.EndpointUrl, UseSecurity = true, PkiRoot = Path.Combine(pki, "client"), AcceptUntrustedServerCertificates = accept,
+            }), null, pki, host);
+        }
+        catch (UaConnectionException ex) { return (null, ex, pki, host); }
+    }
+
+    private static async Task EndAsync((UaClient? Client, UaConnectionException? Failure, string Pki, NodeSetServerHost Host) run)
+    {
+        if (run.Client != null) await run.Client.DisposeAsync();
+        await run.Host.DisposeAsync();
+        try { Directory.Delete(run.Pki, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    // The stack's client takes a certificate made for another host once it is trusted, and with --accept trusts it at once.
+    [Fact]
+    public async Task A_certificate_for_another_host_is_not_accepted_unasked_is_named_when_asked_and_warned_of_when_trusted()
+    {
+        var wrongHost = Plc(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1), host: "plc1.example");
+        var right = Plc(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1));
+
+        var accepted = await TryAsync(wrongHost, accept: true);
+        var asked = await TryAsync(wrongHost, accept: false);
+        var trusted = await TryAsync(wrongHost, accept: false, pki => Put(pki, "trusted", wrongHost));
+        var fitting = await TryAsync(right, accept: false, pki => Put(pki, "trusted", right));
+        try
+        {
+            Assert.Null(accepted.Client);
+            Assert.Equal(CertificateProblem.HostNameInvalid, accepted.Failure!.CertificateProblem);
+            Assert.Contains("another host than 127.0.0.1", accepted.Failure.Message);
+
+            Assert.NotNull(asked.Failure!.UntrustedCertificate);
+            Assert.Equal("plc1.example", asked.Failure.CertificateHostNames);
+
+            Assert.NotNull(trusted.Client);
+            Assert.Equal("plc1.example", trusted.Client!.CertificateHostNames);
+
+            Assert.NotNull(fitting.Client);
+            Assert.Null(fitting.Client!.CertificateHostNames);
+        }
+        finally
+        {
+            foreach (var run in new[] { accepted, asked, trusted, fitting }) await EndAsync(run);
+        }
+    }
+
     [Fact]
     public void Each_problem_is_read_from_the_statuses_the_stack_gives()
     {

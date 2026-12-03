@@ -67,3 +67,23 @@ public class CertificateRefusalTextTests
         finally { L.German = before; }
     }
 }
+
+/// <summary>Industry round P2b: a trusted certificate made for another host is said at every connect, and when asked to trust one.</summary>
+public class CertificateHostTextTests
+{
+    [Fact]
+    public void A_certificate_for_another_host_is_said_on_connecting_and_beside_the_trust_question()
+    {
+        var before = L.German;
+        try
+        {
+            L.German = false;
+            Assert.Equal("Connected to opc.tcp://10.0.0.5:4840, but its certificate was made for another host: it names plc1.example. Make sure this is the server you mean; a name the certificate names is safer to connect by.",
+                OpcUaPlugin.HostWarningText("opc.tcp://10.0.0.5:4840", "plc1.example"));
+            Assert.Equal("made for plc1.example, not 10.0.0.5", OpcUaPlugin.HostFact("opc.tcp://10.0.0.5:4840", "plc1.example"));
+            L.German = true;
+            Assert.Contains("anderen Rechner", OpcUaPlugin.HostWarningText("opc.tcp://10.0.0.5:4840", "plc1.example"));
+        }
+        finally { L.German = before; }
+    }
+}

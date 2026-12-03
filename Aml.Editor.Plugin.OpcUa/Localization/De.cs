@@ -755,6 +755,10 @@ internal static class De
         ["not a variable"] = "keine Variable",
         ["not watched: {0} ({1})"] = "nicht beobachtet: {0} ({1})",
         ["its issuer"] = "seinem Aussteller",
+        ["Connected to {0}, but its certificate was made for another host: it names {1}. Make sure this is the server you mean; a name the certificate names is safer to connect by."] =
+            "Mit {0} verbunden, aber sein Zertifikat wurde für einen anderen Rechner gemacht: es nennt {1}. Stell sicher, dass das der gemeinte Server ist; sicherer verbindest du über einen Namen, den das Zertifikat nennt.",
+        ["made for {0}, not {1}"] = "gemacht für {0}, nicht {1}",
+        ["Host"] = "Rechner",
         ["Not restored: the server's certificate {0} ({1})"] = "Nicht wiederhergestellt: das Zertifikat des Servers {0} ({1})",
         ["is not valid now"] = "ist jetzt nicht gültig",
         ["is issued by a CA this computer does not know"] = "ist von einer CA ausgestellt, die dieser Computer nicht kennt",

@@ -357,6 +357,7 @@ public partial class OpcUaPlugin : ISupportsSelection
                 PluginLog.Warn(warning);
                 SetStatus(warning);
             }
+            WarnOfCertificateHost(client, url);
             return;
         }
         // Hidden events are not received: their list could not be seen.
@@ -365,6 +366,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         await StartLimitWatchAsync();
         // The servers the document names besides this one are offered.
         RefreshDocumentServers();
+        WarnOfCertificateHost(client, url);
     }
 
     /// <summary>The width the endpoint URL keeps at least before user, password and Secure leave its line.</summary>
@@ -397,6 +399,26 @@ public partial class OpcUaPlugin : ISupportsSelection
         Credentials.Margin = twoLines ? new Thickness(-8, 4, 0, 0) : new Thickness(0);
     }
 
+    /// <summary>
+    /// What is said at every connect to a server whose trusted certificate was made for another host: the stack takes
+    /// it, and another machine at that address with that certificate's key would be taken too (industry round P2b).
+    /// </summary>
+    internal static string HostWarningText(string url, string names) =>
+        L.T("Connected to {0}, but its certificate was made for another host: it names {1}. Make sure this is the server you mean; a name the certificate names is safer to connect by.", url, names);
+
+    /// <summary>The row Host of the trust question, for a certificate made for another host.</summary>
+    internal static string HostFact(string url, string names) =>
+        L.T("made for {0}, not {1}", names, Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url);
+
+    /// <summary>Says, last, that the certificate of a server just connected was made for another host.</summary>
+    private void WarnOfCertificateHost(UaClient client, string url)
+    {
+        if (client.CertificateHostNames is not { } names) return;
+        var warning = HostWarningText(url, names);
+        PluginLog.Warn(warning);
+        SetStatus(warning);
+    }
+
     /// <summary>When a certificate is valid, for the dialog that asks to trust it.</summary>
     internal static string Validity(DateTime from, DateTime to, DateTime now)
     {
@@ -426,11 +448,15 @@ public partial class OpcUaPlugin : ISupportsSelection
             var trust = DialogKit.Confirm(Window.GetWindow(this), "\uE72E", DialogKit.Verify, L.T("Trust this server?"),
                 L.T("The server at {0} presents a certificate this computer does not know. Trust it only if it is the server you mean: compare the fingerprint with the one its administrator gives you. Trusted, it is kept; a server that later shows another certificate is asked about again.", url),
                 L.T("Trust this certificate"),
-                DialogKit.Facts(
-                    (L.T("Subject"), certificate.Subject, false),
-                    (L.T("Issued by"), certificate.Issuer == certificate.Subject ? L.T("itself (self-signed)") : certificate.Issuer, false),
-                    (L.T("Valid"), Validity(certificate.NotBefore, certificate.NotAfter, DateTime.Now), false),
-                    (L.T("SHA-256"), certificate.Sha256, true)),
+                DialogKit.Facts(new (string, string, bool)[]
+                    {
+                        (L.T("Subject"), certificate.Subject, false),
+                        (L.T("Issued by"), certificate.Issuer == certificate.Subject ? L.T("itself (self-signed)") : certificate.Issuer, false),
+                        (L.T("Valid"), Validity(certificate.NotBefore, certificate.NotAfter, DateTime.Now), false),
+                        (L.T("SHA-256"), certificate.Sha256, true),
+                    }.Concat(ex.CertificateHostNames is { } names
+                        // Made for another host: the stack does not check it, the person deciding is told (industry round P2b).
+                        ? new[] { (L.T("Host"), HostFact(url, names), false) } : []).ToArray()),
                 risky: true);
             if (!trust) throw new TrustDeclinedException();
             UaClient.TrustServer(certificate, options.PkiRoot);
