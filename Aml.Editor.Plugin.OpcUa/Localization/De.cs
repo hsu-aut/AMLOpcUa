@@ -1958,6 +1958,10 @@ internal static class De
         ["acknowledging alarms."] = "Alarme quittieren.",
         ["connections without security."] = "Verbindungen ohne Sicherheit.",
         ["serving to the network."] = "Bereitstellen ins Netzwerk.",
+        ["Not connected to {0}: it offers no secured endpoint, and your administrator allows connections with security only (policy.json)."] =
+            "Nicht verbunden mit {0}: Der Server bietet keinen gesicherten Endpunkt, und dein Administrator erlaubt nur Verbindungen mit Sicherheit (policy.json).",
+        ["{0} offers no secured endpoint. To connect to it, untick Secure: you are asked before it connects."] =
+            "{0} bietet keinen gesicherten Endpunkt. Um ihn zu verbinden, nimm den Haken bei 'Gesichert' weg: Du wirst gefragt, bevor verbunden wird.",
         ["The write log is in {0}; the folder could not be opened: {1}"] = "Das Schreibprotokoll liegt in {0}; der Ordner ließ sich nicht öffnen: {1}",
         ["Connect without security?"] = "Ohne Sicherheit verbinden?",
         ["This connection to {0} is not signed or encrypted: whoever can listen on the network between this computer and the server reads the values, and could change what is written. Connect only in a network where that is acceptable."] = "Diese Verbindung zu {0} ist weder signiert noch verschlüsselt: Wer im Netzwerk zwischen diesem Rechner und dem Server mithören kann, liest die Werte und könnte ändern, was geschrieben wird. Verbinde nur in einem Netzwerk, in dem das vertretbar ist.",

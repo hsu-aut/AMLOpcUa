@@ -190,7 +190,7 @@ public partial class OpcUaPlugin
                 }
                 catch (Exception ex)
                 {
-                    var (text, isError) = DescribeConnectFailure(ex, url!, Options(url!, false, "", "").PkiRoot);
+                    var (text, isError) = DescribeConnectFailure(ex, url!, Options(url!, false, "", "").PkiRoot, Policy);
                     if (isError) PluginLog.Error(text);
                     else PluginLog.Info(text);
                     failures.Add(text);

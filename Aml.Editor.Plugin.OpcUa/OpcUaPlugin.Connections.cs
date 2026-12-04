@@ -245,7 +245,7 @@ public partial class OpcUaPlugin
         }
         catch (Exception ex)
         {
-            var (text, isError) = DescribeConnectFailure(ex, url, Options(url, false, "", "").PkiRoot);
+            var (text, isError) = DescribeConnectFailure(ex, url, Options(url, false, "", "").PkiRoot, Policy);
             if (!isError) PluginLog.Info(text);
             else if (ex is UaConnectionException or ClientRefusedException) PluginLog.Error(text);
             else PluginLog.Error($"Connecting to {url} failed", ex);

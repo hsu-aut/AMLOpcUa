@@ -81,6 +81,9 @@ public sealed class UaConnectionException : Exception
     /// <summary>The server refused this computer's certificate (its status about it), not the other way round.</summary>
     public bool ClientRefused { get; init; }
 
+    /// <summary>Security was asked for and the server offers only endpoints without it (editor campaign 06).</summary>
+    public bool NoSecuredEndpoint { get; init; }
+
     /// <summary>The request was not sent: the connection was refused for good when it was to be restored.</summary>
     public UaRefusal Refusal { get; init; }
 
@@ -254,7 +257,10 @@ public sealed partial class UaClient : IAsyncDisposable
             throw new UaConnectionException($"No endpoint at '{options.EndpointUrl}': {ex.Message}", ex);
         }
         if (options.UseSecurity && endpoint.SecurityMode == MessageSecurityMode.None)
-            throw new UaConnectionException($"'{options.EndpointUrl}' offers no secured endpoint. Switch security off to connect unsecured.");
+            throw new UaConnectionException($"'{options.EndpointUrl}' offers no secured endpoint. Switch security off to connect unsecured.")
+            {
+                NoSecuredEndpoint = true,
+            };
         if (!options.UseSecurity && endpoint.SecurityMode == MessageSecurityMode.None && options.UserName != null)
             throw new UaConnectionException("A user name over an unsecured connection would send its password in clear text. Switch security on, or connect anonymously.");
         await CheckUnsecuredAsync(options, endpoint).ConfigureAwait(false);

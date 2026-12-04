@@ -103,10 +103,11 @@ The full list: [manual, Where the plugin keeps its files](manual.md#where-the-pl
   ```
 
   `allowWrite` locks **Write value…** and **Write model values**, `allowCall` **Call method…**,
-  `allowAcknowledge` **Acknowledge…**, `allowInsecure` connections without security to other
-  computers (servers on this computer, such as the practice plant, are still reached: whatever
-  listens on `localhost`, `127.0.0.1` or `::1` is trusted, a gateway, tunnel or port forward on this
-  computer included, which may carry the traffic on unsecured), `allowNetworkServe` serving to the network (document server, NodeSet server, live
+  `allowAcknowledge` **Acknowledge…**, `allowInsecure` connections without security (in the plugin
+  **Secure** stays ticked for every server, one on this computer too, so a server without secured
+  endpoints is not connected; `uaaml --insecure` and the library still reach this computer without
+  security: whatever listens on `localhost`, `127.0.0.1` or `::1` is trusted, a gateway, tunnel or
+  port forward on this computer included, which may carry the traffic on unsecured), `allowNetworkServe` serving to the network (document server, NodeSet server, live
   page, AAS server). A key left out is allowed; no file, everything is. The plugin reads the file
   when the editor starts, `uaaml` at each run, and the log names what it locks. Locked commands are
   greyed with "Locked by your administrator (policy.json)"; the client library refuses a locked

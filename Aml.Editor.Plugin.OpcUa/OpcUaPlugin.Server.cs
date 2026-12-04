@@ -131,13 +131,19 @@ public partial class OpcUaPlugin : ISupportsSelection
     internal sealed class ClientRefusedException : Exception;
 
     /// <summary>What to tell after connecting failed, and whether it is an error or the user's own choice.</summary>
-    internal static (string Text, bool IsError) DescribeConnectFailure(Exception ex, string url, string pkiRoot)
+    internal static (string Text, bool IsError) DescribeConnectFailure(Exception ex, string url, string pkiRoot, AdminPolicy? policy = null)
     {
         var own = Path.Combine(pkiRoot, "own", "certs");
         if (ex is TrustDeclinedException) return (L.T("Not connected: the certificate of {0} was not trusted.", url), false);
         // The user's No and the administrator's lock are answers, not failures (review 2026-12-02).
         if (ex is UnsecuredDeclinedException) return (L.T("Not connected to {0}: you chose not to connect without security.", url), false);
         if (ex is PolicyLockedException locked) return (LockedText(locked.Action), false);
+        // Under allowInsecure:false Secure stays ticked, for a server on this computer too (editor campaign 06):
+        // "switch security off" would point at a box the user cannot untick.
+        if (ex is UaConnectionException { NoSecuredEndpoint: true })
+            return policy != null && !policy.Allows(PolicyAction.Insecure)
+                ? (L.T("Not connected to {0}: it offers no secured endpoint, and your administrator allows connections with security only (policy.json).", url), false)
+                : (L.T("{0} offers no secured endpoint. To connect to it, untick Secure: you are asked before it connects.", url), true);
         // The server's status about this computer's certificate, not one of its own (review of P2b, M10).
         var refused = ex is ClientRefusedException or UaConnectionException { ClientRefused: true };
         for (var inner = ex.InnerException; inner != null && !refused; inner = inner.InnerException)
@@ -300,7 +306,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         }
         catch (Exception ex)
         {
-            var (text, isError) = DescribeConnectFailure(ex, url, new UaConnectOptions { EndpointUrl = url }.PkiRoot);
+            var (text, isError) = DescribeConnectFailure(ex, url, new UaConnectOptions { EndpointUrl = url }.PkiRoot, Policy);
             if (!isError) PluginLog.Info(text);
             else if (ex is UaConnectionException or ClientRefusedException) PluginLog.Error(text);
             else PluginLog.Error($"Connecting to {url} failed", ex);

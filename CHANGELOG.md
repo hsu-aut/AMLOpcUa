@@ -251,6 +251,12 @@ What changes for you after the update, beyond the new commands:
   **Write model values to the plant…**. These columns are wider now.
 - **The plugin's tests wrote into the log of the editor** on the same computer
   (`%LOCALAPPDATA%\AMLOpcUa\logs\opcua-plugin-debug.log`). They log into a folder of their own under `%TEMP%` now.
+- **A server that offers no secured endpoint** was told with "Switch security off to connect unsecured" also where
+  the administrator's `allowInsecure: false` keeps **Secure** ticked and greyed. The status line now says that the
+  administrator allows connections with security only, and otherwise to untick **Secure**, in the plugin's language.
+  The manual said such a server on this computer was still reached under the lock; in the plugin it is not, as
+  **Secure** stays ticked for every server. `uaaml --insecure` still reaches this computer; manual and security.md
+  say so now.
 
 - **Export NodeSet left classes without supertype that derive from the AutomationML base role or interface
   classes** when the document names them without holding them (the communication and AAS libraries of

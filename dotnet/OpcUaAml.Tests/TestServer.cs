@@ -31,10 +31,11 @@ public class TestServer : IAsyncLifetime
         var port = FreePort();
         EndpointUrl = $"opc.tcp://localhost:{port}/AMLOpcUaTest";
         _app = new ApplicationInstance { ApplicationName = "AMLOpcUaTestServer", ApplicationType = ApplicationType.Server };
-        var config = await _app.Build("urn:localhost:AMLOpcUaTestServer", "uri:test:AMLOpcUaTestServer")
+        var policies = _app.Build("urn:localhost:AMLOpcUaTestServer", "uri:test:AMLOpcUaTestServer")
             .AsServer(new[] { EndpointUrl })
-            .AddUnsecurePolicyNone()
-            .AddSignAndEncryptPolicies()
+            .AddUnsecurePolicyNone();
+        if (OffersSecured) policies = policies.AddSignAndEncryptPolicies();
+        var config = await policies
             .AddSecurityConfiguration("CN=AMLOpcUaTestServer", Path.Combine(PkiRoot, "server"))
             .SetAutoAcceptUntrustedCertificates(true)
             .CreateAsync();
@@ -48,6 +49,9 @@ public class TestServer : IAsyncLifetime
         if (_server != null) await _server.StopAsync();
         try { Directory.Delete(PkiRoot, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
+
+    /// <summary>Whether the server offers secured endpoints besides the one without security; it does by default.</summary>
+    protected virtual bool OffersSecured => true;
 
     /// <summary>The address space of the server; the plant by default.</summary>
     protected virtual INodeManager CreateNodeManager(IServerInternal server, ApplicationConfiguration configuration) =>

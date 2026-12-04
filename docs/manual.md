@@ -1702,7 +1702,7 @@ give users read access only):
 | `allowWrite` | **Write value…** and **Write model values to the plant…** |
 | `allowCall` | **Call method…** |
 | `allowAcknowledge` | **Acknowledge…** of an alarm |
-| `allowInsecure` | connections without security (MessageSecurityMode None) to other computers; **Secure** stays ticked and greyed, also in **Connect all**. The practice plant and servers on this computer (`localhost`, `127.0.0.1`, `::1`) are still reached: whatever listens there is trusted, including a gateway, a tunnel or a port forward on this computer that carries the traffic on to another one |
+| `allowInsecure` | connections without security (MessageSecurityMode None). In the plugin **Secure** stays ticked and greyed for every server, one on this computer too, also in **Add server…** and **Connect all**: a server that offers no secured endpoint is not connected, and the status line says why. The practice plant offers secured endpoints and is reached; **Present** connects to the practice plant it started without security. `uaaml --insecure` and programs using the library still connect without security to this computer (`localhost`, `127.0.0.1`, `::1`): whatever listens there is trusted, including a gateway, a tunnel or a port forward on this computer that carries the traffic on to another one |
 | `allowNetworkServe` | **to the network** for the document server, the live values page and the Asset Administration Shell, and `uaaml serve --network` |
 
 A key left out is allowed; without the file everything is. The plugin reads the

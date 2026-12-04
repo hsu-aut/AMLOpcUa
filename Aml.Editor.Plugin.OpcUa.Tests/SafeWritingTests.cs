@@ -590,6 +590,25 @@ public class SafeWritingPluginTests
         Assert.Equal(("Locked by your administrator (policy.json): connections without security.", false), (lockedText, lockedError));
     }
 
+    // Editor campaign 06 (2026-12-04): under allowInsecure:false Secure stays ticked and greyed, for a server on this
+    // computer too; one that offers no secured endpoint was told "Switch security off", which the user cannot.
+    [Fact]
+    public void A_server_without_secured_endpoints_says_what_to_do_with_and_without_the_lock()
+    {
+        const string url = "opc.tcp://127.0.0.1:4840";
+        var refused = new UaConnectionException($"'{url}' offers no secured endpoint. Switch security off to connect unsecured.") { NoSecuredEndpoint = true };
+        (string, bool) locked = default, open = default;
+        OnUiThread(() =>
+        {
+            locked = OpcUaPlugin.DescribeConnectFailure(refused, url, "pki", Locked("""{ "allowInsecure": false }"""));
+            open = OpcUaPlugin.DescribeConnectFailure(refused, url, "pki", AdminPolicy.Open);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(("Not connected to opc.tcp://127.0.0.1:4840: it offers no secured endpoint, and your administrator allows connections with security only (policy.json).", false), locked);
+        Assert.Equal(("opc.tcp://127.0.0.1:4840 offers no secured endpoint. To connect to it, untick Secure: you are asked before it connects.", true), open);
+    }
+
     [Fact]
     public void Connect_all_keeps_Secure_ticked_and_greyed_when_the_administrator_locked_unsecured_connections()
     {
