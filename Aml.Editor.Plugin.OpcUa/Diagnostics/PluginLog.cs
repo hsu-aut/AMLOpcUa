@@ -36,9 +36,15 @@ public static class PluginLog
     /// <summary>Absolute path of the active log file (empty until <see cref="Init"/>).</summary>
     public static string FilePath => _filePath ?? string.Empty;
 
-    /// <summary>Directory hosting the log file. Useful for an "Open log folder" UI.</summary>
-    public static string LogDirectory =>
+    /// <summary>The user's log folder: %LOCALAPPDATA%\AMLOpcUa\logs.</summary>
+    public static string UserDirectory { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AMLOpcUa", "logs");
+
+    /// <summary>
+    /// Directory hosting the log file. Useful for an "Open log folder" UI. Only tests point it elsewhere, before the
+    /// first <see cref="Init"/>, so they never write into the log of the user's editor (editor campaign 06).
+    /// </summary>
+    public static string LogDirectory { get; internal set; } = UserDirectory;
 
     /// <summary>
     /// Deletes the archives in <paramref name="folder"/> older than 30 days and all but the ten newest;

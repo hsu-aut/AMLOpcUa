@@ -18,7 +18,7 @@ public class DiagnosticsTests
     {
         var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AMLOpcUa", "logs");
 
-        Assert.Equal(expected, PluginLog.LogDirectory);
+        Assert.Equal(expected, PluginLog.UserDirectory);
     }
 
     [Fact]

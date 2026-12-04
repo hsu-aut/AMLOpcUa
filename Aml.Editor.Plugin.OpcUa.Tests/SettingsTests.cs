@@ -19,6 +19,8 @@ internal static class TestSettingsFolder
         PluginSettings.Folder = Directory.CreateTempSubdirectory("opcuaaml-plugin-settings-").FullName;
         // What the tests write into practice plants is not the user's to keep.
         OpcUaAml.Server.WriteAudit.DefaultFolder = Directory.CreateTempSubdirectory("opcuaaml-plugin-audit-").FullName;
+        // Nor is the log: the user's editor writes %LOCALAPPDATA%\AMLOpcUa\logs.
+        PluginLog.LogDirectory = Directory.CreateTempSubdirectory("opcuaaml-plugin-logs-").FullName;
         // Connections without security to the tests' plants connect without a window; SafeWritingPluginTests asks.
         OpcUaPlugin.UnsecuredAnswer = _ => true;
     }
@@ -51,6 +53,22 @@ public class SettingsTests
     public void The_tests_do_not_touch_the_users_write_log()
     {
         Assert.NotEqual(OpcUaAml.Server.WriteAudit.UserFolder, OpcUaAml.Server.WriteAudit.DefaultFolder);
+    }
+
+    // Editor campaign 06 (2026-12-04): the plugin tests wrote into the log the user's editor writes,
+    // %LOCALAPPDATA%\AMLOpcUa\logs\opcua-plugin-debug.log.
+    [Fact]
+    public void The_tests_do_not_touch_the_users_log()
+    {
+        var users = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AMLOpcUa", "logs");
+
+        PluginLog.Init();
+        PluginLog.Info("a line of the tests");
+
+        Assert.NotEqual(users, PluginLog.LogDirectory, StringComparer.OrdinalIgnoreCase);
+        Assert.NotEmpty(PluginLog.FilePath);
+        Assert.False(PluginLog.FilePath.StartsWith(users, StringComparison.OrdinalIgnoreCase), PluginLog.FilePath);
+        Assert.StartsWith(Path.GetTempPath(), PluginLog.FilePath, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

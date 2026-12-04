@@ -249,6 +249,8 @@ What changes for you after the update, beyond the new commands:
   Bindings, Limits and Not current showed as "SOURCE TIMI", and in German "ZEIT DER QUELLE", "VERÖFFENTLICHT",
   "BIBLIOTHEKEN", "MODELLVERSION" and "SCHWEREGRAD" did not fit either, nor "SCHREIBEN" and "AUF DER ANLAGE" in
   **Write model values to the plant…**. These columns are wider now.
+- **The plugin's tests wrote into the log of the editor** on the same computer
+  (`%LOCALAPPDATA%\AMLOpcUa\logs\opcua-plugin-debug.log`). They log into a folder of their own under `%TEMP%` now.
 
 - **Export NodeSet left classes without supertype that derive from the AutomationML base role or interface
   classes** when the document names them without holding them (the communication and AAS libraries of
