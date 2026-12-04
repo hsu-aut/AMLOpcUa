@@ -436,7 +436,8 @@ stack.
 
 - Classes referenced but not contained in the document are only known through
   `ExternalReference` aliases; there is no library catalog as for the import.
-- Objects whose class cannot be resolved (D25) and ExternalInterfaces of
+- Objects whose class cannot be resolved (D25), ExternalInterfaces without
+  `RefBaseClassPath` (two in AR Drive Configurations with examples) and those of
   `AutomationMLBaseInterface` itself stay without HasTypeDefinition, as in the
   XSLT. Opc2Aml stops on an untyped Object with a `NullReferenceException`
   (`NodeSetToAML.CreateClassInstanceWithIDReplacement`, R2-9); the MTPPy
