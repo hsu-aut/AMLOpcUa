@@ -136,4 +136,58 @@ public class ExportThirdPartyTests
 
         Assert.Equal("http://opcfoundation.org/UA/AML/", uris[0]);
     }
+
+    // ── RoleRequirements that hold attributes and interfaces (AR Drive Configurations, AAS examples) ──
+
+    private const string Requirements = """
+        <CAEXFile SchemaVersion="2.15" FileName="Drives.aml">
+          <InstanceHierarchy Name="Plant">
+            <InternalElement Name="Axis" ID="11111111-1111-1111-1111-111111111111">
+              <ExternalInterface Name="Shaft" ID="aaaaaaaa-1111-1111-1111-111111111111" />
+              <RoleRequirements RefBaseRoleClassPath="Roles/Gear">
+                <Attribute Name="Ratio" AttributeDataType="xs:double"><Value>3.5</Value></Attribute>
+                <ExternalInterface Name="MotorSide" ID="bbbbbbbb-2222-2222-2222-222222222222" />
+              </RoleRequirements>
+              <InternalLink Name="Coupling" RefPartnerSideA="11111111-1111-1111-1111-111111111111:Shaft" RefPartnerSideB="11111111-1111-1111-1111-111111111111:MotorSide" />
+            </InternalElement>
+          </InstanceHierarchy>
+          <RoleClassLib Name="Roles">
+            <RoleClass Name="Gear" />
+          </RoleClassLib>
+        </CAEXFile>
+        """;
+
+    [Fact]
+    public void D24_an_interface_of_RoleRequirements_is_left_out_and_named_in_a_note()
+    {
+        var nodeSet = Export(Requirements);
+        var plant = Ns(nodeSet, "http://opcfoundation.org/UA/AML/Plant");
+
+        Assert.DoesNotContain(nodeSet.Root!.Elements(), e => ((string?)e.Attribute("NodeId") ?? "").Contains("bbbbbbbb-2222"));
+        Assert.Empty(Targets(Node(nodeSet, $"ns={plant};s={{aaaaaaaa-1111-1111-1111-111111111111}}"), "HasAMLInternalLink"));
+        Assert.Empty(ExportConformanceTests.DanglingReferences(nodeSet));
+        // The role reference stays.
+        Assert.Single(Targets(Node(nodeSet, $"ns={plant};s={{11111111-1111-1111-1111-111111111111}}"), "HasAMLRoleReference"));
+        var note = Assert.Single(NodeSetExporter.NotesOf(nodeSet), n => n.Contains("RoleRequirements"));
+        Assert.Contains("'Axis'", note);
+        Assert.Contains("Roles/Gear", note);
+        Assert.Contains("'MotorSide'", note);
+    }
+
+    [Fact]
+    public void D24_an_attribute_of_RoleRequirements_is_not_written_as_the_stylesheets_do_and_named_in_a_note()
+    {
+        var nodeSet = Export(Requirements);
+
+        Assert.DoesNotContain(nodeSet.Root!.Elements(), e => ((string?)e.Attribute("NodeId") ?? "").EndsWith("_Ratio"));
+        Assert.Contains("'Ratio'", Assert.Single(NodeSetExporter.NotesOf(nodeSet), n => n.Contains("RoleRequirements")));
+    }
+
+    [Fact]
+    public void D24_compatibility_mode_writes_the_interface_as_the_XSLT_does()
+    {
+        var nodeSet = Export(Requirements, compat: true);
+
+        Assert.Contains(nodeSet.Root!.Elements(), e => (string?)e.Attribute("NodeId") is { } id && id.Contains("bbbbbbbb-2222"));
+    }
 }

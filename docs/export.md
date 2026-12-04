@@ -96,7 +96,7 @@ instead (`A/X`, `B/X`, D17).
 | InternalLink | HasAMLInternalLink between the two interfaces, forward from side A, inverse from side B |
 | SupportedRoleClass, RoleRequirements | HasAMLRoleReference to the RoleClass |
 | Attribute | Variable; HasComponent from its owner; HasTypeDefinition to its AttributeType or `AMLBaseVariableType`; DataType from the table below; Value from Value, else DefaultValue |
-| Attributes of RoleRequirements | not exported |
+| Attributes and ExternalInterfaces of RoleRequirements | not exported (the interfaces as broken Objects by the XSLT, D24); a note names them |
 | Constraint | Variable of `CAEXNominalScaledConstraintType`, `CAEXOrdinalScaledConstraintType` or `CAEXUnknownConstraintType`; HasAMLConstraint from the attribute |
 | RequiredValue, RequiredMinValue, RequiredMaxValue, Requirements | Variables of `CAEXRequiredValue` and so on; HasAMLRequirement from the constraint |
 | RefSemantic | Variable with CorrespondingAttributePath as value; HasAMLReferenceType from the attribute |
@@ -377,6 +377,22 @@ URI of the AML base types: an importer takes the export for the base types
 and misses `CAEXObjectType`. The default names the model after the first
 InstanceHierarchy or library, `http://opcfoundation.org/UA/AML/<Name>.aml`, and
 says so in a note.
+
+### D24 Attributes and interfaces of RoleRequirements
+
+CAEX lets a RoleRequirements hold attributes and ExternalInterfaces: what the
+role requires of the element (AR Drive Configurations puts its axis and gear
+data there, the AAS examples the variables of operations). The XSLT leaves the
+attributes out on purpose (`Attribute` template, test on the parent) and has
+no place for either in the draft base types. Its interfaces it writes as
+Objects below a parent `RoleRequirements` that is no node, with no type and
+no reference from the element; Opc2Aml fails on them with a
+`NullReferenceException`. The default writes neither, keeps the
+`HasAMLRoleReference`, drops InternalLinks to such an interface, and names
+what is left out in a note per RoleRequirements. Writing the attributes as
+variables of the element would mix what the role requires with what the
+element has; the working group would have to decide that.
+`ExportThirdPartyTests`.
 
 ### Beyond the deviations: what a NodeSet must be
 

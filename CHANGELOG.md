@@ -227,6 +227,10 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Export NodeSet wrote the interfaces of RoleRequirements as Objects without parent or type**, which Opc2Aml
+  could not read (AR Drive Configurations with examples). They are left out, as the stylesheets leave out the
+  attributes of RoleRequirements; a note now names both per element, where the export said nothing before
+  (docs/export.md, D24).
 - **Export NodeSet of a document without FileName named its model like the AML base types**
   (`http://opcfoundation.org/UA/AML/`), so a tool loading it took it for them (five CAEX 2.15 libraries of
   Aml.Engine). Such a model is now named after the first library or InstanceHierarchy, `…/AML/<Name>.aml`,

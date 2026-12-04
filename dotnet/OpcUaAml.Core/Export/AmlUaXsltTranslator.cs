@@ -365,7 +365,14 @@ internal sealed partial class AmlUaXsltTranslator
             case "SuperiorStandardVersion": SuperiorStandardVersion(e); break;
             case "Attribute": Attribute(e); break;
             case "RefSemantic": RefSemantic(e); break;
-            case "ExternalInterface": ExternalInterface(e); break;
+            case "ExternalInterface":
+                // D24: not an interface of the element, a requirement of its role.
+                if (_compat || !InRoleRequirements(e)) ExternalInterface(e);
+                break;
+            case "RoleRequirements":
+                if (!_compat) RoleRequirementsNote(e);
+                ApplyChildren(e);
+                break;
             case "InternalElement": InternalElement(e); break;
             case "InterfaceClassLib":
             case "RoleClassLib":
@@ -382,6 +389,30 @@ internal sealed partial class AmlUaXsltTranslator
                 break;
             default: ApplyChildren(e); break;
         }
+    }
+
+    /// <summary>Whether the element sits in a RoleRequirements (D24).</summary>
+    private static bool InRoleRequirements(XElement e) => e.Ancestors().Any(a => L(a) == "RoleRequirements");
+
+    /// <summary>
+    /// D24: CAEX lets a RoleRequirements hold attributes and interfaces, what
+    /// the role requires of the element. The XSLT leaves the attributes out on
+    /// purpose and has no place for them either; it writes the interfaces as
+    /// Objects below a parent "RoleRequirements" that does not exist, without
+    /// any reference to them, which Opc2Aml cannot read. The default leaves
+    /// both out and names them.
+    /// </summary>
+    private void RoleRequirementsNote(XElement rr)
+    {
+        var attributes = Kids(rr, "Attribute").Select(a => $"'{Attr(a, "Name")}'").ToList();
+        var interfaces = Kids(rr, "ExternalInterface").Select(i => $"'{Attr(i, "Name")}'").ToList();
+        if (attributes.Count + interfaces.Count == 0) return;
+        var owner = rr.Parent!;
+        var parts = new List<string>();
+        if (attributes.Count > 0) parts.Add($"attribute(s) {string.Join(", ", attributes)}");
+        if (interfaces.Count > 0) parts.Add($"interface(s) {string.Join(", ", interfaces)}");
+        _notes.Add($"{L(owner)} '{Attr(owner, "Name")}': its RoleRequirements '{Attr(rr, "RefBaseRoleClassPath")}' hold {string.Join(" and ", parts)}, "
+                   + "which the AML-UA-XSLT rules do not map, so they are not written; the role reference is.");
     }
 
     private void ApplyChildren(XElement e)
@@ -719,7 +750,7 @@ internal sealed partial class AmlUaXsltTranslator
     private XElement? InterfaceById(string side)
     {
         if (side.Length == 0) return null;
-        _interfacesById ??= _root.Descendants().Where(e => L(e) == "ExternalInterface" && e.Attribute("ID") != null)
+        _interfacesById ??= _root.Descendants().Where(e => L(e) == "ExternalInterface" && e.Attribute("ID") != null && !InRoleRequirements(e))
             .GroupBy(e => e.Attribute("ID")!.Value, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         return _interfacesById.GetValueOrDefault(side);

@@ -578,7 +578,7 @@ internal sealed partial class AmlUaXsltTranslator
         _elementsById ??= _root.DescendantsAndSelf().Where(e => e.Attribute("ID") != null).ToLookup(e => e.Attribute("ID")!.Value, StringComparer.Ordinal);
         var matches = _elementsById[parentId]
             .SelectMany(e => e.Descendants())
-            .Where(e => e.Attribute("Name")?.Value == interfaceName && e.Attribute("ID") != null)
+            .Where(e => e.Attribute("Name")?.Value == interfaceName && e.Attribute("ID") != null && (_compat || !InRoleRequirements(e)))
             .Distinct()
             .ToList();
         if (_compat)
