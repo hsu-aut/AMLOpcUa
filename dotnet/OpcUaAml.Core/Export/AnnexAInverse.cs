@@ -307,12 +307,28 @@ public static partial class AnnexAInverse
         private readonly Dictionary<XElement, Dictionary<string, XElement>> _declarations = new();
         // Renewed: the new NodeIds of the copy the source belongs to (see Root), read when the
         // references are written, after every node of the copy has its NodeId.
-        private readonly List<(UaNodeAddress From, UaNodeAddress Type, UaNodeAddress To, bool Forward, Dictionary<string, UaNodeAddress>? Renewed)> _listed = new();
+        // To: the NodeId listed; Element: the element listed by an ID that is no NodeId, written with what Assign gives it.
+        private readonly List<(UaNodeAddress From, UaNodeAddress Type, UaNodeAddress? To, XElement? Element, bool Forward, Dictionary<string, UaNodeAddress>? Renewed)> _listed = new();
+
+        private Dictionary<string, XElement>? _elementsById;
+
+        /// <summary>An InternalElement by its ID; the index is built once.</summary>
+        private XElement? ElementById(string id)
+        {
+            _elementsById ??= _root.Descendants(_caex + "InternalElement")
+                .Where(x => x.Attribute("ID") != null)
+                .GroupBy(x => (string)x.Attribute("ID")!, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            return _elementsById.GetValueOrDefault(id);
+        }
 
         /// <summary>
-        /// References Annex A keeps on the source's interface as a list of target
-        /// NodeIds ("ReferenceIds"): FromState, HasEffect, HasInterface … An
-        /// interface of an inverse class ([FromState]/[…]) lists the other direction.
+        /// References Annex A keeps on the source's interface as a list of the
+        /// elements at the other end ("ReferenceIds"): FromState, HasEffect,
+        /// HasInterface … An interface of an inverse class ([FromState]/[…])
+        /// lists the other direction. Opc2Aml derives most IDs from NodeIds; the
+        /// copies it repeats below a typed declaration and the elements made in
+        /// AML have other IDs, and are found as elements.
         /// </summary>
         private void ListedReferences(XElement e, UaNodeAddress id, Dictionary<string, UaNodeAddress>? renewed = null)
         {
@@ -325,9 +341,14 @@ public static partial class AnnexAInverse
                 var refClass = inverse ? cls.Parent : cls;
                 if (refClass == null || NodeIdOf(refClass) is not { } refId) continue;
                 foreach (var target in targets)
+                {
+                    if (string.IsNullOrEmpty(target)) continue;
                     // Opc2Aml writes these NodeIds URL-encoded, like its IDs.
-                    if (target != null && UaNodeAddress.TryParse(WebUtility.UrlDecode(target), null, out var to) && to != null)
-                        _listed.Add((id, refId, to, !inverse, renewed));
+                    if (UaNodeAddress.TryParse(WebUtility.UrlDecode(target), null, out var to) && to != null)
+                        _listed.Add((id, refId, to, null, !inverse, renewed));
+                    else if (ElementById(target) is { } element)
+                        _listed.Add((id, refId, null, element, !inverse, renewed));
+                }
             }
         }
 
@@ -484,9 +505,11 @@ public static partial class AnnexAInverse
             }
             foreach (var type in suc?.Descendants(_caex + "SystemUnitClass") ?? Enumerable.Empty<XElement>()) Links(type);
             foreach (var ih in _root.Elements(_caex + "InstanceHierarchy")) Links(ih);
-            foreach (var (from, type, listed, forward, renewed) in _listed)
+            foreach (var (from, type, listed, element, forward, renewed) in _listed)
             {
-                var to = renewed?.GetValueOrDefault(listed.ToString()) ?? listed;
+                // An element listed by ID counts when it was written.
+                var to = element != null ? _assigned.GetValueOrDefault(element) : renewed?.GetValueOrDefault(listed!.ToString()) ?? listed;
+                if (to == null) continue;
                 if (_nodes.TryGetValue(from.ToString(), out var fromNode)) Reference(fromNode, type, to, forward);
                 if (_nodes.TryGetValue(to.ToString(), out var toNode)) Reference(toNode, type, from, !forward);
             }

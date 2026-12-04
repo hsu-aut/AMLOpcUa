@@ -36,6 +36,17 @@ a subtype overrides the one of the same name in the supertype), assigns new IDs
 and rewires the InternalLinks. After pruning, links into removed children are
 deleted as well.
 
+It does not touch the `ReferenceIds` lists, where Annex A keeps a non
+hierarchical reference (HasTrueSubState, HasEffect …) by the ID of the element
+at the other end. Copied, they still name the type's declarations, and the
+inverse wrote the instance's EnabledState as a substate of the type's
+ActiveState. The instantiation therefore rewrites every entry that names a
+declaration the instance has an element for, to the ID of that element: looked
+for in the type of the element nearest the source first (a typed child keeps
+its own references), then further up. An entry for anything the instance has
+no element of (a type, an Optional child left out, a state of a state machine
+type) stays as it is.
+
 AML and OPC UA mean different things by that override. AML replaces the
 declaration with everything below it; OPC UA replaces the node and keeps the
 hierarchy below it (OPC 10000-3, the fully inherited instance declaration

@@ -418,4 +418,41 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Contains("OpcUaInstances", note);
         Assert.Contains("IH_plant", note);
     }
+
+    [Fact]
+    public void A_reference_between_two_children_of_an_instance_joins_its_own_nodes()
+    {
+        Aml.Engine.CAEX.InternalElementType? alarm = null;
+        var nodeSet = Back(Plant, PlantNodes, document => alarm = Create(document, PlantType("AlarmType"), "Alarm1", "IH_plant"));
+
+        // In AML: the interface lists the ID of the instance's own ActiveState, not the declaration's.
+        var enabledElement = alarm!.InternalElement["EnabledState"]!;
+        var activeElement = alarm.InternalElement["ActiveState"]!;
+        var listed = enabledElement.ExternalInterface.Select(ei => ei.Attribute["ReferenceIds"]).Where(a => a != null)
+            .SelectMany(a => a!.Attribute.Select(v => v.Value)).ToList();
+        Assert.Equal([activeElement.ID], listed);
+
+        var instance = ByBrowseName(nodeSet, "1:Alarm1");
+        var enabled = ChildOf(nodeSet, instance, "1:EnabledState");
+        var active = ChildOf(nodeSet, instance, "1:ActiveState");
+        Assert.Equal([(string)active.Attribute("NodeId")!], References(enabled, "HasTrueSubState", "i=9004").Where(r => (string?)r.Attribute("IsForward") != "false").Select(r => r.Value));
+        Assert.Equal([(string)enabled.Attribute("NodeId")!], References(active, "HasTrueSubState", "i=9004").Where(r => (string?)r.Attribute("IsForward") == "false").Select(r => r.Value));
+    }
+
+    [Fact]
+    public void A_reference_inside_a_typed_child_of_an_instance_joins_the_nodes_of_that_child()
+    {
+        var nodeSet = Back(Plant, PlantNodes, document => Create(document, PlantType("BoxType"), "Box1", "IH_plant"));
+
+        // In the type too: Opc2Aml names the declarations below Alarm by IDs of their path, not by NodeIds.
+        var declared = nodeSet.Root!.Elements().Single(e => (string?)e.Attribute("NodeId") == "ns=1;i=3002");
+        Assert.Equal(["ns=1;i=3003"], References(declared, "HasTrueSubState", "i=9004").Select(r => r.Value));
+
+        var box = ByBrowseName(nodeSet, "1:Box1");
+        var alarm = ChildOf(nodeSet, box, "1:Alarm");
+        var enabled = ChildOf(nodeSet, alarm, "1:EnabledState");
+        var active = ChildOf(nodeSet, alarm, "1:ActiveState");
+        Assert.Equal([(string)active.Attribute("NodeId")!], References(enabled, "HasTrueSubState", "i=9004").Where(r => (string?)r.Attribute("IsForward") != "false").Select(r => r.Value));
+        Assert.Equal([(string)enabled.Attribute("NodeId")!], References(active, "HasTrueSubState", "i=9004").Where(r => (string?)r.Attribute("IsForward") == "false").Select(r => r.Value));
+    }
 }

@@ -8,6 +8,7 @@
 // ModellingRules, so this class prunes the copy afterwards and removes what
 // only makes sense on a type.
 
+using System.Xml.Linq;
 using Aml.Engine.CAEX;
 using Aml.Engine.CAEX.Extensions;
 
@@ -97,6 +98,7 @@ public static class TypeInstantiator
         MergeInherited(instance, UaTypes.Declarations(type));
         Prune(instance, "", run);
         RemoveLinksTo(instance, removedInterfaceIds);
+        RetargetListedReferences(instance, type.CAEXDocument);
 
         foreach (var attr in TypeOnlyAttributes)
             if (instance.Attribute[attr] is { } a) instance.Attribute.RemoveElement(a);
@@ -334,6 +336,75 @@ public static class TypeInstantiator
                     owner.InternalLink.RemoveElement(link);
             }
         }
+    }
+
+    private const string ReferenceIdsAttribute = "ReferenceIds";
+
+    /// <summary>
+    /// Annex A keeps a non hierarchical reference (HasTrueSubState, HasEffect …)
+    /// as a list on the interface of each end, naming the element at the other
+    /// end by its ID. The copy still names the declarations of the type. Where
+    /// the instance has its own element for such a declaration, the list names
+    /// that element: EnabledState of an alarm is a true substate of the alarm's
+    /// own ActiveState (OPC 10000-3: an instance declaration's references are
+    /// instantiated between the instance's nodes). A declaration is looked for
+    /// in the type of the element nearest the source first (a typed child holds
+    /// its own references), then further up; a reference to anything the
+    /// instance has no element for (a type, an Optional child left out, a state
+    /// of a state machine type) stays as it is.
+    /// </summary>
+    private static void RetargetListedReferences(InternalElementType instance, CAEXDocument? document)
+    {
+        if (document == null) return;
+        var lists = new List<(XElement Owner, AttributeType Entry)>();
+        foreach (var element in new[] { instance }.Concat(instance.Descendants<InternalElementType>()))
+            foreach (var ei in element.ExternalInterface)
+                if (ei.Attribute[ReferenceIdsAttribute] is { } ids)
+                    foreach (var entry in ids.Attribute)
+                        if (!string.IsNullOrEmpty(entry.Value)) lists.Add((element.Node, entry));
+        if (lists.Count == 0) return;
+
+        var root = instance.Node;
+        var scopes = new Dictionary<XElement, Dictionary<string, XElement>>();
+        foreach (var (owner, entry) in lists)
+        {
+            for (var scope = owner; scope != null; scope = scope == root ? null : scope.Parent)
+            {
+                if (scope.Name.LocalName != "InternalElement") break;
+                if (!scopes.TryGetValue(scope, out var own)) scopes[scope] = own = OwnElements(scope, document);
+                if (own.TryGetValue(entry.Value, out var target) && (string?)target.Attribute("ID") is { Length: > 0 } id)
+                {
+                    entry.Value = id;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The elements of <paramref name="scope"/> that stand for declarations of
+    /// its type and supertypes, by the declaration's ID: matched by name, level
+    /// by level, as the copy has them.
+    /// </summary>
+    private static Dictionary<string, XElement> OwnElements(XElement scope, CAEXDocument document)
+    {
+        var result = new Dictionary<string, XElement>(StringComparer.Ordinal);
+        var type = UaTypes.Resolve(document, (string?)scope.Attribute("RefBaseSystemUnitPath"));
+        if (type == null) return result;
+        var ns = scope.Name.Namespace;
+        void Match(XElement declarations, XElement own)
+        {
+            foreach (var declared in declarations.Elements(ns + "InternalElement"))
+            {
+                var name = (string?)declared.Attribute("Name");
+                var match = own.Elements(ns + "InternalElement").FirstOrDefault(e => (string?)e.Attribute("Name") == name);
+                if (match == null) continue;
+                if ((string?)declared.Attribute("ID") is { Length: > 0 } id) result.TryAdd(id, match);
+                Match(declared, match);
+            }
+        }
+        foreach (var t in UaTypes.Chain(type)) Match(t.Node, scope);
+        return result;
     }
 
     private static void RemoveNodeIds(InternalElementType root)

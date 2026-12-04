@@ -269,7 +269,7 @@ instances of one namespace and writes the nodes they came from:
 | other InternalElement | UAObject |
 | `ModellingRule` of the child's interface | HasModellingRule |
 | SupportedRoleClass or RoleRequirements to `RCL_<uri>` | HasInterface |
-| ExternalInterface with `ReferenceIds` | the listed non hierarchical references |
+| ExternalInterface with `ReferenceIds` | the listed non hierarchical references; an entry that is no NodeId (the IDs Opc2Aml gives the declarations it repeats below a typed declaration, the elements made in AML) names the element of that ID, written with the NodeId the export gives it |
 | instances below the ns0 folders of the InstanceHierarchy | UAObject and UAVariable below Objects or Server |
 | instances of the namespace with no node of it above them (the Apply puts them into `IH_<name>` or below an element of the user's) | UAObject and UAVariable organized by Objects |
 | an element at the top of `IH_<name>` without a NodeId | a new node of the namespace, organized by Objects |
