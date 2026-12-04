@@ -408,6 +408,18 @@ not be derived had a D18 note already. Such objects stay without type
 definition, as in the XSLT; giving them `CAEXObjectType` is left open (see
 "Known limits"). `ExportThirdPartyTests`.
 
+### D26 Values that do not fit their data type
+
+The XSLT passes every value through. One value that the UA decoder cannot read
+as the data type it is written with stops a whole import, with a message about
+a number format and no word of where it came from: `ToDo` in an `xs:double`
+(AR Drive Configurations), 255 in an `xs:byte`, which is signed (ZVEI and
+BucketMTP manifests), `0.0` as an `xs:boolean` (ZVEI). The default writes such an
+attribute without a value and names the element, the attribute, the value and
+its type in a note. The test is the one of the stack's XML decoder
+(`XmlConvert`, white space around the value allowed, Booleans in any case).
+Fix the value in the document to get it into the NodeSet. `ExportThirdPartyTests`.
+
 ### Beyond the deviations: what a NodeSet must be
 
 Three things the XSLT produces that are not a matter of taste, because the OPC

@@ -243,4 +243,52 @@ public class ExportThirdPartyTests
     {
         Assert.Empty(NodeSetExporter.NotesOf(Export(Elsewhere, compat: true)));
     }
+
+    // ── values that do not fit their declared type (Drive Configurations, ZVEI and BucketMTP manifests) ──
+
+    private const string BadValues = """
+        <CAEXFile SchemaVersion="2.15" FileName="Values.aml">
+          <RoleClassLib Name="Roles">
+            <RoleClass Name="Air">
+              <Attribute Name="Rate" AttributeDataType="xs:double"><Value>ToDo</Value></Attribute>
+              <Attribute Name="Pressure" AttributeDataType="xs:double"><Value>6.5</Value></Attribute>
+            </RoleClass>
+          </RoleClassLib>
+          <InstanceHierarchy Name="Plant">
+            <InternalElement Name="Valve" ID="11111111-1111-1111-1111-111111111111">
+              <Attribute Name="WQC" AttributeDataType="xs:byte"><Value>255</Value></Attribute>
+              <Attribute Name="Open" AttributeDataType="xs:boolean"><DefaultValue>0.0</DefaultValue></Attribute>
+              <Attribute Name="Count" AttributeDataType="xs:int"><Value> 42 </Value></Attribute>
+              <Attribute Name="Ready" AttributeDataType="xs:boolean"><Value>True</Value></Attribute>
+            </InternalElement>
+          </InstanceHierarchy>
+        </CAEXFile>
+        """;
+
+    private static XElement? ValueOf(XDocument nodeSet, string nodeIdEnd) =>
+        nodeSet.Root!.Elements().Single(e => ((string?)e.Attribute("NodeId") ?? "").EndsWith(nodeIdEnd)).Element(Ua + "Value");
+
+    [Theory]
+    [InlineData("s=Air_Rate", "'Air'", "'Rate'", "'ToDo'", "xs:double")]
+    [InlineData("_WQC", "'Valve'", "'WQC'", "'255'", "xs:byte")]
+    [InlineData("_Open", "'Valve'", "'Open'", "'0.0'", "xs:boolean")]
+    public void D26_a_value_that_is_not_of_its_type_is_left_out_and_named(string nodeIdEnd, string element, string attribute, string value, string type)
+    {
+        var nodeSet = Export(BadValues);
+
+        Assert.Null(ValueOf(nodeSet, nodeIdEnd));
+        Assert.Contains(NodeSetExporter.NotesOf(nodeSet), n => n.Contains(element) && n.Contains(attribute) && n.Contains(value) && n.Contains(type));
+    }
+
+    [Fact]
+    public void D26_values_of_their_type_are_written_as_before()
+    {
+        var nodeSet = Export(BadValues);
+
+        Assert.Equal("6.5", ValueOf(nodeSet, "s=Air_Pressure")!.Value);
+        Assert.Equal("42", ValueOf(nodeSet, "_Count")!.Value.Trim());
+        // The UA decoder reads "True" although xs:boolean has only "true".
+        Assert.Equal("True", ValueOf(nodeSet, "_Ready")!.Value);
+        Assert.Equal(3, NodeSetExporter.NotesOf(nodeSet).Count);
+    }
 }

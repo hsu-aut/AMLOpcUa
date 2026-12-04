@@ -287,6 +287,41 @@ internal sealed partial class AmlUaXsltTranslator
         dataType is "String" or "Boolean" || dataType.Contains("Int")
         || (!_compat && dataType is "Float" or "Double" or "Byte" or "SByte");
 
+    /// <summary>
+    /// D26: whether a value can be read as the UA data type it is written
+    /// with, as the UA stack's XML decoder reads it (XmlConvert, surrounding
+    /// white space allowed, Booleans in any case; tried with the stack). The XSLT passes every value through, and one
+    /// "ToDo" in an xs:double, 255 in an xs:byte or "0.0" in an xs:boolean
+    /// makes an importer stop with a message about a number format.
+    /// </summary>
+    private static bool FitsType(string dataType, string text)
+    {
+        var v = text.Trim();
+        try
+        {
+            switch (dataType)
+            {
+                // The decoder reads "True" and "FALSE" too.
+                case "Boolean": System.Xml.XmlConvert.ToBoolean(v.ToLowerInvariant()); break;
+                case "SByte": System.Xml.XmlConvert.ToSByte(v); break;
+                case "Byte": System.Xml.XmlConvert.ToByte(v); break;
+                case "Int16": System.Xml.XmlConvert.ToInt16(v); break;
+                case "UInt16": System.Xml.XmlConvert.ToUInt16(v); break;
+                case "Int32": System.Xml.XmlConvert.ToInt32(v); break;
+                case "UInt32": System.Xml.XmlConvert.ToUInt32(v); break;
+                case "Int64": System.Xml.XmlConvert.ToInt64(v); break;
+                case "UInt64": System.Xml.XmlConvert.ToUInt64(v); break;
+                case "Float": System.Xml.XmlConvert.ToSingle(v); break;
+                case "Double": System.Xml.XmlConvert.ToDouble(v); break;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            return false;
+        }
+    }
+
     private void Attribute(XElement attribute)
     {
         if (attribute.Parent != null && L(attribute.Parent) == "RoleRequirements") return;
@@ -336,7 +371,12 @@ internal sealed partial class AmlUaXsltTranslator
         {
             var defaults = Kids(attribute, "DefaultValue").ToList();
             var source = values.Any(v => v.Value != "") ? values : defaults.Any(v => v.Value != "") ? defaults : null;
-            if (source != null) node.Value = new XElement(Ua + "Value", new XElement(Uax + dataType, Join(source)));
+            if (source != null && !_compat && !FitsType(dataType, Join(source)))
+            {
+                // D26: the UA decoder refuses the whole file for one such value.
+                _notes.Add($"{Describe(attribute)}: the value '{Join(source)}' is no {Attr(attribute, "AttributeDataType")}, so it is written without a value.");
+            }
+            else if (source != null) node.Value = new XElement(Ua + "Value", new XElement(Uax + dataType, Join(source)));
         }
         else if (values.Count > 0)
         {
