@@ -34,6 +34,12 @@ public sealed record RoundtripOptions
     /// </summary>
     public string? ModelCompiler { get; init; }
 
+    /// <summary>
+    /// A folder for the whole output of every ModelCompiler run, one file per NodeSet and side
+    /// ("result", "original"), the verdict on its first line. Not written when absent.
+    /// </summary>
+    public string? ModelCompilerLog { get; init; }
+
     /// <summary>See <see cref="AnnexAInverseOptions.UseBundledEncodings"/>.</summary>
     public bool UseBundledEncodings { get; init; } = true;
 
@@ -198,7 +204,8 @@ public static class RoundtripRunner
             result.Imported ? $"Imported by the OPC UA .NET stack after {required.Count} required models: {result.Nodes} nodes" : $"Import failed: {result.ImportError}",
             $"Unresolved NodeIds: {result.Unresolved}" + (result.UnresolvedExamples.Count > 0 ? ", for example " + string.Join("; ", result.UnresolvedExamples.Take(5)) : ""),
         };
-        if (options.ModelCompiler != null) notes.Add("ModelCompiler: " + Compile(written, info, catalog, options.ModelCompiler));
+        if (options.ModelCompiler != null)
+            notes.Add("ModelCompiler: " + Compile(written, info, catalog, options, name == CheckLoadOriginal ? "original" : "result"));
         return new RoundtripCheck(name, Array.Empty<Criterion>(), notes);
     }
 
@@ -208,29 +215,42 @@ public static class RoundtripRunner
     /// type definition or supertype it cannot find; a plain reference to a
     /// missing node it passes over.
     /// </summary>
-    private static string Compile(XDocument written, NodeSetInfo info, NodeSetCatalog catalog, string compiler)
+    private static string Compile(XDocument written, NodeSetInfo info, NodeSetCatalog catalog, RoundtripOptions options, string side)
     {
         var work = Directory.CreateTempSubdirectory("opcuaaml-compile-");
+        string verdict, output;
         try
         {
             var file = Path.Combine(work.FullName, Path.GetFileName(info.FilePath));
             written.Save(file);
             var result = OpcUaAml.ModelDesign.ModelCompilerTool.CompileAsync(file, Path.Combine(work.FullName, "out"),
-                new OpcUaAml.ModelDesign.CompileOptions { Executable = compiler, Catalog = catalog, SpecificationVersion = "v105" })
+                new OpcUaAml.ModelDesign.CompileOptions { Executable = options.ModelCompiler, Catalog = catalog, SpecificationVersion = "v105" })
                 .GetAwaiter().GetResult();
-            var exception = Lines(result.Output).FirstOrDefault(l => l.Contains("exception", StringComparison.OrdinalIgnoreCase));
-            return exception == null ? "compiled" : "failed: " + exception.Trim();
+            output = result.Output;
+            verdict = FirstException(output) is { } exception ? "failed: " + exception : "compiled";
         }
         catch (OpcUaAml.ModelDesign.ModelCompilerException ex)
         {
-            var exception = Lines(ex.Message).FirstOrDefault(l => l.Contains("exception", StringComparison.OrdinalIgnoreCase)) ?? Lines(ex.Message)[0];
-            return "failed: " + exception.Trim();
+            // The decisive line from the whole output: the compiler's stack trace pushes it out of the
+            // last lines the message keeps (an IOException read as "wrote no NodeSet", R2-2).
+            output = ex.Output ?? ex.Message;
+            verdict = "failed: " + (FirstException(output) ?? FirstException(ex.Message) ?? Lines(ex.Message)[0].Trim());
         }
         finally
         {
             try { work.Delete(true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
+        if (options.ModelCompilerLog is { } log)
+        {
+            Directory.CreateDirectory(log);
+            var name = Path.GetRelativePath(Environment.CurrentDirectory, info.FilePath).Replace('\\', '~').Replace('/', '~').Replace(':', '~');
+            File.WriteAllText(Path.Combine(log, $"{name}.{side}.txt"), verdict + "\n\n" + output);
+        }
+        return verdict;
     }
+
+    private static string? FirstException(string text) =>
+        Lines(text).FirstOrDefault(l => l.Contains("exception", StringComparison.OrdinalIgnoreCase))?.Trim();
 
     /// <summary>Chain A for a NodeSet; the catalog supplies the models it requires.</summary>
     public static RoundtripReport UaAmlUa(string nodeSetPath, NodeSetCatalog catalog)

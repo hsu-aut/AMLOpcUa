@@ -541,6 +541,67 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
         }
     }
 
+    /// <summary>
+    /// A stand-in for the ModelCompiler that says what the real one says when a required NodeSet is
+    /// held by another process (journal measurement R2-2, probe E1): the IOException, then a stack
+    /// trace longer than the last lines the verdict looked at, exit code 0, no NodeSet.
+    /// </summary>
+    private static string FakeCompilerWithIOException(string folder)
+    {
+        const string message = "System.IO.IOException: The process cannot access the file 'X:\\uan\\DI\\Opc.Ua.Di.NodeSet2.xml' because it is being used by another process.";
+        if (OperatingSystem.IsWindows())
+        {
+            var cmd = Path.Combine(folder, "fake-compiler.cmd");
+            File.WriteAllText(cmd, "@echo off\r\necho Reading the NodeSets\r\necho " + message + "\r\n"
+                                   + "for /L %%i in (1,1,20) do echo    at Opc.Ua.ModelCompiler.Frame%%i()\r\nexit /b 0\r\n");
+            return cmd;
+        }
+        var sh = Path.Combine(folder, "fake-compiler.sh");
+        File.WriteAllText(sh, "#!/bin/sh\necho 'Reading the NodeSets'\necho \"" + message.Replace("\\", "\\\\") + "\"\n"
+                              + "for i in $(seq 1 20); do echo \"   at Opc.Ua.ModelCompiler.Frame$i()\"; done\nexit 0\n");
+        File.SetUnixFileMode(sh, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return sh;
+    }
+
+    [Fact]
+    public void The_line_that_says_why_the_compiler_failed_reaches_the_verdict()
+    {
+        // The verdict took the first line with "exception" from the last 12 lines of the output; the
+        // compiler's stack trace pushed the IOException out of them, and the verdict read "wrote no NodeSet".
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-mc-verdict-").FullName;
+        try
+        {
+            var file = Path.Combine(folder, "Noise.NodeSet2.xml");
+            File.WriteAllText(file, $"""
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>{NoiseUri}</Uri></NamespaceUris>
+                  <Models><Model ModelUri="{NoiseUri}" Version="1.0.0" PublicationDate="2026-12-04T00:00:00Z">
+                    <RequiredModel ModelUri="http://opcfoundation.org/UA/" /></Model></Models>
+                  <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:NoiseType">
+                    <DisplayName>NoiseType</DisplayName>
+                    <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+                  </UAObjectType>
+                </UANodeSet>
+                """);
+            var log = Path.Combine(folder, "report.modelcompiler");
+            var options = new RoundtripOptions { LoadCheck = true, ModelCompiler = FakeCompilerWithIOException(folder), ModelCompilerLog = log };
+
+            var report = RoundtripRunner.UaAmlUaInverse(file, NodeSetCatalog.Create(Array.Empty<string>()), options);
+
+            var verdict = Assert.Single(report.Checks!.Single(c => c.Name == RoundtripRunner.CheckLoad).Notes, n => n.StartsWith("ModelCompiler: ", StringComparison.Ordinal));
+            Assert.StartsWith("ModelCompiler: failed: System.IO.IOException: The process cannot access the file", verdict);
+            // The whole output is kept, one file per NodeSet and side, the verdict first.
+            var kept = File.ReadAllText(Assert.Single(Directory.GetFiles(log)));
+            Assert.EndsWith("Noise.NodeSet2.xml.result.txt", Directory.GetFiles(log)[0]);
+            Assert.StartsWith("failed: System.IO.IOException", kept);
+            Assert.Contains("Frame20()", kept);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Theory]
     // The version suffix of an IRDI NodeId is part of the target.
     [InlineData("node:nsu=" + IrdiUri + ";i=5001/ref:i=17597>nsu=" + IrdiUri + ";s=" + Irdi, "nsu=" + IrdiUri + ";i=5001", "/ref:i=17597>nsu=" + IrdiUri + ";s=" + Irdi)]

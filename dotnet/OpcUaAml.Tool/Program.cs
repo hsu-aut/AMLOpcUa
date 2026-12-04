@@ -297,6 +297,7 @@ public static class Program
                            the one shipped) and loaded by the OPC UA .NET stack
                            after the models it requires; with --model-compiler
                            also compiled by the OPC Foundation's ModelCompiler
+                           (with -o, its whole output per file in <report>.modelcompiler/)
             --load-check-original  the same checks on the original NodeSet, so that
                            what does not load as published is told apart
             --no-bundled-encodings  take no encodings from the bundled UA and DI
@@ -1622,6 +1623,10 @@ public static class Program
             Extended = o.Has("--extended"), Twice = o.Has("--twice"), LoadCheck = o.Has("--load-check"), LoadCheckOriginal = o.Has("--load-check-original"),
             Schema = o.One("--xsd"), UseBundledEncodings = !o.Has("--no-bundled-encodings"),
             ModelCompiler = o.One("--model-compiler"),
+            // The whole output of each compile beside the report, the verdict on its first line.
+            ModelCompilerLog = o.One("-o") is { } log && o.One("--model-compiler") != null
+                ? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(log))!, Path.GetFileNameWithoutExtension(log) + ".modelcompiler")
+                : null,
         };
         if (measure.ModelCompiler != null && !measure.LoadCheck) throw new ArgumentException("--model-compiler belongs to --load-check.");
         if (measure.LoadCheckOriginal && !measure.LoadCheck) throw new ArgumentException("--load-check-original belongs to --load-check.");

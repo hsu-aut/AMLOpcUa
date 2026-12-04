@@ -117,6 +117,14 @@ minor versions.
 
 ### Fixed
 
+- `uaaml roundtrip --model-compiler`: compiles side by side failed at random
+  with "wrote no NodeSet". The ModelCompiler opens every NodeSet it reads
+  without sharing, so a required NodeSet another round trip read at the same
+  time stopped it with an IOException, and the verdict looked only at the last
+  12 lines of its output, where the stack trace had pushed that line out. The
+  compiler now reads copies of its own of the required NodeSets, the verdict
+  takes the first exception of the whole output, and with `-o` the whole
+  output is kept in `<report>.modelcompiler/`.
 - The export by the inverse of Annex A wrote NodeSets the OPC Foundation's
   ModelCompiler could not compile (found by `--model-compiler` in the round
   trip of the OPC Foundation's NodeSets):

@@ -215,7 +215,12 @@ criteria and the other checks of that NodeSet stay.
   Foundation's ModelCompiler (dotnet tool `OPCFoundation.Opc.Ua.ModelCompiler.Tool`,
   2.8.15 tried) is a second loader: it compiles the written NodeSet with the
   models it requires (`compile -d2 ... -version v105`) and is reported as
-  `compiled` or with the exception it stops at. It stops at a type definition
+  `compiled` or with the exception it stops at, the first such line of its
+  whole output; with `-o` the whole output of each compile is kept in
+  `<report>.modelcompiler/`, one file per NodeSet and side. The compiler opens
+  every file it reads without sharing, so it reads copies of the required
+  NodeSets of its own; round trips side by side no longer make it fail.
+  It stops at a type definition
   or supertype it cannot find; a plain reference to a missing node it passes
   over, which the first loader counts. open62541's nodeset compiler was not
   taken: it turns a NodeSet into C code, and whether that loads needs a C
