@@ -239,6 +239,9 @@ What changes for you after the update, beyond the new commands:
   inside a typed child; written back, the references join the instance's own nodes. A reference between
   declarations that Opc2Aml repeats below a typed declaration (BoxType/Alarm/EnabledState to its ActiveState)
   is written back in the type as well; it was left out before.
+- **A child added by Add missing Mandatory children listed the type's elements**: the EnabledState added to an
+  alarm made before its type declared it was a true substate of the type's ActiveState, not of the alarm's own.
+  Its lists now name the instance's own elements, as those of a new instance do.
 - **Export NodeSet of large documents** went through every InternalLink of the document for each
   ExternalInterface, so the time grew with the square of the document: an Annex A import of OCT-MSS
   (64 000 interfaces, 51 000 links) took 124 s to export, CleaningPretreatment did not finish in half an

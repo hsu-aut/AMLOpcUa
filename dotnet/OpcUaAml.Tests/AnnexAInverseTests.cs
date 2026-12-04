@@ -440,6 +440,32 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
     }
 
     [Fact]
+    public void A_child_added_by_the_upgrade_lists_the_instance_own_elements()
+    {
+        // The upgrade looks at instances of "[SUC_…]" paths, which a URI with a slash gives.
+        const string plant = "http://test.org/plant/";
+        Aml.Engine.CAEX.InternalElementType? alarm = null;
+        var nodeSet = Back(plant, PlantNodes, document =>
+        {
+            alarm = Create(document, $"[SUC_{plant}]/[AlarmType]", "Alarm1", "IH_plant");
+            // An instance made before the type declared EnabledState.
+            InstanceTests.RemoveChild(alarm, "EnabledState");
+            Assert.Equal("EnabledState", Assert.Single(OpcUaAml.Types.InstanceUpgrader.AddMissingMandatory(alarm)).Added);
+        });
+
+        var enabledElement = alarm!.InternalElement["EnabledState"]!;
+        var activeElement = alarm.InternalElement["ActiveState"]!;
+        var listed = enabledElement.ExternalInterface.Select(ei => ei.Attribute["ReferenceIds"]).Where(a => a != null)
+            .SelectMany(a => a!.Attribute.Select(v => v.Value)).ToList();
+        Assert.Equal([activeElement.ID], listed);
+
+        var instance = ByBrowseName(nodeSet, "1:Alarm1");
+        var enabled = ChildOf(nodeSet, instance, "1:EnabledState");
+        var active = ChildOf(nodeSet, instance, "1:ActiveState");
+        Assert.Equal([(string)active.Attribute("NodeId")!], References(enabled, "HasTrueSubState", "i=9004").Where(r => (string?)r.Attribute("IsForward") != "false").Select(r => r.Value));
+    }
+
+    [Fact]
     public void A_reference_inside_a_typed_child_of_an_instance_joins_the_nodes_of_that_child()
     {
         var nodeSet = Back(Plant, PlantNodes, document => Create(document, PlantType("BoxType"), "Box1", "IH_plant"));

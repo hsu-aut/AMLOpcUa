@@ -98,7 +98,7 @@ public static class TypeInstantiator
         MergeInherited(instance, UaTypes.Declarations(type));
         Prune(instance, "", run);
         RemoveLinksTo(instance, removedInterfaceIds);
-        RetargetListedReferences(instance, type.CAEXDocument);
+        RetargetListedReferences(instance, type.CAEXDocument, instance.Node);
 
         foreach (var attr in TypeOnlyAttributes)
             if (instance.Attribute[attr] is { } a) instance.Attribute.RemoveElement(a);
@@ -155,6 +155,9 @@ public static class TypeInstantiator
         var removed = new HashSet<string>(StringComparer.Ordinal);
         Prune(child, child.Name, new Run(new InstantiationOptions(), [], [], [], [], [], removed));
         RemoveLinksTo(child, removed);
+        // As at creation: the new child's lists name the instance's own
+        // elements, the ActiveState of the alarm it joins, not the type's.
+        RetargetListedReferences(child, child.CAEXDocument, scopeRoot: null);
         RemoveNodeIds(child);
         RemoveModellingRules(child);
         return child;
@@ -353,7 +356,14 @@ public static class TypeInstantiator
     /// instance has no element for (a type, an Optional child left out, a state
     /// of a state machine type) stays as it is.
     /// </summary>
-    private static void RetargetListedReferences(InternalElementType instance, CAEXDocument? document)
+    /// <param name="instance">The element whose lists are rewritten, with everything below it.</param>
+    /// <param name="document">The document that holds the types.</param>
+    /// <param name="scopeRoot">
+    /// The highest element whose type is looked in. Null for a child added to
+    /// an instance later (<see cref="AddDeclared"/>): then every InternalElement
+    /// above it counts, up to the hierarchy.
+    /// </param>
+    private static void RetargetListedReferences(InternalElementType instance, CAEXDocument? document, XElement? scopeRoot)
     {
         if (document == null) return;
         var lists = new List<(XElement Owner, AttributeType Entry)>();
@@ -364,11 +374,10 @@ public static class TypeInstantiator
                         if (!string.IsNullOrEmpty(entry.Value)) lists.Add((element.Node, entry));
         if (lists.Count == 0) return;
 
-        var root = instance.Node;
         var scopes = new Dictionary<XElement, Dictionary<string, XElement>>();
         foreach (var (owner, entry) in lists)
         {
-            for (var scope = owner; scope != null; scope = scope == root ? null : scope.Parent)
+            for (var scope = owner; scope != null; scope = scope == scopeRoot ? null : scope.Parent)
             {
                 if (scope.Name.LocalName != "InternalElement") break;
                 if (!scopes.TryGetValue(scope, out var own)) scopes[scope] = own = OwnElements(scope, document);

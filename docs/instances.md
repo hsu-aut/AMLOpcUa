@@ -85,7 +85,9 @@ to date after a newer version of their types was imported. The plugin lists
 what it would add (`PreviewDocument`) and asks before it adds anything. It
 looks at every element against the same declarations as the check below,
 including those its parent's type declares below it, and makes each missing
-child from its declaration as a new instance would get it.
+child from its declaration as a new instance would get it, its
+`ReferenceIds` lists included: they name the instance's own elements, looked
+for in the types of the elements above the new child.
 
 ## Checking a document
 
