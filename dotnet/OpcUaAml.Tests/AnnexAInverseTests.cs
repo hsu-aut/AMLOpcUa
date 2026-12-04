@@ -893,4 +893,63 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Equal(["Low"], range!.Elements().Select(e => e.Name.LocalName));
         Assert.Equal("1", range.Element(types + "Low")!.Value);
     }
+
+    [Fact]
+    public void LocalizedTexts_come_back_with_their_locale()
+    {
+        // Annex A writes the locale of a LocalizedText as a LocalizedAttribute named after it,
+        // one for each text; the inverse took the text alone (journal measurement R2-1: 6 716
+        // locales lost, Descriptions above all, and EnumStrings, EnumValues, field descriptions).
+        var nodeSet = Back("urn:test:locales", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+              <DisplayName Locale="de">Pumpentyp</DisplayName>
+              <DisplayName Locale="en">Pump type</DisplayName>
+              <Description Locale="en">A pump</Description>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+            </UAObjectType>
+            <UAObjectType NodeId="ns=1;i=1001" BrowseName="1:PlainType">
+              <DisplayName>PlainType</DisplayName>
+              <Description>No locale</Description>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+            </UAObjectType>
+            <UADataType NodeId="ns=1;i=3000" BrowseName="1:Level">
+              <DisplayName>Level</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=29</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=3001</Reference>
+              </References>
+              <Definition Name="1:Level">
+                <Field Name="Low" Value="0"><Description Locale="en">Below the limit</Description></Field>
+                <Field Name="High" Value="1" />
+              </Definition>
+            </UADataType>
+            <UAVariable NodeId="ns=1;i=3001" BrowseName="EnumStrings" ParentNodeId="ns=1;i=3000" DataType="i=21" ValueRank="1" ArrayDimensions="2">
+              <DisplayName>EnumStrings</DisplayName>
+              <References>
+                <Reference ReferenceType="i=40">i=68</Reference>
+                <Reference ReferenceType="i=46" IsForward="false">ns=1;i=3000</Reference>
+              </References>
+              <Value>
+                <ListOfLocalizedText xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                  <LocalizedText><Locale>en</Locale><Text>Low</Text></LocalizedText>
+                  <LocalizedText><Locale>en</Locale><Text>High</Text></LocalizedText>
+                </ListOfLocalizedText>
+              </Value>
+            </UAVariable>
+            """);
+
+        static IEnumerable<(string?, string)> Texts(XElement node, string name) =>
+            node.Elements(Ua + name).Select(e => ((string?)e.Attribute("Locale"), e.Value));
+        var pump = ByBrowseName(nodeSet, "1:PumpType");
+        Assert.Equal(new (string?, string)[] { ("de", "Pumpentyp"), ("en", "Pump type") }, Texts(pump, "DisplayName"));
+        Assert.Equal(new (string?, string)[] { ("en", "A pump") }, Texts(pump, "Description"));
+        // A text without a locale stays without one.
+        Assert.Equal(new (string?, string)[] { (null, "No locale") }, Texts(ByBrowseName(nodeSet, "1:PlainType"), "Description"));
+        var low = ByBrowseName(nodeSet, "1:Level").Element(Ua + "Definition")!.Elements(Ua + "Field").Single(f => (string?)f.Attribute("Name") == "Low");
+        Assert.Equal(new (string?, string)[] { ("en", "Below the limit") }, Texts(low, "Description"));
+        XNamespace types = "http://opcfoundation.org/UA/2008/02/Types.xsd";
+        var strings = nodeSet.Root!.Elements(Ua + "UAVariable").Single(v => (string?)v.Attribute("BrowseName") == "EnumStrings")
+            .Descendants(types + "LocalizedText").Select(t => ((string?)t.Element(types + "Locale"), (string?)t.Element(types + "Text")));
+        Assert.Equal(new (string?, string?)[] { ("en", "Low"), ("en", "High") }, strings);
+    }
 }

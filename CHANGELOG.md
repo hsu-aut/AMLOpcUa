@@ -117,6 +117,17 @@ minor versions.
 
 ### Fixed
 
+- The inverse of Annex A wrote LocalizedTexts without their locale:
+  `<Description Locale="en">` came back as `<Description>`, and so did
+  DisplayNames, the descriptions of DataType fields and Arguments, EnumStrings
+  and EnumValues, though Annex A keeps each locale as a LocalizedAttribute
+  named after it. It writes the locale back (none for the `qaa`, `qab`, ...
+  Opc2Aml names a text without one), and `uaaml roundtrip` compares a
+  DisplayName, Description, InverseName and field description with its locale;
+  it compared the text only and saw none of these losses (journal measurement
+  R2-1: 6 716 locales). A DisplayName that is the BrowseName Opc2Aml does not
+  write, with its locale; that locale counts as lost on the way into AML
+  (744 in 33 of the 146 NodeSets, CNC 679).
 - `uaaml roundtrip`: a ValueRank of -1 that the original writes and the round
   trip leaves out counted as lost; UANodeSet.xsd gives a UAVariable and a
   UAVariableType the default -1, so the comparison takes the two as equal.

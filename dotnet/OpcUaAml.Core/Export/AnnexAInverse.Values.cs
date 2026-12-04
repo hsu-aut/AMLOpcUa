@@ -396,7 +396,7 @@ public static partial class AnnexAInverse
         {
             var dataType = Attr(a, "DataType") is { } dt ? ReadNodeId(dt) : null;
             var dims = Attr(a, "ArrayDimensions")?.Elements(_caex + "Attribute").Select(d => (string?)d.Element(_caex + "Value") ?? "0").ToList() ?? new List<string>();
-            var description = Localized(a, "Description");
+            var description = LocalizedTexts(a, "Description").FirstOrDefault();
             return new XElement(Types + "ExtensionObject",
                 new XElement(Types + "TypeId", new XElement(Types + "Identifier", "i=297")),
                 new XElement(Types + "Body", new XElement(Types + "Argument",
@@ -404,7 +404,7 @@ public static partial class AnnexAInverse
                     new XElement(Types + "DataType", new XElement(Types + "Identifier", dataType == null ? "i=24" : Text(dataType))),
                     new XElement(Types + "ValueRank", Value(a, "ValueRank") ?? "-1"),
                     new XElement(Types + "ArrayDimensions", dims.Select(d => new XElement(Types + "UInt32", d))),
-                    string.IsNullOrEmpty(description) ? null : new XElement(Types + "Description", new XElement(Types + "Text", description)))));
+                    string.IsNullOrEmpty(description.Text) ? null : LocalizedValue(Types + "Description", description))));
         }
     }
 }

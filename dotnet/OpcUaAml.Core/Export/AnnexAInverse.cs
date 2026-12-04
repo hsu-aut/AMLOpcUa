@@ -690,10 +690,10 @@ public static partial class AnnexAInverse
         private void Describe(XElement node, XElement e)
         {
             // Annex A writes a DisplayName only when it is not the BrowseName.
-            if (Localized(e, "DisplayName") is { Length: > 0 } display)
-                node.Element(Ua + "DisplayName")!.Value = display;
-            if (Localized(e, "Description") is { Length: > 0 } text)
-                node.Element(Ua + "DisplayName")!.AddAfterSelf(new XElement(Ua + "Description", text));
+            if (LocalizedTexts(e, "DisplayName") is { } display && display.Any(t => t.Text.Length > 0))
+                node.Element(Ua + "DisplayName")!.ReplaceWith(LocalizedElements(Ua + "DisplayName", display));
+            if (LocalizedTexts(e, "Description") is { } description && description.Any(t => t.Text.Length > 0))
+                node.Elements(Ua + "DisplayName").Last().AddAfterSelf(LocalizedElements(Ua + "Description", description));
         }
 
         private XElement? Attr(XElement? e, string name) =>
@@ -701,12 +701,37 @@ public static partial class AnnexAInverse
 
         private string? Value(XElement? e, string name) => (string?)Attr(e, name)?.Element(_caex + "Value");
 
-        /// <summary>A LocalizedText as Annex A writes it: the value itself, or the first entry of a list of them.</summary>
-        private string? Localized(XElement? e, string name)
+        /// <summary>
+        /// The LocalizedTexts of an attribute as Annex A writes them: a LocalizedAttribute
+        /// for each text, named after its locale, or the value alone for one text without a
+        /// locale. Opc2Aml names a text without a locale among several "qaa", "qab", ...
+        /// (ISO 639-2, reserved for local use); it has none again.
+        /// </summary>
+        private List<(string? Locale, string Text)> LocalizedTexts(XElement? e, string name) => LocalizedTextsOf(Attr(e, name));
+
+        private List<(string? Locale, string Text)> LocalizedTextsOf(XElement? a)
         {
-            var a = Attr(e, name);
-            return (string?)a?.Element(_caex + "Value") ?? (string?)a?.Elements(_caex + "Attribute").FirstOrDefault()?.Element(_caex + "Value");
+            if (a == null) return new List<(string?, string)>();
+            var localized = a.Elements(_caex + "Attribute")
+                .Where(c => ((string?)c.Attribute("RefAttributeType"))?.EndsWith("LocalizedAttribute", StringComparison.Ordinal) == true).ToList();
+            if (localized.Count > 0)
+                return localized.Select(c => (LocalUse(Name(c)) ? null : Name(c), (string?)c.Element(_caex + "Value") ?? "")).ToList();
+            if ((string?)a.Element(_caex + "Value") is { } text) return new List<(string?, string)> { (null, text) };
+            // A list of them (the Description of a DataType field, ListOfLocalizedText): each entry
+            // ("0", "1", ...) is a LocalizedText of its own, with its locale below it.
+            return a.Elements(_caex + "Attribute").SelectMany(LocalizedTextsOf).ToList();
         }
+
+        private static bool LocalUse(string locale) =>
+            locale.Length == 3 && locale[0] == 'q' && locale[1] is >= 'a' and <= 't' && locale[2] is >= 'a' and <= 'z';
+
+        /// <summary>LocalizedTexts as NodeSet elements: the text, the locale as attribute.</summary>
+        private static XElement[] LocalizedElements(XName name, IEnumerable<(string? Locale, string Text)> texts) =>
+            texts.Select(t => new XElement(name, t.Locale == null ? null : new XAttribute("Locale", t.Locale), t.Text)).ToArray();
+
+        /// <summary>LocalizedTexts as values (Types.xsd): Locale and Text elements.</summary>
+        private static XElement? LocalizedValue(XName name, (string? Locale, string Text)? text) =>
+            text is not { } t ? null : new XElement(name, t.Locale == null ? null : new XElement(Types + "Locale", t.Locale), new XElement(Types + "Text", t.Text));
 
         private static XElement? Child(XElement? e, string name) =>
             e?.Elements().FirstOrDefault(a => a.Name.LocalName == "Attribute" && Name(a) == name);

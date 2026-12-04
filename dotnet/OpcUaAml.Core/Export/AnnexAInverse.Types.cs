@@ -49,7 +49,7 @@ public static partial class AnnexAInverse
                 foreach (var f in (enumFields ?? optionFields)!.Elements(_caex + "Attribute"))
                 {
                     var field = new XElement(Ua + "Field", new XAttribute("Name", Name(f)), new XAttribute("Value", Value(f, "Value") ?? "0"));
-                    if (Localized(f, "Description") is { Length: > 0 } fd) field.Add(new XElement(Ua + "Description", fd));
+                    if (LocalizedTexts(f, "Description") is { } fd && fd.Any(t => t.Text.Length > 0)) field.Add(LocalizedElements(Ua + "Description", fd));
                     definition.Add(field);
                 }
             }
@@ -66,7 +66,8 @@ public static partial class AnnexAInverse
                     if (Dimensions(Attr(def, "ArrayDimensions")) is { Length: > 0 } ad) field.Add(new XAttribute("ArrayDimensions", ad));
                     if (Value(def, "IsOptional") == "true") field.Add(new XAttribute("IsOptional", "true"));
                     if (AllowSubTypes(def)) field.Add(new XAttribute("AllowSubTypes", "true"));
-                    if ((Localized(def, "Description") ?? Localized(f, "Description")) is { Length: > 0 } fd) field.Add(new XElement(Ua + "Description", fd));
+                    var fd = LocalizedTexts(def, "Description") is { Count: > 0 } onDefinition ? onDefinition : LocalizedTexts(f, "Description");
+                    if (fd.Any(t => t.Text.Length > 0)) field.Add(LocalizedElements(Ua + "Description", fd));
                     definition.Add(field);
                 }
             }
@@ -87,14 +88,26 @@ public static partial class AnnexAInverse
                 Reference(prop, UaId(40), UaId(68));
                 Reference(prop, UaId(46), id, forward: false);
                 Reference(node, UaId(46), propId);
-                prop.Add(new XElement(Ua + "Value", isValues
-                    ? new XElement(Types + "ListOfExtensionObject", items.Select(i => new XElement(Types + "ExtensionObject",
+                // Each text with its locale, as Annex A keeps it.
+                XElement EnumValue(XElement i)
+                {
+                    var display = LocalizedTexts(i, "DisplayName").FirstOrDefault();
+                    var description = LocalizedTexts(i, "Description").FirstOrDefault();
+                    return new XElement(Types + "ExtensionObject",
                         new XElement(Types + "TypeId", new XElement(Types + "Identifier", "i=7616")),
                         new XElement(Types + "Body", new XElement(Types + "EnumValueType",
                             new XElement(Types + "Value", Value(i, "Value") ?? "0"),
-                            new XElement(Types + "DisplayName", new XElement(Types + "Text", Value(i, "DisplayName") ?? Name(i))),
-                            new XElement(Types + "Description", Value(i, "Description") is { Length: > 0 } d ? new XElement(Types + "Text", d) : null))))))
-                    : new XElement(Types + "ListOfLocalizedText", items.Select(i => new XElement(Types + "LocalizedText", new XElement(Types + "Text", (string?)i.Element(_caex + "Value") ?? ""))))));
+                            LocalizedValue(Types + "DisplayName", display.Text != null ? display : ((string?)null, Name(i))),
+                            string.IsNullOrEmpty(description.Text) ? new XElement(Types + "Description") : LocalizedValue(Types + "Description", description))));
+                }
+                XElement? EnumString(XElement i)
+                {
+                    var text = LocalizedTextsOf(i).FirstOrDefault();
+                    return LocalizedValue(Types + "LocalizedText", text.Text != null ? text : ((string?)null, ""));
+                }
+                prop.Add(new XElement(Ua + "Value", isValues
+                    ? new XElement(Types + "ListOfExtensionObject", items.Select(EnumValue))
+                    : new XElement(Types + "ListOfLocalizedText", items.Select(EnumString))));
             }
 
             // Structures need their encodings to be encodable; Annex A keeps

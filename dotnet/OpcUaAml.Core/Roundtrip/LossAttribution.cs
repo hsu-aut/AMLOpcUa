@@ -19,6 +19,7 @@ public sealed class LossAttribution
     private readonly HashSet<string> _withDefinitions;
     private readonly Dictionary<string, IReadOnlySet<string>> _withAttribute;
     private readonly HashSet<string> _fieldsLeftOut = new(StringComparer.Ordinal);
+    private readonly IReadOnlySet<string> _withDisplayName;
 
     /// <param name="aml">The AML in between; null or empty for the null round trip, where no loss is put down to the way into AML.</param>
     /// <param name="original">The facts of the original, <see cref="Compare.NodeSetComparer.Flatten"/>.</param>
@@ -31,6 +32,7 @@ public sealed class LossAttribution
         _withValues = AnnexAInverse.NodesWithValues(aml);
         _withValueAttributes = AnnexAInverse.NodesWithValueAttributes(aml);
         _withDescriptions = AnnexAInverse.NodesWithAttribute(aml, "Description");
+        _withDisplayName = AnnexAInverse.NodesWithAttribute(aml, "DisplayName");
         // A structure's fields each carry a StructureFieldDefinition, one level below the type.
         _withDefinitions = AnnexAInverse.NodesWithAttribute(aml, "EnumFieldDefinition", "OptionSetFieldDefinition", "EnumStrings")
             .Concat(aml.Descendants(aml.Name.Namespace + "Attribute")
@@ -92,6 +94,10 @@ public sealed class LossAttribution
             && Regex.Replace(value, " description=.*$", "") == roundtripValue) return "field-description-only";
         if (kindKey.StartsWith("/definition/field", StringComparison.Ordinal) && _fieldsLeftOut.Contains(node)) return "field-left-out";
         if (_withAttribute.TryGetValue(kindKey, out var nodes) && !nodes.Contains(node)) return $"no-{kindKey[2..].ToLowerInvariant()}-attribute";
+        // Opc2Aml writes no DisplayName that is the BrowseName, also when it has a locale (Table A.5
+        // asks for every DisplayName); the round trip has the text without it.
+        if (kindKey == "/@DisplayName" && !_withDisplayName.Contains(node) && roundtripValue != null
+            && Regex.Replace(value, @"(^|\| )\[[^\]]*\] ", "$1") == roundtripValue) return "no-displayname-attribute";
         if (target != null && target.StartsWith("nsu=", StringComparison.Ordinal) && !_inAml.Contains(target)) return "target-not-in-aml";
         return null;
     }

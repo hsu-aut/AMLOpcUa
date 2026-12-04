@@ -203,7 +203,9 @@ public sealed class NodeSetComparer
     private static string? Texts(XElement node, string name)
     {
         var elements = node.Elements(Ua + name).ToList();
-        return elements.Count == 0 ? null : string.Join(" | ", elements.Select(e => e.Value));
+        // A LocalizedText is its text and its locale; an empty Locale is none.
+        return elements.Count == 0 ? null : string.Join(" | ", elements.Select(e =>
+            (string?)e.Attribute("Locale") is { Length: > 0 } locale ? $"[{locale}] {e.Value}" : e.Value));
     }
 
     /// <summary>

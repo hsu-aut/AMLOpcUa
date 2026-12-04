@@ -117,4 +117,26 @@ public class NodeSetComparerTests
         Assert.Empty(comparer.Compare(NodeSet(Nodes(" ValueRank=\"-1\"")), NodeSet(Nodes(""))));
         Assert.Equal(2, comparer.Compare(NodeSet(Nodes(" ValueRank=\"1\"")), NodeSet(Nodes(""))).Count);
     }
+
+    [Fact]
+    public void A_LocalizedText_compares_with_its_locale()
+    {
+        // The comparison took the text of a DisplayName or Description only, so the inverse could
+        // drop every Locale unseen (journal measurement R2-1: 6 716 locales in chain D).
+        string Node(string locale) => $"""
+            <UADataType NodeId="ns=1;i=3000" BrowseName="1:Mode">
+              <DisplayName{locale}>Mode</DisplayName>
+              <Description{locale}>The mode</Description>
+              <Definition Name="1:Mode"><Field Name="Off" Value="0"><Description{locale}>Switched off</Description></Field></Definition>
+            </UADataType>
+            """;
+
+        var paths = new NodeSetComparer().Compare(NodeSet(Node(" Locale=\"en\"")), NodeSet(Node(""))).Select(d => d.Path).ToList();
+
+        Assert.Contains("node:nsu=urn:a;i=3000/@DisplayName", paths);
+        Assert.Contains("node:nsu=urn:a;i=3000/@Description", paths);
+        Assert.Contains("node:nsu=urn:a;i=3000/definition/field[0]", paths);
+        // An empty Locale is none.
+        Assert.Empty(new NodeSetComparer().Compare(NodeSet(Node(" Locale=\"\"")), NodeSet(Node(""))));
+    }
 }

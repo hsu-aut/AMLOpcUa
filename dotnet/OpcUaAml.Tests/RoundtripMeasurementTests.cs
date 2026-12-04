@@ -672,6 +672,25 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
     }
 
     [Fact]
+    public void A_DisplayName_Opc2Aml_does_not_write_loses_its_locale_on_the_way_in()
+    {
+        // Opc2Aml writes no DisplayName that is the BrowseName, also when it has a locale
+        // (CNC 679 times, 744 in 33 models of the corpus). Since the comparison counts the
+        // locale, its loss showed as the inverse's.
+        var report = ChainCOf("""
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+              <DisplayName Locale="en">PumpType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+            </UAObjectType>
+            """);
+
+        Assert.True(report.Completed, report.Error);
+        var display = report.Criteria.Single(c => c.Name == "DisplayName kept");
+        Assert.Equal((1, 0), (display.Total, display.Kept));
+        Assert.Empty(display.LostExamples);
+    }
+
+    [Fact]
     public void A_field_compares_with_the_defaults_the_schema_gives_it()
     {
         // UANodeSet.xsd: a field's DataType is i=24 (BaseDataType) and its Value -1
