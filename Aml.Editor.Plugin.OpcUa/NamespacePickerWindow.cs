@@ -31,7 +31,7 @@ public sealed class NamespacePickerWindow : Window
             {
                 new GridViewColumn { Header = L.T("Namespace"), Width = 340, DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Uri)) },
                 new GridViewColumn { Header = L.T("Version"), Width = 70, DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Version)) },
-                new GridViewColumn { Header = L.T("Published"), Width = 84, DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Published)) },
+                new GridViewColumn { Header = L.T("Published"), Width = 110, DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Published)) },
                 new GridViewColumn { Header = L.T("NodeSet"), Width = 110, DisplayMemberBinding = new System.Windows.Data.Binding(nameof(Row.Source)) },
             },
         },

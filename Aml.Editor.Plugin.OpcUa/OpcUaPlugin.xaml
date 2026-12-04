@@ -398,9 +398,9 @@
                                     <ListView.View>
                                         <GridView>
                                             <GridViewColumn Header="{l:T 'Namespace URI'}" Width="360" DisplayMemberBinding="{Binding NamespaceUri}"/>
-                                            <GridViewColumn Header="{l:T 'Model version'}" Width="100" DisplayMemberBinding="{Binding ModelVersion}"/>
-                                            <GridViewColumn Header="{l:T 'Published'}" Width="100" DisplayMemberBinding="{Binding Published}"/>
-                                            <GridViewColumn Header="{l:T 'Libraries'}" Width="70" DisplayMemberBinding="{Binding LibraryCount}"/>
+                                            <GridViewColumn Header="{l:T 'Model version'}" Width="110" DisplayMemberBinding="{Binding ModelVersion}"/>
+                                            <GridViewColumn Header="{l:T 'Published'}" Width="110" DisplayMemberBinding="{Binding Published}"/>
+                                            <GridViewColumn Header="{l:T 'Libraries'}" Width="90" DisplayMemberBinding="{Binding LibraryCount}"/>
                                         </GridView>
                                     </ListView.View>
                                 </ListView>
@@ -559,7 +559,7 @@
                     <ListView x:Name="FindingList" Margin="6,0,6,6" MouseDoubleClick="FindingList_DoubleClick" KeyDown="FindingList_KeyDown" AutomationProperties.Name="{l:T 'Findings; Enter selects the element'}">
                         <ListView.View>
                             <GridView>
-                                <GridViewColumn Header="{l:T 'Severity'}" Width="90">
+                                <GridViewColumn Header="{l:T 'Severity'}" Width="100">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
@@ -985,7 +985,7 @@
                                                 </DataTemplate>
                                             </GridViewColumn.CellTemplate>
                                         </GridViewColumn>
-                                        <GridViewColumn Header="{l:T 'Source time'}" Width="90" DisplayMemberBinding="{Binding SourceTime}"/>
+                                        <GridViewColumn Header="{l:T 'Source time'}" Width="105" DisplayMemberBinding="{Binding SourceTime}"/>
                                         <GridViewColumn Header="{l:T 'Received'}" Width="80" DisplayMemberBinding="{Binding Received}"/>
                                     </GridView>
                                 </ListView.View>
@@ -1171,7 +1171,7 @@
                                                     </DataTemplate>
                                                 </GridViewColumn.CellTemplate>
                                             </GridViewColumn>
-                                            <GridViewColumn Header="{l:T 'Source time'}" Width="80" DisplayMemberBinding="{Binding SourceTime, StringFormat=HH:mm:ss, TargetNullValue=''}"/>
+                                            <GridViewColumn Header="{l:T 'Source time'}" Width="105" DisplayMemberBinding="{Binding SourceTime, StringFormat=HH:mm:ss, TargetNullValue=''}"/>
                                             <GridViewColumn Header="{l:T 'Last'}" Width="70" DisplayMemberBinding="{Binding Last, StringFormat=HH:mm:ss, TargetNullValue='–'}"/>
                                             <GridViewColumn Header="{l:T 'Changes'}" Width="64" DisplayMemberBinding="{Binding Changes}"/>
                                         </GridView>
@@ -1240,7 +1240,7 @@
                                                 </GridViewColumn.CellTemplate>
                                             </GridViewColumn>
                                             <GridViewColumn Header="{l:T 'Times'}" Width="50" DisplayMemberBinding="{Binding Times}"/>
-                                            <GridViewColumn Header="{l:T 'Source time'}" Width="80" DisplayMemberBinding="{Binding SourceTime}"/>
+                                            <GridViewColumn Header="{l:T 'Source time'}" Width="105" DisplayMemberBinding="{Binding SourceTime}"/>
                                         </GridView>
                                     </ListView.View>
                                 </ListView>
@@ -1255,7 +1255,7 @@
                                     <GridView>
                                         <GridViewColumn Header="{l:T 'Element'}" Width="220" DisplayMemberBinding="{Binding Element}"/>
                                         <GridViewColumn Header="{l:T 'State'}" Width="260" DisplayMemberBinding="{Binding State}"/>
-                                        <GridViewColumn Header="{l:T 'Source time'}" Width="80" DisplayMemberBinding="{Binding SourceTime}"/>
+                                        <GridViewColumn Header="{l:T 'Source time'}" Width="105" DisplayMemberBinding="{Binding SourceTime}"/>
                                         <GridViewColumn Header="{l:T 'Server'}" Width="160" DisplayMemberBinding="{Binding Server}"/>
                                     </GridView>
                                 </ListView.View>

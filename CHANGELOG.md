@@ -245,6 +245,11 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Column headers were cut off in the editor**, whose theme writes them in capitals: "SOURCE TIME" of the lists
+  Bindings, Limits and Not current showed as "SOURCE TIMI", and in German "ZEIT DER QUELLE", "VERÖFFENTLICHT",
+  "BIBLIOTHEKEN", "MODELLVERSION" and "SCHWEREGRAD" did not fit either, nor "SCHREIBEN" and "AUF DER ANLAGE" in
+  **Write model values to the plant…**. These columns are wider now.
+
 - **Export NodeSet left classes without supertype that derive from the AutomationML base role or interface
   classes** when the document names them without holding them (the communication and AAS libraries of
   AutomationML e.V.: 36 classes in five libraries). Such a class now derives from the class of the bundled

@@ -173,11 +173,11 @@ public sealed class ModelValuesWindow : Window
             Foreground = DialogKit.Muted, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap,
         };
         var grid = new GridView();
-        grid.Columns.Add(new GridViewColumn { Header = L.T("Write"), Width = 60, CellTemplate = Check() });
+        grid.Columns.Add(new GridViewColumn { Header = L.T("Write"), Width = 76, CellTemplate = Check() });
         grid.Columns.Add(new GridViewColumn { Header = L.T("Element"), Width = 260, DisplayMemberBinding = new Binding(nameof(ModelValueItem.ElementPath)) });
         grid.Columns.Add(new GridViewColumn { Header = L.T("Variable"), Width = 250, DisplayMemberBinding = new Binding(nameof(ModelValueItem.VariablePath)) });
-        grid.Columns.Add(new GridViewColumn { Header = L.T("In the model"), Width = 100, DisplayMemberBinding = new Binding(nameof(ModelValueItem.ModelText)) });
-        grid.Columns.Add(new GridViewColumn { Header = L.T("In the plant"), Width = 100, DisplayMemberBinding = new Binding(nameof(ModelValueItem.PlantText)) });
+        grid.Columns.Add(new GridViewColumn { Header = L.T("In the model"), Width = 110, DisplayMemberBinding = new Binding(nameof(ModelValueItem.ModelText)) });
+        grid.Columns.Add(new GridViewColumn { Header = L.T("In the plant"), Width = 110, DisplayMemberBinding = new Binding(nameof(ModelValueItem.PlantText)) });
         grid.Columns.Add(new GridViewColumn { Header = L.T("Unit"), Width = 60, DisplayMemberBinding = new Binding(nameof(ModelValueItem.Unit)) });
         grid.Columns.Add(new GridViewColumn { Header = L.T("Note"), Width = 200, DisplayMemberBinding = new Binding(nameof(ModelValueItem.Note)) });
         _table.View = grid;
