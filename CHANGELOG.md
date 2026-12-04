@@ -122,11 +122,13 @@ minor versions.
   DisplayNames, the descriptions of DataType fields and Arguments, EnumStrings
   and EnumValues, though Annex A keeps each locale as a LocalizedAttribute
   named after it. It writes the locale back (none for the `qaa`, `qab`, ...
-  Opc2Aml names a text without one), and `uaaml roundtrip` compares a
-  DisplayName, Description, InverseName and field description with its locale;
-  it compared the text only and saw none of these losses (journal measurement
-  R2-1: 6 716 locales). A DisplayName that is the BrowseName Opc2Aml does not
-  write, with its locale; that locale counts as lost on the way into AML
+  Opc2Aml names a text without one). `uaaml roundtrip` compared the text only
+  and saw none of these losses (journal measurement R2-1: 6 716 locales); the
+  locale of a DisplayName, Description, InverseName, field description or
+  LocalizedText value is now a fact of its own beside the text, in the
+  criterion of the text (5 353 in the 146 NodeSets). A DisplayName that is the
+  BrowseName Opc2Aml does not write; its text comes back from the element's
+  name (Annex A, Table A.5), its locale counts as lost on the way into AML
   (744 in 33 of the 146 NodeSets, CNC 679).
 - `uaaml roundtrip`: a ValueRank of -1 that the original writes and the round
   trip leaves out counted as lost; UANodeSet.xsd gives a UAVariable and a

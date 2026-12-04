@@ -58,7 +58,7 @@ public sealed class LossAttribution
         foreach (var (key, value) in original)
         {
             var at = key.IndexOf("/definition/field[", StringComparison.Ordinal);
-            if (at < 5) continue;
+            if (at < 5 || key.EndsWith("/locale", StringComparison.Ordinal)) continue;
             var typeNode = key[5..at];
             if (amlFields.TryGetValue(typeNode, out var names) && !names.Contains(value.Split(' ')[0])) _fieldsLeftOut.Add(typeNode);
         }
@@ -83,11 +83,11 @@ public sealed class LossAttribution
         // A reference whose type appears on neither end in the AML was not carried either.
         if (refType != null && !_carried.Contains($"{node}|{refType}") && !_carried.Contains($"{target}|{refType}")) return "reftype-on-neither-end";
         // Annex A writes an empty Value attribute for no value, an empty one and a matrix alike.
-        if (kindKey == "/@Value" && !_withValues.Contains(node)) return "value-attribute-empty";
+        if (kindKey is "/@Value" or "/@Value/locale" && !_withValues.Contains(node)) return "value-attribute-empty";
         // The DataType of a VariableType is the type of its Value attribute; without one it is lost.
         if (kindKey == "/@DataType" && !_withValueAttributes.Contains(node)) return "no-value-attribute";
         // Annex A writes no Description, or no field definitions, for some DataTypes.
-        if (kindKey == "/@Description" && !_withDescriptions.Contains(node)) return "no-description-attribute";
+        if (kindKey is "/@Description" or "/@Description/locale" && !_withDescriptions.Contains(node)) return "no-description-attribute";
         if (kindKey.StartsWith("/definition", StringComparison.Ordinal) && !_withDefinitions.Contains(node)) return "no-field-definitions";
         // A field that only lost its description: Annex A keeps none for option bits.
         if (kindKey.StartsWith("/definition/field", StringComparison.Ordinal) && roundtripValue != null
@@ -95,9 +95,8 @@ public sealed class LossAttribution
         if (kindKey.StartsWith("/definition/field", StringComparison.Ordinal) && _fieldsLeftOut.Contains(node)) return "field-left-out";
         if (_withAttribute.TryGetValue(kindKey, out var nodes) && !nodes.Contains(node)) return $"no-{kindKey[2..].ToLowerInvariant()}-attribute";
         // Opc2Aml writes no DisplayName that is the BrowseName, also when it has a locale (Table A.5
-        // asks for every DisplayName); the round trip has the text without it.
-        if (kindKey == "/@DisplayName" && !_withDisplayName.Contains(node) && roundtripValue != null
-            && Regex.Replace(value, @"(^|\| )\[[^\]]*\] ", "$1") == roundtripValue) return "no-displayname-attribute";
+        // asks for every DisplayName). The text comes back from the element's name, the locale not.
+        if (kindKey == "/@DisplayName/locale" && !_withDisplayName.Contains(node)) return "no-displayname-attribute";
         if (target != null && target.StartsWith("nsu=", StringComparison.Ordinal) && !_inAml.Contains(target)) return "target-not-in-aml";
         return null;
     }

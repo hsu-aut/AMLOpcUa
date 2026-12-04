@@ -119,24 +119,34 @@ public class NodeSetComparerTests
     }
 
     [Fact]
-    public void A_LocalizedText_compares_with_its_locale()
+    public void A_locale_is_a_fact_of_its_own()
     {
         // The comparison took the text of a DisplayName or Description only, so the inverse could
-        // drop every Locale unseen (journal measurement R2-1: 6 716 locales in chain D).
-        string Node(string locale) => $"""
+        // drop every Locale unseen (journal measurement R2-1: 6 716 locales in chain D). The locale
+        // counts apart from the text: Annex A (Table A.5) lets a DisplayName come back from the
+        // element's name, and then the text is kept and only the locale lost.
+        string Node(string locale, string valueLocale) => $"""
             <UADataType NodeId="ns=1;i=3000" BrowseName="1:Mode">
               <DisplayName{locale}>Mode</DisplayName>
               <Description{locale}>The mode</Description>
               <Definition Name="1:Mode"><Field Name="Off" Value="0"><Description{locale}>Switched off</Description></Field></Definition>
             </UADataType>
+            <UAVariable NodeId="ns=1;i=3001" BrowseName="EnumStrings" DataType="i=21" ValueRank="1">
+              <DisplayName>EnumStrings</DisplayName>
+              <Value><uax:ListOfLocalizedText><uax:LocalizedText>{valueLocale}<uax:Text>Off</uax:Text></uax:LocalizedText></uax:ListOfLocalizedText></Value>
+            </UAVariable>
             """;
 
-        var paths = new NodeSetComparer().Compare(NodeSet(Node(" Locale=\"en\"")), NodeSet(Node(""))).Select(d => d.Path).ToList();
+        var paths = new NodeSetComparer().Compare(NodeSet(Node(" Locale=\"en\"", "<uax:Locale>en</uax:Locale>")), NodeSet(Node("", ""))).Select(d => d.Path).ToList();
 
-        Assert.Contains("node:nsu=urn:a;i=3000/@DisplayName", paths);
-        Assert.Contains("node:nsu=urn:a;i=3000/@Description", paths);
-        Assert.Contains("node:nsu=urn:a;i=3000/definition/field[0]", paths);
+        Assert.Equal(new[]
+        {
+            "node:nsu=urn:a;i=3000/@Description/locale",
+            "node:nsu=urn:a;i=3000/@DisplayName/locale",
+            "node:nsu=urn:a;i=3000/definition/field[0]/locale",
+            "node:nsu=urn:a;i=3001/@Value/locale",
+        }, paths.OrderBy(x => x, StringComparer.Ordinal));
         // An empty Locale is none.
-        Assert.Empty(new NodeSetComparer().Compare(NodeSet(Node(" Locale=\"\"")), NodeSet(Node(""))));
+        Assert.Empty(new NodeSetComparer().Compare(NodeSet(Node(" Locale=\"\"", "<uax:Locale></uax:Locale>")), NodeSet(Node("", ""))));
     }
 }

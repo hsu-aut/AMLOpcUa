@@ -122,7 +122,15 @@ public sealed class NodeSetComparer
             Fact(facts, p, "Description", Texts(node, "Description"));
             Fact(facts, p, "Documentation", Texts(node, "Documentation"));
             Fact(facts, p, "InverseName", Texts(node, "InverseName"));
-            if (node.Element(Ua + "Value") is { } value) facts[p + "/@Value"] = NormalizeValue(value, ValueNodeId);
+            // The locale of a LocalizedText is a fact of its own beside the text: Annex A (Table A.5)
+            // lets a DisplayName come back from the element's name, the text without the locale.
+            foreach (var name in new[] { "DisplayName", "Description", "InverseName" })
+                if (Locales(node.Elements(Ua + name)) is { } locales) facts[$"{p}/@{name}/locale"] = locales;
+            if (node.Element(Ua + "Value") is { } value)
+            {
+                facts[p + "/@Value"] = NormalizeValue(value, ValueNodeId);
+                if (Locales(value.Descendants().Where(IsLocalizedTextValue)) is { } valueLocales) facts[p + "/@Value/locale"] = valueLocales;
+            }
             if (node.Element(Ua + "Definition") is { } definition)
             {
                 facts[p + "/definition"] = string.Join(" ", new[] { ctx.BrowseName((string?)definition.Attribute("Name")) }
@@ -132,6 +140,7 @@ public sealed class NodeSetComparer
                 {
                     // UANodeSet.xsd: a field's DataType is i=24 and its Value -1 where not written.
                     var dataType = ctx.NodeId((string?)field.Attribute("DataType") ?? "i=24");
+                    if (Locales(field.Elements(Ua + "Description")) is { } fieldLocales) facts[$"{p}/definition/field[{i}]/locale"] = fieldLocales;
                     facts[$"{p}/definition/field[{i++}]"] = string.Join(" ", new[]
                     {
                         (string?)field.Attribute("Name"),
@@ -203,10 +212,22 @@ public sealed class NodeSetComparer
     private static string? Texts(XElement node, string name)
     {
         var elements = node.Elements(Ua + name).ToList();
-        // A LocalizedText is its text and its locale; an empty Locale is none.
-        return elements.Count == 0 ? null : string.Join(" | ", elements.Select(e =>
-            (string?)e.Attribute("Locale") is { Length: > 0 } locale ? $"[{locale}] {e.Value}" : e.Value));
+        return elements.Count == 0 ? null : string.Join(" | ", elements.Select(e => e.Value));
     }
+
+    /// <summary>
+    /// The locales of LocalizedTexts, in order ("de | en"; "-" for one without), or null when
+    /// none has one: as attribute (a node's DisplayName) or as Locale element (a value).
+    /// </summary>
+    private static string? Locales(IEnumerable<XElement> texts)
+    {
+        var locales = texts.Select(t => ((string?)t.Attribute("Locale") ?? t.Elements().FirstOrDefault(c => c.Name.LocalName == "Locale")?.Value)?.Trim())
+            .Select(l => string.IsNullOrEmpty(l) ? "-" : l).ToList();
+        return locales.All(l => l == "-") ? null : string.Join(" | ", locales);
+    }
+
+    /// <summary>A LocalizedText in a value: an element with a Text child (LocalizedText, an EnumValueType's DisplayName).</summary>
+    private static bool IsLocalizedTextValue(XElement e) => e.Elements().Any(c => c.Name.LocalName == "Text");
 
     /// <summary>
     /// A Value as "Type:text". Text that is XML (AdditionalInformation and
@@ -264,7 +285,9 @@ public sealed class NodeSetComparer
         else text = Number(e.Name.LocalName, text) ?? text;
         sb.Append(text);
         // An empty Description is a null LocalizedText, the same as none.
-        foreach (var c in e.Elements().Where(c => !(c.Name.LocalName == "Description" && !c.HasElements && c.Value.Length == 0 && !c.HasAttributes)))
+        // The locale of a LocalizedText counts apart (its own fact, "/@Value/locale").
+        foreach (var c in e.Elements().Where(c => !(c.Name.LocalName == "Description" && !c.HasElements && c.Value.Length == 0 && !c.HasAttributes)
+                                                  && !(c.Name.LocalName == "Locale" && IsLocalizedTextValue(e))))
             sb.Append(Canonical(c, nodeId));
         return sb.Append("</>").ToString();
     }

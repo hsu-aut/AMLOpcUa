@@ -675,8 +675,9 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
     public void A_DisplayName_Opc2Aml_does_not_write_loses_its_locale_on_the_way_in()
     {
         // Opc2Aml writes no DisplayName that is the BrowseName, also when it has a locale
-        // (CNC 679 times, 744 in 33 models of the corpus). Since the comparison counts the
-        // locale, its loss showed as the inverse's.
+        // (CNC 679 times, 744 in 33 models of the corpus). Annex A (Table A.5) lets the
+        // DisplayName come back from the element's name, and the inverse does so: the text is
+        // kept, the locale, a fact of its own, is lost on the way into AML.
         var report = ChainCOf("""
             <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
               <DisplayName Locale="en">PumpType</DisplayName>
@@ -686,8 +687,9 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
 
         Assert.True(report.Completed, report.Error);
         var display = report.Criteria.Single(c => c.Name == "DisplayName kept");
-        Assert.Equal((1, 0), (display.Total, display.Kept));
+        Assert.Equal((2, 1), (display.Total, display.Kept));
         Assert.Empty(display.LostExamples);
+        Assert.StartsWith("1 of the lost were lost on the way into AML", display.Note);
     }
 
     [Fact]
