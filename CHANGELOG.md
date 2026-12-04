@@ -7,6 +7,8 @@ minor versions.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-04
+
 ### Upgrading from 0.5.3
 
 What changes for you after the update, beyond the new commands:
@@ -18,8 +20,7 @@ What changes for you after the update, beyond the new commands:
   until you hide it. The plant's user rights decide what may be written.
 - **Several servers.** As long as one server is connected, a binding without a server name belongs to
   it, as before. From the second server on, such a binding belongs to none: give it one with **Assign
-  bindings…** (status bar). The CSV of **Check bindings** and **Watch limits** has a column Server at
-  its end.
+  bindings…** (status bar).
 - **Assistants.** **Let assistants read bound values** is off for a new installation. An installation
   updated from 0.5.3 keeps what its settings file holds, and every earlier version saved it on: a
   program of the same Windows user (the AML MCP server) may then read the bound values of the open
@@ -29,6 +30,8 @@ What changes for you after the update, beyond the new commands:
   It follows an address chosen (picked from the list, taken from **Find servers**, connected by
   **Connect all**), not one being typed. Before a connection without security the plugin asks once
   ("Connect without security?"); the discovery data of **Find servers** no longer unticks it.
+  **Connect all** asks once for a server it never connected, with **Secure** ticked; untick it there for a
+  server without secured endpoints.
 - **Write log.** Every value written, method called and alarm acknowledged goes into
   `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv` (**Settings ▾ › Open write log**). When the
   log cannot be written, nothing is written to the plant.
@@ -37,23 +40,48 @@ What changes for you after the update, beyond the new commands:
   outside their EURange, InstrumentRange or the model's limit, or whose unit differs from the plant's,
   are no longer ticked by themselves.
 - **Administrators** can lock writing, method calls, acknowledging, connections without security and
-  serving to the network with `%ProgramData%\AMLOpcUa\policy.json` (manual, For administrators). A
-  file with a key the plugin does not know locks everything.
+  serving to the network with `%ProgramData%\AMLOpcUa\policy.json` (manual, For administrators), for the
+  plugin and `uaaml` alike. Without the file nothing changes. A file that cannot be read, or that has a key
+  the plugin does not know, locks all five. Under `allowInsecure: false` the plugin keeps **Secure** ticked
+  for every server, one on this computer too.
+- **Live values write Uncertain values** into the document (0.5.3 left out everything that was not Good):
+  a value the server marks as usable with care (a sensor out of its range, the last usable value) is
+  written and named under **Not current**. A Bad value is still not written, and neither is an
+  UncertainInitialValue, which many servers send before they have measured anything.
+- **Live values follow every half second** instead of every second, as the check, the limits and the
+  watch do; they share one monitored item per node with them.
+- **Arrays of texts** are written into the document with a text that holds a space in quotes, so each
+  text stays whole; 0.5.3 wrote them separated by spaces only.
+- **Files.** The log moved to `%LOCALAPPDATA%\AMLOpcUa\logs`; the old `%TEMP%\opcua-plugin` can be
+  deleted. CSV files and the security report are German when the plugin is. The CSV of **Check bindings**
+  and **Watch limits** has the columns Server, Quality and Source timestamp added at its end, and writes each
+  value as the server gave it, with the spreadsheet's decimal sign.
+- **Manual.** **Manual** opens the manual of the version installed, and the copy beside the plugin where
+  GitHub does not answer.
+- **Export NodeSet** (the document, and `uaaml export`) writes a different NodeSet from the same document
+  than 0.5.3 did where the document has what the stylesheets get wrong (docs/export.md, D21 to D28):
+  objects of an unknown class are typed `CAEXObjectType`, values that do not fit their type and the
+  interfaces of RoleRequirements are left out, links written in brackets are kept, every alias used is
+  declared, a document without FileName gets a model URI of its own, and a class derived from an
+  AutomationML base class the document does not hold derives from the bundled AutomationML standard
+  libraries, whose NodeSet an importer then needs. Each such case is named in a note (the log, stderr of
+  `uaaml export`). `--xslt-compatible` still writes what the stylesheets write.
+- **Export NodeSet of an imported OPC UA model, as it was** (`uaaml export --annex-a-inverse`) writes
+  the locales of LocalizedTexts, all RequiredModels, a ParentNodeId as most models name it, and instances made
+  in any InstanceHierarchy; NodeSets written back differ from those of 0.5.3.
+- **`uaaml roundtrip` counts differently**, so its totals cannot be compared number for number with reports
+  of 0.5.3: the locale of a LocalizedText is a fact of its own beside the text, an absent ValueRank counts as
+  -1, a reference listed several times counts once, the base model's own nodes count when it is measured,
+  and the split between lost on the way into AML and lost by the inverse moved (the base model, IRDI targets;
+  docs/roundtrip.md).
 - **`uaaml`** refuses `--accept` together with `--user`; give the server's fingerprint instead:
   `--accept=<sha256>`. `--accept` also refuses a certificate made for another host than the one in the
   endpoint (a name or address it does not name): compare its fingerprint and pin it with
-  `--accept=<sha256>`, or trust it, then it connects with a warning.
-- **Live values write Uncertain values** into the document (0.5.3 left out everything that was not Good):
-  a value the server marks as usable with care (a sensor out of its range, the last usable value) is
-  written and named under **Not current**. A Bad value is still not written.
-- **Live values follow every half second** instead of every second, as the check, the limits and the
-  watch do; they share one monitored item per node with them.
-- **Files.** The log moved to `%LOCALAPPDATA%\AMLOpcUa\logs`; the old `%TEMP%\opcua-plugin` can be
-  deleted. CSV files and the security report are German when the plugin is.
-- **Manual.** **Manual** opens the manual of the version installed, and the copy beside the plugin where
-  GitHub does not answer.
-- **Connect all** asks once for a server it never connected, with **Secure** ticked; untick it for a
-  server without secured endpoints, such as the practice plant.
+  `--accept=<sha256>`, or trust it, then it connects with a warning. `uaaml read` and `uaaml watch` print an
+  Uncertain value as a value marked `uncertain (<status>, source <time>)`; `uaaml watch` ends with exit code 1
+  when its connection is not restored.
+- **Code using the library** is to be built again: several methods have new optional parameters (source
+  compatible), and `UaReadResult` carries the quality and both timestamps.
 
 ### Added
 
@@ -75,7 +103,6 @@ What changes for you after the update, beyond the new commands:
   details and the document. The server's types are loaded the first time a structure arrives, once per
   session (the stack's complex type system, now shipped with the plugin). A structure is not written as a
   whole; **Write value…** says to write its fields.
-
 - `uaaml aas`: the bindings below an element as Asset Administration Shells without the editor, AASX or JSON, AIMC 1.0 or 2.0, with the values read from a server or the document's (docs/aas.md).
 - **Asset Administration Shell…** (Server › More ▾): the bindings as AAS, a shell per station, with an Asset Interfaces Description (IDTA 02017-1-1), the values, and an Asset Interfaces Mapping Configuration (IDTA 02027) between them, as AIMC 1.0 (read by FA³ST, the AASX Package Explorer and nodered-dmp) or 2.0 (read by AAS-Camel-DMP); as AASX or JSON, or served live as an AAS repository for reading (AAS API, Part 2) with the values read at each request (docs/aas.md).
 - **Station profile as PDF…** (Server › More ▾): a page per station below the element selected, with its properties, its bound values with their limits and alarms, and the values read now when a server is connected.
@@ -98,7 +125,6 @@ What changes for you after the update, beyond the new commands:
   events come from every server, each binding from the server it names; the
   lists show a column Server. A binding naming no server belongs to none
   while several are connected. A server connected already is refused.
-
 - **The plant's value after binding**: binding a variable (with **Bind to
   element…** or by dragging) reads it once, and the status line says what the
   plant has beside what the model holds; the model's value stays as it is.
@@ -160,10 +186,8 @@ What changes for you after the update, beyond the new commands:
 - `uaaml serve --nodeset … --like s7`: the practice plant behaves as a small S7-1500 does, with its limits (10 sessions, 10 subscriptions per session, 1000 monitored items, 5 browse continuation points, 1000 references per node, OperationLimits advertised and kept, 1 MiB messages; `--limit` changes one), data blocks with structures (a station UDT and the DTL, decodable by a client with a complex type system) and, with `--sensor-faults`, a broken sensor now and then; `--application-uri` takes a PLC's own; `--control <file>` makes values Bad or Uncertain, adds a namespace while it runs, or quits (docs/server.md, "Behave like a PLC"). The plugin's practice plant stays as it was.
 - **Honest values**: every value comes with its quality (Good, Uncertain, Bad) and the time the source gave it, and the server's (reads ask for both). **Keep document values live** writes Uncertain values (they are values) and keeps the value last written for a Bad one; either is named with its element and status in the status line, the log and the new list **Not current**, as are the elements of a server whose connection is lost ("stale since …"). **Watch**, **Check bindings** and **Limits** show the quality and the source time and turn grey, "stale since …", while the connection is lost, until values come again. The limit watch judges an Uncertain value and marks it ("out (uncertain)"); a Bad one has "no valid value (status)". The CSV files of **Save values…**, **Check bindings** and **Limits** end with the columns Quality and Source timestamp (UTC, ISO 8601). **History…** counts "the last 10 minutes" with the server's clock and says when it differs from this computer's by more than a minute. For the library: `UaReadResult.Quality`, `SourceTimestamp`, `ServerTimestamp`, `UaClient.ServerTimeAsync`, `LiveValues.NotCurrent` and the `quality` callback of `LiveValues.FollowAsync`, which gets the changes that came together as one list.
 - **A lost connection restores itself**: after a PLC restart, a download, a switch rebooted or a Wi-Fi gone, the client tries again (after 1 s, then doubling up to every 30 s) until the server is back or you disconnect; the session is taken up again where the server kept it, else a new one is made. Each subscription is checked once the server answers and subscribed anew where the server lost it, so values kept live, watched values, the binding check, the limits and the events go on with no one connecting again; alarms still open are asked for again where events were missed. The server's dot turns orange, "Reconnecting since 10:42:13 (attempt 4)"; the status line and the log say when it was lost and after how long it is back; the log names the status of each loss and attempt (BadSecureChannelClosed, BadTimeout …). The connection counts as restored only when the server has every subscription again; a restore that fails (a PLC still starting, too many subscriptions) keeps the dot orange with the status and is tried again, and nothing received before is passed on, so no value of another node slips in after a restart that numbered the namespaces anew. A new session is made only with the same server: another server at the address, a changed or an untrusted certificate turn the dot red ("Another server answers at the address of …"), and no attempt follows. Nodes the server refuses (removed by a download, a namespace not there yet) are asked for again every 30 s. `uaaml watch` says on the error stream when its connection is lost and back. For the library: `UaClient.ConnectionState`, `ConnectionStateChanged` and `Diagnostic` (states Connected, Reconnecting, Restored, Refused with `UaRefusal`), and in `UaConnectOptions` the keep-alive interval, session timeout, reconnect periods, subscription lifetime and how often refused nodes are asked for again.
-
 - The manual comes with the plugin: **Manual** opens the manual of the version installed (its tag on GitHub; a prerelease the main branch), and where GitHub does not answer within 1.5 seconds (no network, or a plant network without the internet) the copy beside the plugin; **Settings ▾ › Manual on this computer** shows that copy at any time.
 - **Save diagnostics…** (Settings ▾): one zip for support with the log files, the settings without user names, the versions of plugin, editor, Windows, .NET and the OPC UA stack, and the servers connected with their security. The Settings menu names the plugin's version, and the log names the versions at the start.
-
 - **Write log** (industry round, P4): a row before and a row after each value written, method called
   and alarm acknowledged, from the plugin and from the library, in `%LOCALAPPDATA%\AMLOpcUa\audit\writes-YYYY-MM.csv`:
   time (UTC), Windows user, OPC UA user, endpoint, ServerUri, security mode and policy, NodeId, display
@@ -209,7 +233,6 @@ What changes for you after the update, beyond the new commands:
   connected first, and the status line and log say so and how to fix it (different application names).
 - An array of texts keeps each text whole as a value: one with a space is in quotes, as **Write value…**
   reads it back.
-
 - **Connecting to a server whose connection is being restored** replaces that connection instead of saying "Already connected"; its watched values move to the new one. While a connection is being restored, a command that needs its server (also the server check and the list of the server's namespaces) fails at once with "it is being restored", in the plugin's language, instead of waiting for the timeout. Disconnecting while a connection is being restored does not wait for the server; the PLC keeps that session until its timeout.
 - **Large plants** (measured with a generated plant of 10 000 variables and a document of 5 000
   bindings): keeping values live and checking bindings read the document again only when something
@@ -230,13 +253,9 @@ What changes for you after the update, beyond the new commands:
 - **Let assistants read bound values** is off for a new installation; an existing settings file keeps
   its value.
 - The password box is emptied once a connection succeeded.
-
 - CI runs on every branch and pull request, checks the packages for known high and critical vulnerabilities, builds the core and `uaaml` on Linux and runs a round trip and the practice plant there. Dependabot proposes package updates weekly (`.github/dependabot.yml`). `SECURITY.md` says how to report a vulnerability.
-
 - Files saved from a German user interface are German: the CSV of **Check bindings**, **Watch limits**, **Before and after** and **History**, with their yes/no and state words, and the report of **Check security**. The command line writes them in English as before.
-
 - The log lies in `%LOCALAPPDATA%\AMLOpcUa\logs` now, beside the plugin's other files, not in `%TEMP%\opcua-plugin`; archives older than 30 days are deleted, at most ten kept. A task of the plugin that failed without anyone waiting for it is logged.
-
 - **The edition line** names "AutomationML Edition 2.1" for every document of
   that edition, without the SuperiorStandardVersion in parentheses; the other
   texts name Edition 2.1 too (Rainer Drath).
@@ -262,7 +281,6 @@ What changes for you after the update, beyond the new commands:
   The manual said such a server on this computer was still reached under the lock; in the plugin it is not, as
   **Secure** stays ticked for every server. `uaaml --insecure` still reaches this computer; manual and security.md
   say so now.
-
 - **Export NodeSet left classes without supertype that derive from the AutomationML base role or interface
   classes** when the document names them without holding them (the communication and AAS libraries of
   AutomationML e.V.: 36 classes in five libraries). Such a class now derives from the class of the bundled
@@ -392,7 +410,6 @@ What changes for you after the update, beyond the new commands:
   accept this computer's certificate".
 - Whether an alarm is acknowledged was asked of the server with a browse path the stack made inverse, which
   no server resolves; the client browsed instead, two requests more for each answer.
-
 - **Keep document values live** took each change of quality in a call of its own on the editor's
   thread, with a search of the list **Not current**, a log line and the status line each: a gateway
   dropping 5 000 tags at once made the editor freeze. The changes that come together are taken in
