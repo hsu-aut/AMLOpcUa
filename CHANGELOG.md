@@ -109,6 +109,11 @@ minor versions.
 - **The edition line** names "AutomationML Edition 2.1" for every document of
   that edition, without the SuperiorStandardVersion in parentheses; the other
   texts name Edition 2.1 too (Rainer Drath).
+- `uaaml roundtrip`: whether a lost fact was lost on the way into AML or by the
+  inverse is decided per fact by `LossAttribution`, which also names the reason
+  (`node-not-in-aml`, `no-arraydimensions-attribute`, `field-left-out`, ...);
+  the criteria count by it, and a dump of every lost fact can print the same
+  decision. The totals stay as they were.
 
 ### Fixed
 

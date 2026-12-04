@@ -4,10 +4,10 @@
 // original's own nodes (NodeSetComparer.Flatten) is either kept with the same
 // value or lost. A lost fact of a node the AML does not carry at all was lost
 // on the way in (Annex A); the others are the inverse's own share.
+// Which loss was which is LossAttribution's decision.
 
 using System.Xml.Linq;
 using OpcUaAml.Compare;
-using OpcUaAml.Export;
 
 namespace OpcUaAml.Roundtrip;
 
@@ -79,46 +79,10 @@ public static class InverseAnalysis
     /// </summary>
     public static IReadOnlyList<Criterion> Analyze(XDocument original, XElement? aml, XDocument roundtrip, string modelUri)
     {
-        aml ??= new XElement(XName.Get("CAEXFile", "http://www.dke.de/CAEX"));
-        var attribute = aml.HasElements;
-        var inAml = AnnexAInverse.NodeIdsIn(aml);
-        var carried = AnnexAInverse.CarriedReferences(aml);
         var comparer = new NodeSetComparer();
         var left = comparer.Flatten(original);
         var right = comparer.Flatten(roundtrip);
-        var withValues = AnnexAInverse.NodesWithValues(aml);
-        var withValueAttributes = AnnexAInverse.NodesWithValueAttributes(aml);
-        var withDescriptions = AnnexAInverse.NodesWithAttribute(aml, "Description");
-        // A structure's fields each carry a StructureFieldDefinition, one level below the type.
-        var withDefinitions = AnnexAInverse.NodesWithAttribute(aml, "EnumFieldDefinition", "OptionSetFieldDefinition", "EnumStrings")
-            .Concat(aml.Descendants(aml.Name.Namespace + "Attribute")
-                .Where(a => (string?)a.Attribute("Name") == "StructureFieldDefinition" && a.Parent?.Parent != null)
-                .Select(a => AnnexAInverse.NodeIdsIn(a.Parent!.Parent!).FirstOrDefault())
-                .OfType<string>())
-            .ToHashSet(StringComparer.Ordinal);
-        // Attributes Opc2Aml writes for some nodes only: no ArrayDimensions for a VariableType,
-        // and the OPC Foundation's libraries (Opc2Aml 1.2.9336) no ValueRank for a VariableType
-        // and no IsAbstract for a DataType. What the element does not have was not carried.
-        var withAttribute = new[] { "ArrayDimensions", "ValueRank", "IsAbstract" }
-            .ToDictionary(n => "/@" + n, n => AnnexAInverse.NodesWithAttribute(aml, n), StringComparer.Ordinal);
-        // A structure whose fields the AML does not all carry: a field called NodeId meets the
-        // class's NodeId attribute and Opc2Aml leaves it out (UA i=382, i=598); the fields after
-        // it then compare at other positions.
-        var amlFields = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var definition in aml.Descendants(aml.Name.Namespace + "Attribute").Where(a => (string?)a.Attribute("Name") == "StructureFieldDefinition"))
-            if (definition.Parent?.Parent is { } type && AnnexAInverse.NodeIdsIn(type).FirstOrDefault() is { } typeId)
-            {
-                if (!amlFields.TryGetValue(typeId, out var names)) amlFields[typeId] = names = new HashSet<string>(StringComparer.Ordinal);
-                names.Add((string?)definition.Parent.Attribute("Name") ?? "");
-            }
-        var fieldsLeftOut = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (key, value) in left)
-        {
-            var at = key.IndexOf("/definition/field[", StringComparison.Ordinal);
-            if (at < 5) continue;
-            var typeNode = key[5..at];
-            if (amlFields.TryGetValue(typeNode, out var names) && !names.Contains(value.Split(' ')[0])) fieldsLeftOut.Add(typeNode);
-        }
+        var attribution = new LossAttribution(aml, left);
         var totals = Kinds.Select(k => (k.Name, Total: 0, Kept: 0, Lost: new List<string>(), NotInAml: 0)).ToArray();
 
         foreach (var (key, value) in left)
@@ -127,25 +91,7 @@ public static class InverseAnalysis
             var kept = right.TryGetValue(key, out var other) && other == value;
             totals[i].Total++;
             if (kept) { totals[i].Kept++; continue; }
-            // A reference to a node the AML does not carry (an encoding, a dictionary) was lost on the way in as well.
-            var arrow = kindKey.StartsWith("/ref:", StringComparison.Ordinal) ? kindKey.IndexOfAny(new[] { '>', '<' }) : -1;
-            var target = arrow < 0 ? null : kindKey[(arrow + 1)..];
-            var refType = arrow < 0 ? null : kindKey[5..arrow];
-            // A reference whose type appears on neither end in the AML was not carried either.
-            var notCarried = refType != null && !carried.Contains($"{node}|{refType}") && !carried.Contains($"{target}|{refType}");
-            // Annex A writes an empty Value attribute for no value, an empty one and a matrix alike.
-            var emptyValue = (kindKey == "/@Value" && !withValues.Contains(node))
-                             // The DataType of a VariableType is the type of its Value attribute; without one it is lost.
-                             || (kindKey == "/@DataType" && !withValueAttributes.Contains(node))
-                             // Annex A writes no Description, or no field definitions, for some DataTypes.
-                             || (kindKey == "/@Description" && !withDescriptions.Contains(node))
-                             || (kindKey.StartsWith("/definition", StringComparison.Ordinal) && !withDefinitions.Contains(node))
-                             || (kindKey.StartsWith("/definition/field", StringComparison.Ordinal) && fieldsLeftOut.Contains(node))
-                             || (withAttribute.TryGetValue(kindKey, out var nodes) && !nodes.Contains(node))
-                             // A field that only lost its description: Annex A keeps none for option bits.
-                             || (kindKey.StartsWith("/definition/field", StringComparison.Ordinal) && other != null
-                                 && System.Text.RegularExpressions.Regex.Replace(value, " description=.*$", "") == other);
-            if (attribute && (!inAml.Contains(node) || notCarried || emptyValue || (target != null && target.StartsWith("nsu=", StringComparison.Ordinal) && !inAml.Contains(target)))) { totals[i].NotInAml++; continue; }
+            if (attribution.IntoAml(node, kindKey, value, other) != null) { totals[i].NotInAml++; continue; }
             totals[i].Lost.Add(key[5..] + (value.Length > 0 && value.Length < 80 ? $" ({value})" : ""));
         }
         // The examples list what the inverse lost; the note counts what never reached the AML.

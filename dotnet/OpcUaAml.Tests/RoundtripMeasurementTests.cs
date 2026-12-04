@@ -473,6 +473,74 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
         Assert.DoesNotContain("on the way into AML", references.Note ?? "", StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void The_reason_of_each_lost_fact_splits_as_the_criteria_do()
+    {
+        // The dump of every lost fact (dataset lossdump) copied the split of Analyze and fell
+        // behind it: what an element in AML does not have (ArrayDimensions of a VariableType,
+        // ValueRank and IsAbstract the OPC Foundation's libraries leave out) and a structure
+        // field Opc2Aml leaves out went to the inverse there. Both now ask LossAttribution.
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-attribution-").FullName;
+        try
+        {
+            var file = Path.Combine(folder, "Noise.NodeSet2.xml");
+            File.WriteAllText(file, $"""
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>{NoiseUri}</Uri></NamespaceUris>
+                  <Models><Model ModelUri="{NoiseUri}" Version="1.0.0" PublicationDate="2026-12-03T00:00:00Z">
+                    <RequiredModel ModelUri="http://opcfoundation.org/UA/" /></Model></Models>
+                  <UAVariableType NodeId="ns=1;i=2000" BrowseName="1:ListType" DataType="i=6" ValueRank="1" ArrayDimensions="0">
+                    <DisplayName>ListType</DisplayName>
+                    <References><Reference ReferenceType="i=45" IsForward="false">i=63</Reference></References>
+                  </UAVariableType>
+                  <UADataType NodeId="ns=1;i=3000" BrowseName="1:DeleteItem" IsAbstract="true">
+                    <DisplayName>DeleteItem</DisplayName>
+                    <References><Reference ReferenceType="i=45" IsForward="false">i=22</Reference></References>
+                    <Definition Name="1:DeleteItem">
+                      <Field Name="NodeId" DataType="i=17" />
+                      <Field Name="DeleteTarget" DataType="i=1" />
+                    </Definition>
+                  </UADataType>
+                </UANodeSet>
+                """);
+            var conversion = NodeSetImporter.Convert(file, NodeSetCatalog.Create(Array.Empty<string>()));
+            var aml = conversion.Document.CAEXFile.Node;
+            // As Opc2Aml 1.2.9336 writes the OPC Foundation's libraries: no ValueRank for a VariableType, no IsAbstract for a DataType.
+            foreach (var a in aml.Descendants(aml.Name.Namespace + "Attribute").Where(a => (string?)a.Attribute("Name") is "ValueRank" or "IsAbstract").ToList())
+                if (a.Parent?.Name.LocalName is "SystemUnitClass" or "AttributeType" or "InterfaceClass" or "RoleClass") a.Remove();
+            var exported = NodeSetExporter.Export(conversion.Document, new NodeSetExportOptions { Mode = ExportMode.AnnexAInverse, NamespaceUri = NoiseUri });
+            var original = XDocument.Load(file);
+
+            var criteria = InverseAnalysis.Analyze(original, aml, exported, NoiseUri);
+            var comparer = new OpcUaAml.Compare.NodeSetComparer();
+            var left = comparer.Flatten(original);
+            var right = comparer.Flatten(exported);
+            var attribution = new LossAttribution(aml, left);
+            var reasons = new Dictionary<string, string?>(StringComparer.Ordinal);
+            var into = new int[criteria.Count];
+            var inverse = new int[criteria.Count];
+            foreach (var (key, value) in left)
+            {
+                if (InverseAnalysis.Classify(key, NoiseUri) is not (var i, var node, var kindKey)) continue;
+                if (right.TryGetValue(key, out var other) && other == value) continue;
+                var reason = attribution.IntoAml(node, kindKey, value, other);
+                reasons[key[5..]] = reason;
+                if (reason == null) inverse[i]++; else into[i]++;
+            }
+
+            static int NotInAml(Criterion c) => c.Note is { } note && System.Text.RegularExpressions.Regex.Match(note, @"^(\d+) of the lost were lost on the way into AML") is { Success: true } m ? int.Parse(m.Groups[1].Value) : 0;
+            Assert.Equal(criteria.Select(c => (c.Name, c.LostExamples.Count, NotInAml(c))), criteria.Select((c, i) => (c.Name, inverse[i], into[i])));
+            Assert.Equal("no-arraydimensions-attribute", reasons[$"nsu={NoiseUri};i=2000/@ArrayDimensions"]);
+            Assert.Equal("no-valuerank-attribute", reasons[$"nsu={NoiseUri};i=2000/@ValueRank"]);
+            Assert.Equal("no-isabstract-attribute", reasons[$"nsu={NoiseUri};i=3000/@IsAbstract"]);
+            Assert.Equal("field-left-out", reasons[$"nsu={NoiseUri};i=3000/definition/field[0]"]);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Theory]
     // The version suffix of an IRDI NodeId is part of the target.
     [InlineData("node:nsu=" + IrdiUri + ";i=5001/ref:i=17597>nsu=" + IrdiUri + ";s=" + Irdi, "nsu=" + IrdiUri + ";i=5001", "/ref:i=17597>nsu=" + IrdiUri + ";s=" + Irdi)]
