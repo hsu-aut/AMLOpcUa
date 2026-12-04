@@ -596,6 +596,7 @@ internal static class De
         ["{0} (uncertain)"] = "{0} (unsicher)",
         ["bad ({0})"] = "schlecht ({0})",
         ["uncertain ({0})"] = "unsicher ({0})",
+        ["good ({0})"] = "gut ({0})",
         ["no valid value ({0})"] = "kein gültiger Wert ({0})",
         [" (uncertain)"] = " (unsicher)",
         ["Not current"] = "Nicht aktuell",

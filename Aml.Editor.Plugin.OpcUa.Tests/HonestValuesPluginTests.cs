@@ -114,7 +114,7 @@ public class HonestValuesPluginTests
             back = (row.Stale, row.Status);
         });
 
-        Assert.Equal((UaQuality.Uncertain, "UncertainLastUsableValue"), (uncertain.Quality, uncertain.Status));
+        Assert.Equal((UaQuality.Uncertain, "uncertain (UncertainLastUsableValue)"), (uncertain.Quality, uncertain.Status));
         Assert.Matches(@"^\d\d:\d\d:\d\d", uncertain.Source);
         Assert.True(lost.Stale);
         Assert.Matches(@"^stale since \d\d:\d\d:\d\d$", lost.Status);
@@ -395,6 +395,44 @@ public class HonestValuesPluginTests
             Assert.Equal("12.5 (uncertain)", OpcUaPlugin.CheckValueText(Row(new UaReadResult(SwivelSpeed, 12.5, "Double", false, "UncertainLastUsableValue"))));
             Assert.Equal("bad (BadSensorFailure)", OpcUaPlugin.CheckValueText(Row(new UaReadResult(SwivelSpeed, null, null, false, "BadSensorFailure"))));
             Assert.Equal("12.5 (stale since 10:42:13)", OpcUaPlugin.CheckValueText(Row(good, new DateTime(2026, 12, 4, 10, 42, 13))));
+        }
+        finally { L.German = german; }
+    }
+    // Editor campaign 06 (2026-12-04): Watched said "Good" and "BadSensorFailure", Not current "gut" and
+    // "schlecht (BadSensorFailure)". Both say the quality in words now, the status code beside it.
+    [Theory]
+    [InlineData(false, true, "Good", "good")]
+    [InlineData(false, true, "GoodLocalOverride", "good (GoodLocalOverride)")]
+    [InlineData(false, false, "UncertainLastUsableValue", "uncertain (UncertainLastUsableValue)")]
+    [InlineData(false, false, "BadSensorFailure", "bad (BadSensorFailure)")]
+    [InlineData(true, true, "Good", "gut")]
+    [InlineData(true, false, "UncertainLastUsableValue", "unsicher (UncertainLastUsableValue)")]
+    [InlineData(true, false, "BadSensorFailure", "schlecht (BadSensorFailure)")]
+    public void The_watched_list_says_the_quality_as_Not_current_does(bool inGerman, bool good, string status, string expected)
+    {
+        var german = L.German;
+        L.German = inGerman;
+        try
+        {
+            var row = new OpcUaPlugin.WatchRow { Address = SwivelSpeed, Node = "Speed" };
+            row.Update(new UaReadResult(SwivelSpeed, good || status.StartsWith("Uncertain") ? 12.5 : null, "Double", good, status));
+
+            Assert.Equal(expected, row.Status);
+        }
+        finally { L.German = german; }
+    }
+
+    [Fact]
+    public void A_node_the_server_refuses_to_watch_is_still_said_with_why()
+    {
+        var german = L.German;
+        L.German = false;
+        try
+        {
+            var row = new OpcUaPlugin.WatchRow { Address = SwivelSpeed, Node = "Speed" };
+            row.Update(new UaReadResult(SwivelSpeed, null, null, false, "BadNodeIdUnknown"));
+
+            Assert.Equal("not watched: not on this server (BadNodeIdUnknown)", row.Status);
         }
         finally { L.German = german; }
     }

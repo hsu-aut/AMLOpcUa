@@ -90,7 +90,7 @@ public partial class OpcUaPlugin : ISupportsSelection
         public void Update(UaReadResult r)
         {
             Value = r.Quality == UaQuality.Bad ? "" : r.ValueText ?? "";
-            Status = r.Good ? "Good" : OpcUaPlugin.RefusedText(r.Status) ?? r.Status;
+            Status = OpcUaPlugin.QualityStatusText(r);
             Good = r.Good;
             Quality = r.Quality;
             SourceTime = r.SourceTimestamp?.ToLocalTime().ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) ?? "";

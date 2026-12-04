@@ -21,7 +21,7 @@ public class ListRowNamesTests
         var row = new OpcUaPlugin.WatchRow { Address = Speed, Node = "SpindleSpeed" };
         row.Update(new UaReadResult(Speed, 1450.5, "Double", true, "Good"));
 
-        Assert.Equal("SpindleSpeed: 1450.5, Good", row.ToString());
+        Assert.Equal("SpindleSpeed: 1450.5, " + L.T("good"), row.ToString());
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class ListRowNamesTests
         row.Update(new UaReadResult(Speed, 1450.5, "Double", true, "Good"));
 
         Assert.Equal("min⁻¹", row.Unit);
-        Assert.Equal("SpindleSpeed: 1450.5 min⁻¹, Good", row.ToString());
+        Assert.Equal("SpindleSpeed: 1450.5 min⁻¹, " + L.T("good"), row.ToString());
     }
 
     [Fact]

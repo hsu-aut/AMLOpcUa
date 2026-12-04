@@ -196,6 +196,9 @@ What changes for you after the update, beyond the new commands:
 
 ### Changed
 
+- **Watched** says the status as **Not current** does: "good", "uncertain (UncertainLastUsableValue)",
+  "bad (BadSensorFailure)", in German "gut", "unsicher (…)", "schlecht (…)", the status code of the
+  specification in brackets. It showed the bare code ("Good", "BadSensorFailure") before.
 - **Live values, Check bindings, Watch limits and Watch share their monitored items**: one per node and
   interval for each server, counted by the lists that want it; a binding changed adds or removes items
   instead of subscribing anew. 600 bound values with limits take 600 of an S7-1500's 1000 monitored items,

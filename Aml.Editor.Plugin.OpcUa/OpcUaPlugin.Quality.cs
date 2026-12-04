@@ -158,6 +158,15 @@ public partial class OpcUaPlugin
     internal static string? RefusedText(string status) =>
         RefusalText(status) is { } words ? L.T("not watched: {0} ({1})", words, status) : null;
 
+    /// <summary>
+    /// The status of a watched value as Not current says it (editor campaign 06): the quality in words, with the
+    /// status code of the specification beside it where it says more ("good", "good (GoodLocalOverride)",
+    /// "uncertain (UncertainLastUsableValue)", "bad (BadSensorFailure)"); a node the server refused, with why.
+    /// </summary>
+    internal static string QualityStatusText(UaReadResult r) =>
+        r.Good ? (r.Status is "Good" or "" ? L.T("good") : L.T("good ({0})", r.Status))
+        : RefusedText(r.Status) ?? (r.Quality == UaQuality.Uncertain ? L.T("uncertain ({0})", r.Status) : L.T("bad ({0})", r.Status));
+
     private static string QualityText(LiveQuality q) => q.Quality == UaQuality.Bad
         ? L.T("bad ({0})", q.Status)
         : L.T("uncertain ({0})", q.Status);
