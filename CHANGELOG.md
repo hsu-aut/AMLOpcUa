@@ -227,6 +227,9 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Export NodeSet left elements, interfaces, attributes and role references without type and without a
+  word** when their class is in a library the document neither holds nor references. A note now names each, with
+  the class path (docs/export.md, D25), as it did for classes already.
 - **Export NodeSet wrote the interfaces of RoleRequirements as Objects without parent or type**, which Opc2Aml
   could not read (AR Drive Configurations with examples). They are left out, as the stylesheets leave out the
   attributes of RoleRequirements; a note now names both per element, where the export said nothing before

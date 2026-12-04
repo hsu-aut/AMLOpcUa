@@ -394,6 +394,20 @@ variables of the element would mix what the role requires with what the
 element has; the working group would have to decide that.
 `ExportThirdPartyTests`.
 
+### D25 Objects whose class is in no library of the document
+
+An InternalElement, ExternalInterface, attribute or role reference whose class
+path leads into a library the document neither holds nor reaches through an
+`ExternalReference` is written as the XSLT writes it: without type definition
+(an attribute as `AMLBaseVariableType`, a role reference not at all). The XSLT
+says nothing about it; the default names the element and the path in a note,
+as D18 does for classes. A path that names a class of another kind (the
+MTPPy manifests give their OPC UA items `RefBaseSystemUnitPath="MTPCommunicationICLib/DataItem/OPCUAItem"`,
+an InterfaceClass) is named as such. The 41 classes of R2-9 whose kind could
+not be derived had a D18 note already. Such objects stay without type
+definition, as in the XSLT; giving them `CAEXObjectType` is left open (see
+"Known limits"). `ExportThirdPartyTests`.
+
 ### Beyond the deviations: what a NodeSet must be
 
 Three things the XSLT produces that are not a matter of taste, because the OPC

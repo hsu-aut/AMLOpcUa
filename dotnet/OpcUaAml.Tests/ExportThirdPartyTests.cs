@@ -190,4 +190,57 @@ public class ExportThirdPartyTests
 
         Assert.Contains(nodeSet.Root!.Elements(), e => (string?)e.Attribute("NodeId") is { } id && id.Contains("bbbbbbbb-2222"));
     }
+
+    // ── classes in a library the document neither holds nor references ──
+
+    private const string Elsewhere = """
+        <CAEXFile SchemaVersion="2.15" FileName="Elsewhere.aml">
+          <InstanceHierarchy Name="Plant">
+            <InternalElement Name="Pump" ID="11111111-1111-1111-1111-111111111111" RefBaseSystemUnitPath="VendorSUCLib/Pump">
+              <Attribute Name="Speed" AttributeDataType="xs:double" RefAttributeType="VendorATLib/Speed"><Value>3.5</Value></Attribute>
+              <ExternalInterface Name="Inlet" ID="aaaaaaaa-1111-1111-1111-111111111111" RefBaseClassPath="VendorICLib/Flange" />
+              <SupportedRoleClass RefRoleClassPath="VendorRCLib/Mover" />
+            </InternalElement>
+          </InstanceHierarchy>
+        </CAEXFile>
+        """;
+
+    [Theory]
+    [InlineData("'Pump'", "VendorSUCLib/Pump")]
+    [InlineData("'Speed'", "VendorATLib/Speed")]
+    [InlineData("'Inlet'", "VendorICLib/Flange")]
+    [InlineData("'Pump'", "VendorRCLib/Mover")]
+    public void D25_an_object_whose_class_is_in_no_library_of_the_document_is_named_in_a_note(string element, string path)
+    {
+        var notes = NodeSetExporter.NotesOf(Export(Elsewhere));
+
+        Assert.Contains(notes, n => n.Contains(element) && n.Contains(path));
+    }
+
+    [Fact]
+    public void D25_a_path_to_a_class_of_another_kind_is_named_as_such()
+    {
+        // MTPPy types its OPC UA items by RefBaseSystemUnitPath into its InterfaceClassLib.
+        var nodeSet = Export("""
+            <CAEXFile SchemaVersion="2.15" FileName="Mtp.aml">
+              <InstanceHierarchy Name="Plant">
+                <InternalElement Name="Server" ID="11111111-1111-1111-1111-111111111111">
+                  <ExternalInterface Name="Level" ID="aaaaaaaa-1111-1111-1111-111111111111" RefBaseSystemUnitPath="MTPCommunicationICLib/OPCUAItem" />
+                </InternalElement>
+              </InstanceHierarchy>
+              <InterfaceClassLib Name="MTPCommunicationICLib">
+                <InterfaceClass Name="OPCUAItem" />
+              </InterfaceClassLib>
+            </CAEXFile>
+            """);
+
+        var note = Assert.Single(NodeSetExporter.NotesOf(nodeSet), n => n.Contains("'Level'"));
+        Assert.Contains("names a class of kind InterfaceClass, no SystemUnitClass", note);
+    }
+
+    [Fact]
+    public void D25_compatibility_mode_says_nothing_as_the_XSLT()
+    {
+        Assert.Empty(NodeSetExporter.NotesOf(Export(Elsewhere, compat: true)));
+    }
 }

@@ -317,7 +317,10 @@ internal sealed partial class AmlUaXsltTranslator
         else if (connection != null)
             node.Ref("HasTypeDefinition", $"ns={NamespaceIdByName(AmlUri)};i=3002");
         else
+        {
             node.Ref("HasTypeDefinition", "AMLBaseVariableType");
+            if (refAttributeType != "") Unresolved(attribute, refAttributeType, "its AttributeType", "it is an AMLBaseVariableType");
+        }
         foreach (var r in References(attribute, objectId + "_" + name, nsId)) node.References.Add(r);
         // D15: DIN SPEC 16592 maps Attribute.Unit to a Property "Unit", which
         // the draft base types declare on AMLBaseVariableType; the XSLT drops it.
@@ -484,6 +487,9 @@ internal sealed partial class AmlUaXsltTranslator
             node.Ref("HasTypeDefinition", FormatRef(className, libNsId));
         else if (icLibName.Contains('@') && AliasTarget(icAliasName) is { } icAlias)
             node.Ref("HasTypeDefinition", icAlias);
+        // The XSLT gives the base interface itself no type definition on purpose.
+        else if (refBaseClassPath != "" && refBaseClassPath != "AutomationMLInterfaceClassLib/AutomationMLBaseInterface")
+            Unresolved(ei, refBaseClassPath, "its InterfaceClass", "it has no type definition");
         foreach (var r in References(ei, Attr(ei, "ID"), nsId)) node.References.Add(r);
 
         // D20: a side that names an interface by its ID (CAEX 3.0) is that interface.
@@ -586,6 +592,33 @@ internal sealed partial class AmlUaXsltTranslator
         return matches.Select(m => FormatRef(m.Attribute("ID")!.Value, NamespaceId(m)));
     }
 
+    /// <summary>
+    /// D25: an element, interface, attribute or role reference whose class
+    /// is in no library the document holds or reaches through an
+    /// ExternalReference. The XSLT writes it without type definition (or
+    /// role reference) and says nothing; the default says so, as D18 does
+    /// for classes.
+    /// </summary>
+    private void Unresolved(XElement e, string path, string what, string consequence)
+    {
+        if (_compat) return;
+        // A path to a class of another kind (an MTP manifest types interfaces
+        // by RefBaseSystemUnitPath into an InterfaceClassLib) is no missing library.
+        var where = GetClass(path).Class is { } other && ClassKinds.Contains(L(other))
+            ? $"names a class of kind {L(other)}, no {what[4..]}"
+            : "is in no library of this document";
+        _notes.Add($"{Describe(e)}: {what} '{path}' {where}, so {consequence}.");
+    }
+
+    /// <summary>"InternalElement 'Pump'", "Attribute 'Speed' of InternalElement 'Pump'".</summary>
+    private static string Describe(XElement e)
+    {
+        var self = $"{L(e)} '{Attr(e, "Name")}'";
+        if (L(e) is "Attribute" or "ExternalInterface" && e.Parent != null && L(e.Parent) is not ("CAEXFile" or "InstanceHierarchy"))
+            return self + " of " + Describe(e.Parent);
+        return self;
+    }
+
     // ------------------------------------------------------------------
     // Template References
     // ------------------------------------------------------------------
@@ -630,6 +663,8 @@ internal sealed partial class AmlUaXsltTranslator
                 list.Ref("HasTypeDefinition", sucAlias);
             else if (mirror != "")
                 list.Ref("IsAMLMirroredAs", FormatRef(mirror, ns));
+            else
+                Unresolved(e, path, "its SystemUnitClass", "it has no type definition");
         }
         else if (L(e) == "InternalElement")
         {
@@ -659,6 +694,10 @@ internal sealed partial class AmlUaXsltTranslator
             else if (rcLibName.Contains('@') && AliasTarget(rcAliasName) is { } rcAlias)
             {
                 if (_compat || roleTargets.Add(rcAlias)) list.Ref("HasAMLRoleReference", rcAlias);
+            }
+            else if ((refRole ?? refBase) is { Length: > 0 } rolePath && rolePath != baseRole)
+            {
+                Unresolved(e, rolePath, "its role class", "the role reference is left out");
             }
         }
 
