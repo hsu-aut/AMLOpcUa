@@ -187,11 +187,12 @@ working group):
   namespace 0.
 - The InstanceHierarchies folder Organizes its hierarchies, while each
   hierarchy names the folder as source of an inverse HasComponent.
-- Objects without HasTypeDefinition: mirror objects (IsAMLMirroredAs only),
-  InternalElements whose SystemUnitClass is not in the document and not used
-  through an alias, ExternalInterfaces of `AutomationMLInterfaceClassLib/AutomationMLBaseInterface`
-  itself or of an InterfaceClass missing from the document. OPC UA requires a
-  type definition for Objects.
+- Objects without HasTypeDefinition: mirror objects (IsAMLMirroredAs only).
+  The XSLT also leaves untyped the InternalElements whose SystemUnitClass is
+  not in the document and not used through an alias, and ExternalInterfaces
+  without class, of `AutomationMLInterfaceClassLib/AutomationMLBaseInterface`
+  itself or of an InterfaceClass missing from the document; the default types
+  them (D27). OPC UA requires a type definition for Objects.
 - The CAEXFile references the collection folders only for libraries other
   than the AutomationML base libraries, although the folders exist.
 - `xs:anyURI` maps to QualifiedName and `xs:token` to Guid (first match in the
@@ -403,9 +404,8 @@ says nothing about it; the default names the element and the path in a note,
 as D18 does for classes. A path that names a class of another kind (the
 MTPPy manifests give their OPC UA items `RefBaseSystemUnitPath="MTPCommunicationICLib/DataItem/OPCUAItem"`,
 an InterfaceClass) is named as such. The 41 classes of R2-9 whose kind could
-not be derived had a D18 note already. Such objects stay without type
-definition, as in the XSLT; giving them `CAEXObjectType` is left open (see
-"Known limits"). `ExportThirdPartyTests`.
+not be derived had a D18 note already. Such InternalElements and interfaces
+are `CAEXObjectType` objects (D27). `ExportThirdPartyTests`.
 
 ### D26 Values that do not fit their data type
 
@@ -418,6 +418,21 @@ attribute without a value and names the element, the attribute, the value and
 its type in a note. The test is the one of the stack's XML decoder
 (`XmlConvert`, white space around the value allowed, Booleans in any case).
 Fix the value in the document to get it into the NodeSet. `ExportThirdPartyTests`.
+
+### D27 Objects without a type definition
+
+OPC UA requires a type definition for every Object, and Opc2Aml fails on one
+without (`NullReferenceException` in
+`NodeSetToAML.CreateClassInstanceWithIDReplacement`, R2-9). The XSLT writes
+InternalElements and ExternalInterfaces without one where their class cannot
+be resolved (D25), interfaces without `RefBaseClassPath`, and interfaces of
+`AutomationMLBaseInterface` itself. The default gives such an interface the
+base interface class where the document knows it, and every other such Object
+`CAEXObjectType`, the type the base types have for every CAEX object and the
+one an InternalElement without `RefBaseSystemUnitPath` gets anyway; the D25
+note stays. The draft base types have no own type for interfaces
+(`AutomationMLBaseInterface` is commented out there). Mirror objects keep
+`IsAMLMirroredAs` alone, as in the XSLT. `ExportThirdPartyTests`.
 
 ### Beyond the deviations: what a NodeSet must be
 
@@ -435,14 +450,6 @@ stack.
 
 - Classes referenced but not contained in the document are only known through
   `ExternalReference` aliases; there is no library catalog as for the import.
-- Objects whose class cannot be resolved (D25), ExternalInterfaces without
-  `RefBaseClassPath` (two in AR Drive Configurations with examples) and those of
-  `AutomationMLBaseInterface` itself stay without HasTypeDefinition, as in the
-  XSLT. Opc2Aml stops on an untyped Object with a `NullReferenceException`
-  (`NodeSetToAML.CreateClassInstanceWithIDReplacement`, R2-9); the MTPPy
-  manifest, whose interfaces carry such paths, stops with a
-  `NullReferenceException` after D22. Typing them `CAEXObjectType` might let
-  the import pass and is left to a decision.
 - A class path into one of the AutomationML standard libraries the document
   does not hold, while it mentions the base class elsewhere, gets no supertype
   (D18, D22), although `Opc.Ua.AMLStandardLibraries.NodeSet2.xml` has the class.

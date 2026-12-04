@@ -235,6 +235,9 @@ public class ExportThirdPartyTests
             """);
 
         var note = Assert.Single(NodeSetExporter.NotesOf(nodeSet), n => n.Contains("'Level'"));
+        // One type definition, from the interface's own template (D27).
+        var plant = Ns(nodeSet, "http://opcfoundation.org/UA/AML/Plant");
+        Assert.Equal(["CAEXObjectType"], Targets(Node(nodeSet, $"ns={plant};s={{aaaaaaaa-1111-1111-1111-111111111111}}"), "HasTypeDefinition"));
         Assert.Contains("names a class of kind InterfaceClass, no SystemUnitClass", note);
     }
 
@@ -290,5 +293,39 @@ public class ExportThirdPartyTests
         // The UA decoder reads "True" although xs:boolean has only "true".
         Assert.Equal("True", ValueOf(nodeSet, "_Ready")!.Value);
         Assert.Equal(3, NodeSetExporter.NotesOf(nodeSet).Count);
+    }
+
+    // ── objects without a type definition (Opc2Aml fails on them) ──
+
+    private const string Untyped = """
+        <CAEXFile SchemaVersion="2.15" FileName="Untyped.aml">
+          <InstanceHierarchy Name="Plant">
+            <InternalElement Name="Pump" ID="11111111-1111-1111-1111-111111111111" RefBaseSystemUnitPath="VendorSUCLib/Pump">
+              <ExternalInterface Name="Inlet" ID="aaaaaaaa-1111-1111-1111-111111111111" RefBaseClassPath="VendorICLib/Flange" />
+              <ExternalInterface Name="Moves" ID="bbbbbbbb-2222-2222-2222-222222222222" />
+            </InternalElement>
+          </InstanceHierarchy>
+        </CAEXFile>
+        """;
+
+    [Theory]
+    [InlineData("{11111111-1111-1111-1111-111111111111}")]
+    [InlineData("{aaaaaaaa-1111-1111-1111-111111111111}")]
+    [InlineData("{bbbbbbbb-2222-2222-2222-222222222222}")]
+    public void D27_an_object_whose_class_cannot_be_resolved_is_a_CAEXObjectType(string id)
+    {
+        var nodeSet = Export(Untyped);
+        var plant = Ns(nodeSet, "http://opcfoundation.org/UA/AML/Plant");
+
+        Assert.Equal(["CAEXObjectType"], Targets(Node(nodeSet, $"ns={plant};s={id}"), "HasTypeDefinition"));
+    }
+
+    [Fact]
+    public void D27_the_notes_stay_and_compatibility_mode_leaves_the_objects_untyped()
+    {
+        Assert.Equal(2, NodeSetExporter.NotesOf(Export(Untyped)).Count);
+        var nodeSet = Export(Untyped, compat: true);
+        var plant = Ns(nodeSet, "http://opcfoundation.org/UA/AML/Plant");
+        Assert.Empty(Targets(Node(nodeSet, $"ns={plant};s={{bbbbbbbb-2222-2222-2222-222222222222}}"), "HasTypeDefinition"));
     }
 }

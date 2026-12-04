@@ -527,9 +527,21 @@ internal sealed partial class AmlUaXsltTranslator
             node.Ref("HasTypeDefinition", FormatRef(className, libNsId));
         else if (icLibName.Contains('@') && AliasTarget(icAliasName) is { } icAlias)
             node.Ref("HasTypeDefinition", icAlias);
-        // The XSLT gives the base interface itself no type definition on purpose.
-        else if (refBaseClassPath != "" && refBaseClassPath != "AutomationMLInterfaceClassLib/AutomationMLBaseInterface")
-            Unresolved(ei, refBaseClassPath, "its InterfaceClass", "it has no type definition");
+        else if (!_compat)
+        {
+            // D27: an Object needs a type definition, and Opc2Aml fails on one
+            // without. The XSLT leaves out that of the base interface itself on
+            // purpose; it is written when the document knows the class.
+            const string baseInterface = "AutomationMLInterfaceClassLib/AutomationMLBaseInterface";
+            if (refBaseClassPath == baseInterface && AliasTarget(baseInterface) is { } baseType)
+                node.Ref("HasTypeDefinition", baseType);
+            else
+            {
+                if (refBaseClassPath != "" && refBaseClassPath != baseInterface)
+                    Unresolved(ei, refBaseClassPath, "its InterfaceClass", "it is a CAEXObjectType");
+                node.Ref("HasTypeDefinition", "CAEXObjectType");
+            }
+        }
         foreach (var r in References(ei, Attr(ei, "ID"), nsId)) node.References.Add(r);
 
         // D20: a side that names an interface by its ID (CAEX 3.0) is that interface.
@@ -703,8 +715,13 @@ internal sealed partial class AmlUaXsltTranslator
                 list.Ref("HasTypeDefinition", sucAlias);
             else if (mirror != "")
                 list.Ref("IsAMLMirroredAs", FormatRef(mirror, ns));
-            else
-                Unresolved(e, path, "its SystemUnitClass", "it has no type definition");
+            else if (!_compat)
+            {
+                // D27: typed as an InternalElement without RefBaseSystemUnitPath
+                // is. An interface with such a path (MTPPy) is typed by its own template.
+                Unresolved(e, path, "its SystemUnitClass", "it is a CAEXObjectType");
+                if (L(e) == "InternalElement") list.Ref("HasTypeDefinition", "CAEXObjectType");
+            }
         }
         else if (L(e) == "InternalElement")
         {

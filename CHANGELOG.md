@@ -227,6 +227,9 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Export NodeSet wrote Objects without a type definition**, which OPC UA requires and on which Opc2Aml
+  fails: elements and interfaces whose class is in no library of the document, and interfaces without class.
+  They are now `CAEXObjectType` objects (docs/export.md, D27); the note naming them stays.
 - **Instances of a model whose URI holds no slash were neither checked nor upgraded** (`urn:…` models):
   Aml.Engine writes their type path `SUC_urn:…/Type` without brackets, and Check, Add missing Mandatory children
   and the other places that look for instances of UA types took only `[SUC_…]` paths.
