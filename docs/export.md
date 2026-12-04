@@ -151,10 +151,9 @@ indexes replaced by URIs.
 whose XSLT output (SaxonC-HE 13.0) is stored next to it; compatibility mode
 reproduces it.
 
-Beyond the tests, compatibility mode was compared with SaxonC-HE on 36 further
-AML documents (AML examples of the AutomationML association and the OPC
-Foundation, MTP manifests, AAS examples, the libraries of this workspace, up
-to 3 300 nodes): no difference.
+What is shown for the compatibility mode is shown on these sixteen documents
+(the fifteen unit tests and `Deviations.aml`); no comparison with the XSLT
+output of further documents is kept.
 
 ## Deviations from AML-UA-XSLT
 
