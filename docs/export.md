@@ -43,7 +43,7 @@ The namespace table is built as the XSLT builds it:
 
 | Index | URI | Content |
 |---|---|---|
-| 1 | `http://opcfoundation.org/UA/AML/<FileName>` | the CAEXFile node, its properties and the collection folders |
+| 1 | `http://opcfoundation.org/UA/AML/<FileName>` (without FileName: `<first library or hierarchy>.aml`, D23) | the CAEXFile node, its properties and the collection folders |
 | 2 | `http://opcfoundation.org/UA/AML/` | AML base types (`Opc.Ua.AMLBaseTypes.NodeSet2.xml`, draft of the working group) |
 | 3... | one per library named in an `ExternalReference` alias, e.g. `.../AML/AutomationMLBaseRoleClassLib` | classes used through the alias |
 | | `.../AML/AutomationMLBaseRoleClassLib`, `.../AML/AutomationMLInterfaceClassLib` | fallbacks, when the document never mentions AutomationMLBaseRole or AutomationMLBaseInterface |
@@ -367,6 +367,16 @@ class the document holds under that path; otherwise, for a library reached
 through an `ExternalReference`, an alias declared for it. A path that leads to
 no class the document knows gives no reference and a note, as D18.
 `ExportThirdPartyTests`.
+
+### D23 A document without FileName
+
+`CAEXFile/@FileName` is required, but some documents leave it empty (the five
+CAEX 2.15 libraries among the resources of Aml.Engine). The XSLT names the
+file's model `http://opcfoundation.org/UA/AML/` + FileName, which is then the
+URI of the AML base types: an importer takes the export for the base types
+and misses `CAEXObjectType`. The default names the model after the first
+InstanceHierarchy or library, `http://opcfoundation.org/UA/AML/<Name>.aml`, and
+says so in a note.
 
 ### Beyond the deviations: what a NodeSet must be
 

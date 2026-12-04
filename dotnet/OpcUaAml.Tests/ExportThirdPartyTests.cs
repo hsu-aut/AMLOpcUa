@@ -103,4 +103,37 @@ public class ExportThirdPartyTests
     {
         Assert.NotEmpty(UndeclaredAliases(Export(OwnBaseLibrary, compat: true)));
     }
+
+    // ── a library without FileName (CAEX 2.15 resources of Aml.Engine) ──
+
+    private const string NoFileName = """
+        <CAEXFile SchemaVersion="2.15" FileName="">
+          <InterfaceClassLib Name="AutomationMLInterfaceClassLib">
+            <InterfaceClass Name="AutomationMLBaseInterface" />
+          </InterfaceClassLib>
+        </CAEXFile>
+        """;
+
+    [Fact]
+    public void D23_an_empty_FileName_gives_the_file_a_model_of_its_own()
+    {
+        var nodeSet = Export(NoFileName);
+        var uris = nodeSet.Root!.Element(Ua + "NamespaceUris")!.Elements().Select(u => u.Value).ToList();
+        var models = nodeSet.Root.Element(Ua + "Models")!.Elements(Ua + "Model").Select(m => (string)m.Attribute("ModelUri")!).ToList();
+
+        // Not the URI of the AML base types, which index 2 stands for.
+        Assert.Equal("http://opcfoundation.org/UA/AML/AutomationMLInterfaceClassLib.aml", uris[0]);
+        Assert.Equal("http://opcfoundation.org/UA/AML/", uris[1]);
+        Assert.Equal(uris.Count, uris.Distinct().Count());
+        Assert.Contains(uris[0], models);
+        Assert.Contains(NodeSetExporter.NotesOf(nodeSet), n => n.Contains("FileName") && n.Contains(uris[0]));
+    }
+
+    [Fact]
+    public void D23_compatibility_mode_names_the_file_after_the_base_types_as_the_XSLT_does()
+    {
+        var uris = Export(NoFileName, compat: true).Root!.Element(Ua + "NamespaceUris")!.Elements().Select(u => u.Value).ToList();
+
+        Assert.Equal("http://opcfoundation.org/UA/AML/", uris[0]);
+    }
 }

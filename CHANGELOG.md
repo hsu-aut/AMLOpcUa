@@ -227,6 +227,10 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Export NodeSet of a document without FileName named its model like the AML base types**
+  (`http://opcfoundation.org/UA/AML/`), so a tool loading it took it for them (five CAEX 2.15 libraries of
+  Aml.Engine). Such a model is now named after the first library or InstanceHierarchy, `…/AML/<Name>.aml`,
+  and a note says so (docs/export.md, D23).
 - **Export NodeSet of a document with its own AutomationML interface class library could not be read back**:
   class paths such as `AutomationMLInterfaceClassLib/AutomationMLBaseInterface` were written as aliases the
   NodeSet never declares, and Opc2Aml stopped with "IdentifierMissing" (all four MTP manifests measured). Such a

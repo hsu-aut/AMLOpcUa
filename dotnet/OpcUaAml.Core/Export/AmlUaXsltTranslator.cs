@@ -61,6 +61,7 @@ internal sealed partial class AmlUaXsltTranslator
     }
 
     private readonly List<ImportedLibrary> _importedLibraries;
+    private readonly string _fileModelUri;
     private readonly List<string> _namespaceUris;
     private readonly List<InternalLinkSides> _internalLinks;
 
@@ -76,6 +77,7 @@ internal sealed partial class AmlUaXsltTranslator
         _publicationDate = (options.PublicationDate ?? DateTime.UtcNow).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
         _allAttributes = root.DescendantsAndSelf().SelectMany(Attributes).ToList();
         _importedLibraries = ImportedAmlLibraries();
+        _fileModelUri = FileModelUri();
         _namespaceUris = NamespaceUris();
         _internalLinks = root.Descendants().Where(e => L(e) == "InternalLink").Select(SidesOf).ToList();
     }
@@ -171,13 +173,31 @@ internal sealed partial class AmlUaXsltTranslator
     };
 
     /// <summary>
+    /// The model of the file: the AML base URI and the document's FileName(s).
+    /// D23: CAEXFile/@FileName is required, but some documents leave it empty
+    /// (the CAEX 2.15 libraries among the resources of Aml.Engine); the XSLT
+    /// then names the file after the AML base types, and an importer takes
+    /// the one for the other. The default names it after the first
+    /// InstanceHierarchy or library, "&lt;Name&gt;.aml", which no library's model
+    /// URI is, and says so in a note.
+    /// </summary>
+    private string FileModelUri()
+    {
+        var fileNames = string.Join(" ", _allAttributes.Where(a => a.Name.LocalName == "FileName").Select(a => a.Value));
+        if (_compat || fileNames.Trim() != "") return AmlUri + fileNames;
+        var first = _root.Elements().Select(e => Attr(e, "Name")).FirstOrDefault(n => n != "") ?? "Document";
+        var uri = AmlUri + RemoveSpace(first) + ".aml";
+        _notes.Add($"The document has no FileName; its own model is named '{uri}' instead of the URI of the AML base types.");
+        return uri;
+    }
+
+    /// <summary>
     /// Variable NamespaceUris: the file, the imported libraries, then every
     /// InstanceHierarchy and library of the document that is not imported.
     /// </summary>
     private List<string> NamespaceUris()
     {
-        var fileNames = string.Join(" ", _allAttributes.Where(a => a.Name.LocalName == "FileName").Select(a => a.Value));
-        var uris = new List<string> { AmlUri + fileNames };
+        var uris = new List<string> { _fileModelUri };
         foreach (var lib in _importedLibraries)
             uris.Add(lib.Name.Contains('/') ? lib.Name : AmlUri + lib.Name);
         foreach (var child in _root.Elements())
@@ -260,9 +280,8 @@ internal sealed partial class AmlUaXsltTranslator
                 new XAttribute("PublicationDate", _publicationDate),
                 baseModels));
         }
-        var fileNames = string.Join(" ", _allAttributes.Where(a => a.Name.LocalName == "FileName").Select(a => a.Value));
         var file = new XElement(Ua + "Model",
-            new XAttribute("ModelUri", AmlUri + fileNames),
+            new XAttribute("ModelUri", _fileModelUri),
             new XAttribute("Version", "0.0.0"),
             new XAttribute("PublicationDate", _publicationDate),
             baseModels);
