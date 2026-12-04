@@ -140,7 +140,44 @@ internal sealed partial class AmlUaXsltTranslator
         if (!_allAttributes.Any(a => a.Value.Contains("AutomationMLBaseInterface")))
             libs.Add(new ImportedLibrary("AutomationMLInterfaceClassLib", "Fallback: AutomationMLBaseInterface",
                 new[] { ("AutomationMLInterfaceClassLib/AutomationMLBaseInterface", "s=AutomationMLBaseInterface") }));
+        if (!_compat) AddStandardLibraries(libs);
         return libs;
+    }
+
+    private const string StandardSource = "AutomationML standard library (bundled)";
+
+    /// <summary>
+    /// D28: the XSLT adds the AutomationML base role and interface libraries
+    /// as fallbacks only when the document never mentions their base class.
+    /// A document that names a class of them by path without holding them or
+    /// reaching them through an ExternalReference (role and interface libraries
+    /// of AutomationML e.V. based on them) gets no supertype there. The default
+    /// adds such a library with an alias per class it uses, if the class is one
+    /// of nodesets/Opc.Ua.AMLStandardLibraries.NodeSet2.xml, which provides them;
+    /// D14 makes its model required. Classes without base class count as using
+    /// the base role or interface they derive from by default.
+    /// </summary>
+    private void AddStandardLibraries(List<ImportedLibrary> libs)
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in _allAttributes.Select(a => a.Value))
+        {
+            var path = value.Contains('@') ? After(value, "@") : value;
+            if (NodeSetExporter.StandardLibraryClasses.Contains(path)) used.Add(path);
+        }
+        var classes = _root.Descendants().ToList();
+        if (classes.Any(c => L(c) == "RoleClass" && c.Attribute("RefBaseClassPath") == null && Attr(c, "Name") != "AutomationMLBaseRole"))
+            used.Add("AutomationMLBaseRoleClassLib/AutomationMLBaseRole");
+        if (classes.Any(c => L(c) == "InterfaceClass" && c.Attribute("RefBaseClassPath") == null && Attr(c, "Name") != "AutomationMLBaseInterface"))
+            used.Add("AutomationMLInterfaceClassLib/AutomationMLBaseInterface");
+
+        foreach (var group in used.GroupBy(p => Before(p, "/")))
+        {
+            var held = _root.Elements().Any(e => LibraryKinds.Contains(L(e)) && Attr(e, "Name") == group.Key);
+            if (held || libs.Any(l => l.Name == group.Key)) continue;
+            libs.Add(new ImportedLibrary(group.Key, StandardSource,
+                NodeSetExporter.StandardLibraryClasses.Where(group.Contains).Select(p => (p, "s=" + LastSegment(p))).ToList()));
+        }
     }
 
     private static readonly (string Alias, string Target)[] AmlBaseAliases =
@@ -314,6 +351,19 @@ internal sealed partial class AmlUaXsltTranslator
         static XElement Alias(string alias, string target) => new(Ua + "Alias", new XAttribute("Alias", alias), target);
     }
 
+    /// <summary>
+    /// D28: a class path the document does not resolve itself, as an alias
+    /// when it names a class of a library reached through an ExternalReference
+    /// or of a bundled standard library; null otherwise, and for a path to a
+    /// class of the document of another kind than <paramref name="kind"/>.
+    /// </summary>
+    private string? ImportedTarget(string path, string kind)
+    {
+        var p = path.Contains('@') ? After(path, "@") : path;
+        if (p == "" || (GetClass(p).Class is { } found && L(found) != kind)) return null;
+        return AliasTarget(p);
+    }
+
     private HashSet<string>? _declaredAliases;
 
     /// <summary>
@@ -339,7 +389,8 @@ internal sealed partial class AmlUaXsltTranslator
         if (_declaredAliases.Contains(alias) || _extraAliases.ContainsKey(alias)) return alias;
         if (GetClass(alias).Class is { } cls && ClassKinds.Contains(L(cls)) && Attr(cls, "Name") != "")
             return $"ns={NamespaceId(cls)};s={RemoveSpace(ClassKey(cls))}";
-        var library = _importedLibraries.FirstOrDefault(l => alias.StartsWith(l.Name + "/", StringComparison.Ordinal));
+        // A bundled standard library has the classes it lists and no others (D28).
+        var library = _importedLibraries.FirstOrDefault(l => alias.StartsWith(l.Name + "/", StringComparison.Ordinal) && l.Source != StandardSource);
         if (library == null || NamespaceIdByName(library.Name) is not { Length: > 0 } nsId) return null;
         _extraAliases[alias] = $"ns={nsId};s={LastSegment(alias)}";
         return alias;

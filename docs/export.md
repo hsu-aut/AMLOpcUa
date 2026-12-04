@@ -46,7 +46,7 @@ The namespace table is built as the XSLT builds it:
 | 1 | `http://opcfoundation.org/UA/AML/<FileName>` (without FileName: `<first library or hierarchy>.aml`, D23) | the CAEXFile node, its properties and the collection folders |
 | 2 | `http://opcfoundation.org/UA/AML/` | AML base types (`Opc.Ua.AMLBaseTypes.NodeSet2.xml`, draft of the working group) |
 | 3... | one per library named in an `ExternalReference` alias, e.g. `.../AML/AutomationMLBaseRoleClassLib` | classes used through the alias |
-| | `.../AML/AutomationMLBaseRoleClassLib`, `.../AML/AutomationMLInterfaceClassLib` | fallbacks, when the document never mentions AutomationMLBaseRole or AutomationMLBaseInterface |
+| | `.../AML/AutomationMLBaseRoleClassLib`, `.../AML/AutomationMLInterfaceClassLib` | fallbacks, when the document never mentions AutomationMLBaseRole or AutomationMLBaseInterface; by default also when it names classes of them without holding them (D28) |
 | then | `http://opcfoundation.org/UA/AML/<Name>` | one per InstanceHierarchy and library of the document, in document order |
 
 Aliases name the UA base types and reference types, the AML base types
@@ -434,6 +434,26 @@ note stays. The draft base types have no own type for interfaces
 (`AutomationMLBaseInterface` is commented out there). Mirror objects keep
 `IsAMLMirroredAs` alone, as in the XSLT. `ExportThirdPartyTests`.
 
+### D28 Classes of the AutomationML standard libraries
+
+The XSLT adds the AutomationML base role and interface libraries as fallbacks
+only when the document never mentions `AutomationMLBaseRole` or
+`AutomationMLBaseInterface`. Libraries built on them (the communication and
+AAS libraries of AutomationML e.V., the BPR libraries of Aml.Engine) name their
+base classes by path without holding them or an `ExternalReference`, so their
+classes got no supertype (D18). By default such a library is added when the
+document names one of its classes (a path, also after `Alias@`, or a RoleClass
+or InterfaceClass without base class) and neither holds a library of that name
+nor reaches one through an `ExternalReference`. It gets an alias for each class
+used, in the namespace `http://opcfoundation.org/UA/AML/<library>`, and D14
+makes the model required. Only the 22 classes of
+`nodesets/Opc.Ua.AMLStandardLibraries.NodeSet2.xml` count, the export of
+`1_AMLBaseLibraries.aml` (`D28_the_classes_known_are_those_of_the_bundled_NodeSet`
+keeps the list in step); any other path in those libraries stays a note.
+Measured on the five R2-9 documents with the 41 objects whose kind could not
+be derived: classes without supertype went from 36 to 2 (both name a BPR
+library, which is not bundled). `ExportThirdPartyTests`.
+
 ### Beyond the deviations: what a NodeSet must be
 
 Three things the XSLT produces that are not a matter of taste, because the OPC
@@ -450,11 +470,10 @@ stack.
 
 - Classes referenced but not contained in the document are only known through
   `ExternalReference` aliases; there is no library catalog as for the import.
-- A class path into one of the AutomationML standard libraries the document
-  does not hold, while it mentions the base class elsewhere, gets no supertype
-  (D18, D22), although `Opc.Ua.AMLStandardLibraries.NodeSet2.xml` has the class.
-  The XSLT adds that library only when the document never mentions the base
-  class.
+- Only the classes of `Opc.Ua.AMLStandardLibraries.NodeSet2.xml` are known
+  without the document (D28). A path into another library the document does
+  not hold, such as the BPR libraries (`AutomationMLBPRRoleClassLib/ExternalData`),
+  still gives no supertype or type (D18, D25).
 - Libraries are known by name, as AML paths name them; two libraries of one
   name in a document (which CAEX does not allow) are searched together.
 - The export reads the CAEX XML. An `.amlx` container is read through

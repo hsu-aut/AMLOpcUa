@@ -227,6 +227,11 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Export NodeSet left classes without supertype that derive from the AutomationML base role or interface
+  classes** when the document names them without holding them (the communication and AAS libraries of
+  AutomationML e.V.: 36 classes in five libraries). Such a class now derives from the class of the bundled
+  AutomationML standard libraries, whose model the NodeSet requires (docs/export.md, D28); 2 classes of a BPR
+  library that is not bundled remain.
 - **Export NodeSet wrote Objects without a type definition**, which OPC UA requires and on which Opc2Aml
   fails: elements and interfaces whose class is in no library of the document, and interfaces without class.
   They are now `CAEXObjectType` objects (docs/export.md, D27); the note naming them stays.

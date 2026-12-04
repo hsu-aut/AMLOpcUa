@@ -27,6 +27,13 @@ public class ExportThirdPartyTests
             .Where(r => (string?)r.Attribute("ReferenceType") == referenceType && ((string?)r.Attribute("IsForward") != "false") == forward)
             .Select(r => r.Value).ToList();
 
+    /// <summary>The targets with aliases replaced by the NodeIds they stand for.</summary>
+    private static List<string> Resolved(XDocument nodeSet, XElement node, string referenceType, bool forward = true)
+    {
+        var aliases = nodeSet.Root!.Element(Ua + "Aliases")!.Elements().ToDictionary(a => (string)a.Attribute("Alias")!, a => a.Value);
+        return Targets(node, referenceType, forward).Select(t => aliases.GetValueOrDefault(t, t)).ToList();
+    }
+
     /// <summary>
     /// Reference targets, DataTypes and ParentNodeIds that are neither a
     /// NodeId nor a declared alias. Opc2Aml stops at the first with
@@ -327,5 +334,83 @@ public class ExportThirdPartyTests
         var nodeSet = Export(Untyped, compat: true);
         var plant = Ns(nodeSet, "http://opcfoundation.org/UA/AML/Plant");
         Assert.Empty(Targets(Node(nodeSet, $"ns={plant};s={{bbbbbbbb-2222-2222-2222-222222222222}}"), "HasTypeDefinition"));
+    }
+
+    // ── paths into the AutomationML standard libraries, which the document does not hold ──
+
+    private const string StandardPaths = """
+        <CAEXFile SchemaVersion="2.15" FileName="Standard.aml">
+          <InstanceHierarchy Name="Plant">
+            <InternalElement Name="Robot" ID="11111111-1111-1111-1111-111111111111">
+              <ExternalInterface Name="Any" ID="aaaaaaaa-1111-1111-1111-111111111111" RefBaseClassPath="AutomationMLInterfaceClassLib/AutomationMLBaseInterface" />
+              <SupportedRoleClass RefRoleClassPath="AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Resource" />
+            </InternalElement>
+          </InstanceHierarchy>
+          <InterfaceClassLib Name="MyInterfaces">
+            <InterfaceClass Name="Endpoint" RefBaseClassPath="AutomationMLInterfaceClassLib/AutomationMLBaseInterface/Communication" />
+            <InterfaceClass Name="Plain" />
+          </InterfaceClassLib>
+          <RoleClassLib Name="MyRoles">
+            <RoleClass Name="Device" RefBaseClassPath="AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Resource" />
+            <RoleClass Name="Odd" RefBaseClassPath="AutomationMLBaseRoleClassLib/AutomationMLBaseRole/NoSuchRole" />
+          </RoleClassLib>
+        </CAEXFile>
+        """;
+
+    private const string Aml = "http://opcfoundation.org/UA/AML/";
+
+    [Theory]
+    [InlineData("MyRoles", "Device", "AutomationMLBaseRoleClassLib", "Resource")]
+    [InlineData("MyInterfaces", "Endpoint", "AutomationMLInterfaceClassLib", "Communication")]
+    [InlineData("MyInterfaces", "Plain", "AutomationMLInterfaceClassLib", "AutomationMLBaseInterface")]
+    public void D28_a_base_class_of_a_standard_library_the_document_does_not_hold_is_the_bundled_one(string lib, string cls, string standardLib, string baseClass)
+    {
+        var nodeSet = Export(StandardPaths);
+
+        Assert.Equal([$"ns={Ns(nodeSet, Aml + standardLib)};s={baseClass}"], Resolved(nodeSet, Node(nodeSet, $"ns={Ns(nodeSet, Aml + lib)};s={cls}"), "HasSubtype", forward: false));
+    }
+
+    [Fact]
+    public void D28_roles_and_interfaces_of_the_standard_libraries_resolve_and_the_models_are_required()
+    {
+        var nodeSet = Export(StandardPaths);
+        var plant = Ns(nodeSet, Aml + "Plant");
+        var roles = Ns(nodeSet, Aml + "AutomationMLBaseRoleClassLib");
+        var interfaces = Ns(nodeSet, Aml + "AutomationMLInterfaceClassLib");
+
+        Assert.Equal([$"ns={roles};s=Resource"], Resolved(nodeSet, Node(nodeSet, $"ns={plant};s={{11111111-1111-1111-1111-111111111111}}"), "HasAMLRoleReference"));
+        Assert.Equal([$"ns={interfaces};s=AutomationMLBaseInterface"], Resolved(nodeSet, Node(nodeSet, $"ns={plant};s={{aaaaaaaa-1111-1111-1111-111111111111}}"), "HasTypeDefinition"));
+        var required = nodeSet.Root!.Element(Ua + "Models")!.Descendants(Ua + "RequiredModel").Select(m => (string)m.Attribute("ModelUri")!).ToHashSet();
+        Assert.Contains(Aml + "AutomationMLBaseRoleClassLib", required);
+        Assert.Contains(Aml + "AutomationMLInterfaceClassLib", required);
+        Assert.Empty(UndeclaredAliases(nodeSet));
+        // A class the bundled library does not have stays a note.
+        Assert.Contains("NoSuchRole", Assert.Single(NodeSetExporter.NotesOf(nodeSet)));
+    }
+
+    [Fact]
+    public void D28_the_classes_known_are_those_of_the_bundled_NodeSet()
+    {
+        var bundled = XDocument.Load(Path.Combine(OpcUaAml.NodeSets.NodeSetCatalog.BundledFolder, "Opc.Ua.AMLStandardLibraries.NodeSet2.xml"));
+        var uris = bundled.Root!.Element(Ua + "NamespaceUris")!.Elements().Select(u => u.Value).ToList();
+        var inBundle = bundled.Root.Elements(Ua + "UAObjectType")
+            .Select(t => (string)t.Attribute("NodeId")!)
+            .Select(id => (Lib: uris[int.Parse(id[3..id.IndexOf(';')]) - 1][Aml.Length..], Class: id[(id.IndexOf(";s=") + 3)..]))
+            .OrderBy(x => x).ToList();
+
+        var known = AmlStandardLibrariesForTests().OrderBy(x => x).ToList();
+
+        Assert.Equal(inBundle, known);
+    }
+
+    private static IEnumerable<(string Lib, string Class)> AmlStandardLibrariesForTests() =>
+        OpcUaAml.Export.NodeSetExporter.StandardLibraryClasses.Select(p => (p[..p.IndexOf('/')], p[(p.LastIndexOf('/') + 1)..]));
+
+    [Fact]
+    public void D28_compatibility_mode_leaves_the_base_class_as_the_XSLT_does()
+    {
+        var uris = Export(StandardPaths, compat: true).Root!.Element(Ua + "NamespaceUris")!.Elements().Select(u => u.Value).ToList();
+
+        Assert.DoesNotContain(Aml + "AutomationMLBaseRoleClassLib", uris);
     }
 }

@@ -211,6 +211,11 @@ internal sealed partial class AmlUaXsltTranslator
             // supertype the class is at least a class.
             var libNs = NamespaceIdByName(PathLib(basePath));
             var baseName = RemoveSpace(baseClass.Class != null ? ClassKey(baseClass.Class) : baseClass.Name);
+            if (!_compat && (libNs == "" || baseName == "") && ImportedTarget(basePath, L(cls)) is { } imported)
+            {
+                node.Ref("HasSubtype", imported, forward: false);
+                return node.References.Concat(References(cls, ObjectName(cls, cls), nsId));
+            }
             if (!_compat && (libNs == "" || baseName == ""))
             {
                 _notes.Add($"{L(cls)} '{name}': its base class '{basePath}' is in no library of this document, so it has no supertype.");

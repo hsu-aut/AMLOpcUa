@@ -353,8 +353,13 @@ internal sealed partial class AmlUaXsltTranslator
             node.Ref("HasTypeDefinition", $"ns={NamespaceIdByName(AmlUri)};i=3002");
         else
         {
-            node.Ref("HasTypeDefinition", "AMLBaseVariableType");
-            if (refAttributeType != "") Unresolved(attribute, refAttributeType, "its AttributeType", "it is an AMLBaseVariableType");
+            if (refAttributeType != "" && !_compat && ImportedTarget(refAttributeType, "AttributeType") is { } imported)
+                node.Ref("HasTypeDefinition", imported);
+            else
+            {
+                node.Ref("HasTypeDefinition", "AMLBaseVariableType");
+                if (refAttributeType != "") Unresolved(attribute, refAttributeType, "its AttributeType", "it is an AMLBaseVariableType");
+            }
         }
         foreach (var r in References(attribute, objectId + "_" + name, nsId)) node.References.Add(r);
         // D15: DIN SPEC 16592 maps Attribute.Unit to a Property "Unit", which
@@ -533,7 +538,7 @@ internal sealed partial class AmlUaXsltTranslator
             // without. The XSLT leaves out that of the base interface itself on
             // purpose; it is written when the document knows the class.
             const string baseInterface = "AutomationMLInterfaceClassLib/AutomationMLBaseInterface";
-            if (refBaseClassPath == baseInterface && AliasTarget(baseInterface) is { } baseType)
+            if (refBaseClassPath != "" && ImportedTarget(refBaseClassPath, "InterfaceClass") is { } baseType)
                 node.Ref("HasTypeDefinition", baseType);
             else
             {
@@ -719,8 +724,13 @@ internal sealed partial class AmlUaXsltTranslator
             {
                 // D27: typed as an InternalElement without RefBaseSystemUnitPath
                 // is. An interface with such a path (MTPPy) is typed by its own template.
-                Unresolved(e, path, "its SystemUnitClass", "it is a CAEXObjectType");
-                if (L(e) == "InternalElement") list.Ref("HasTypeDefinition", "CAEXObjectType");
+                if (ImportedTarget(path, "SystemUnitClass") is { } imported && L(e) == "InternalElement")
+                    list.Ref("HasTypeDefinition", imported);
+                else
+                {
+                    Unresolved(e, path, "its SystemUnitClass", "it is a CAEXObjectType");
+                    if (L(e) == "InternalElement") list.Ref("HasTypeDefinition", "CAEXObjectType");
+                }
             }
         }
         else if (L(e) == "InternalElement")
@@ -754,7 +764,11 @@ internal sealed partial class AmlUaXsltTranslator
             }
             else if ((refRole ?? refBase) is { Length: > 0 } rolePath && rolePath != baseRole)
             {
-                Unresolved(e, rolePath, "its role class", "the role reference is left out");
+                if (!_compat && ImportedTarget(rolePath, "RoleClass") is { } imported)
+                {
+                    if (roleTargets.Add(imported)) list.Ref("HasAMLRoleReference", imported);
+                }
+                else Unresolved(e, rolePath, "its role class", "the role reference is left out");
             }
         }
 

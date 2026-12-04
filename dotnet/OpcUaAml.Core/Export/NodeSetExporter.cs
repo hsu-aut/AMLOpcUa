@@ -121,6 +121,36 @@ public static class NodeSetExporter
     /// </summary>
     public static IReadOnlyList<string> NotesOf(XDocument nodeSet) => nodeSet.Annotation<ExportNotes>()?.Notes ?? [];
 
+    /// <summary>
+    /// The classes of the AutomationML standard libraries in
+    /// nodesets/Opc.Ua.AMLStandardLibraries.NodeSet2.xml, by CAEX path (D28).
+    /// </summary>
+    internal static readonly string[] StandardLibraryClasses =
+    [
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface",
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface/Order",
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface/PortConnector",
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface/InterlockingConnector",
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface/PPRConnector",
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface/ExternalDataConnector",
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface/ExternalDataConnector/COLLADAInterface",
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface/ExternalDataConnector/PLCopenXMLInterface",
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface/Communication",
+        "AutomationMLInterfaceClassLib/AutomationMLBaseInterface/Communication/SignalInterface",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Group",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Facet",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Port",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Resource",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Product",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Process",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Structure",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Structure/ProductStructure",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Structure/ProcessStructure",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/Structure/ResourceStructure",
+        "AutomationMLBaseRoleClassLib/AutomationMLBaseRole/PropertySet",
+    ];
+
     /// <summary>The notes of one export, kept as an annotation of the NodeSet it returned.</summary>
     internal sealed record ExportNotes(IReadOnlyList<string> Notes);
 
