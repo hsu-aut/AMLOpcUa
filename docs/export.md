@@ -342,6 +342,15 @@ ExternalInterface is taken as that interface, and `HasAMLInternalLink` leads
 from one interface to exactly the other; a side of the 2.15 form is split as
 before. `ExportInternalLinkTests`.
 
+### D21 InternalLink sides in brackets
+
+CAEX 2.15 allows each part of a side in brackets, `[element ID]:[interface name]`,
+so that an ID or a name may hold a colon. The RobotCell example of
+AutomationML e.V. writes all its 18 links so. The XSLT splits at the first
+colon and keeps the brackets, finds no element of that ID and drops every such
+link without a word. The default removes the brackets of either part.
+`ExportInternalLinkTests`; found in measurement R2-9.
+
 ### Beyond the deviations: what a NodeSet must be
 
 Three things the XSLT produces that are not a matter of taste, because the OPC

@@ -634,11 +634,34 @@ internal sealed partial class AmlUaXsltTranslator
     {
         var sides = InternalLinkSides.Of(link);
         if (_compat) return sides;
+        var (parentA, interfaceA) = SplitSide(Attr(link, "RefPartnerSideA"));
+        var (parentB, interfaceB) = SplitSide(Attr(link, "RefPartnerSideB"));
         return sides with
         {
+            ParentSideA = parentA, InterfaceSideA = interfaceA,
+            ParentSideB = parentB, InterfaceSideB = interfaceB,
             InterfaceA = InterfaceById(Attr(link, "RefPartnerSideA")),
             InterfaceB = InterfaceById(Attr(link, "RefPartnerSideB")),
         };
+    }
+
+    /// <summary>
+    /// D21: a side of the 2.15 form split into element ID and interface name.
+    /// CAEX allows each part in brackets, "[ID]:[name]", so that an ID or a
+    /// name may hold a colon; the RobotCell example of AutomationML e.V. writes
+    /// every link so. The XSLT splits at the first colon and keeps the
+    /// brackets, so it finds no element and drops the link.
+    /// </summary>
+    private static (string Parent, string Interface) SplitSide(string side)
+    {
+        if (side.StartsWith('['))
+        {
+            var end = side.IndexOf("]:", StringComparison.Ordinal);
+            if (end > 0) return (side[1..end], Unbracket(side[(end + 2)..]));
+        }
+        return (Before(side, ":"), Unbracket(After(side, ":")));
+
+        static string Unbracket(string s) => s.Length >= 2 && s[0] == '[' && s[^1] == ']' ? s[1..^1] : s;
     }
 
     private Dictionary<string, XElement>? _interfacesById;

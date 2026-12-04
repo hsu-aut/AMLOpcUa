@@ -227,6 +227,9 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Export NodeSet dropped InternalLinks whose sides are written in brackets**, `[element ID]:[interface]`, as
+  CAEX 2.15 allows: all 18 links of the RobotCell example of AutomationML e.V. were lost. Such a side is now read
+  without its brackets (docs/export.md, D21); the compatibility mode drops it as the stylesheets do.
 - **Instances made with New instance… were left out of Export NodeSet** (an imported model, as it was) unless
   they stood at the top of `IH_<model>`: the plugin proposes `OpcUaInstances`, and none of 617 instances made
   there came back. An element without a NodeId whose type is one of the exported model's is now written from any
