@@ -13,7 +13,11 @@ using System.Xml.Linq;
 
 namespace OpcUaAml.ModelDesign;
 
-public sealed class ModelCompilerException(string message) : Exception(message);
+public sealed class ModelCompilerException(string message, string? output = null) : Exception(message)
+{
+    /// <summary>Everything the compiler wrote when it ran; the message holds only its last lines.</summary>
+    public string? Output { get; } = output;
+}
 
 public sealed class CompileOptions
 {
@@ -120,14 +124,33 @@ public static class ModelCompilerTool
             CreateNoWindow = true,
             WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(designPath)) ?? Environment.CurrentDirectory,
         };
-        start.ArgumentList.Add("compile");
-        start.ArgumentList.Add("-d2");
-        start.ArgumentList.Add(Path.GetFullPath(designPath));
-        foreach (var included in Includes(designPath, options))
+        var includes = Includes(designPath, options);
+        // The compiler opens every file it reads with File.Open(FileMode.Open): read and write access,
+        // no sharing. A required NodeSet another process read at the same time (round trips side by
+        // side, all reading DI) made it fail at random, with exit code 0 and no NodeSet. It reads
+        // copies of its own.
+        var copies = Directory.CreateTempSubdirectory("opcuaaml-mc-in-");
+        try
         {
+            start.ArgumentList.Add("compile");
             start.ArgumentList.Add("-d2");
-            start.ArgumentList.Add(included);
+            start.ArgumentList.Add(Path.GetFullPath(designPath));
+            foreach (var included in await PrivateCopiesAsync(includes, copies.FullName, cancellationToken).ConfigureAwait(false))
+            {
+                start.ArgumentList.Add("-d2");
+                start.ArgumentList.Add(included);
+            }
+            return await RunCompilerAsync(start, designPath, outputFolder, options, identifiers, given, generate, started, cancellationToken).ConfigureAwait(false);
         }
+        finally
+        {
+            try { copies.Delete(true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static async Task<CompileResult> RunCompilerAsync(ProcessStartInfo start, string designPath, string outputFolder,
+        CompileOptions options, string identifiers, string? given, bool generate, DateTime started, CancellationToken cancellationToken)
+    {
         start.ArgumentList.Add(generate ? "-cg" : "-c");
         start.ArgumentList.Add(Path.GetFullPath(identifiers));
         start.ArgumentList.Add("-o2");
@@ -145,7 +168,7 @@ public static class ModelCompilerTool
 
         var (exitCode, output) = await RunAsync(start, options.Timeout, cancellationToken).ConfigureAwait(false);
         if (exitCode != 0)
-            throw new ModelCompilerException($"The ModelCompiler failed (exit code {exitCode}).\n{Tail(output)}");
+            throw new ModelCompilerException($"The ModelCompiler failed (exit code {exitCode}).\n{Tail(output)}", output);
 
         // What this run wrote, by the time it was written: a folder used before
         // holds older files of the same name, and the newest is ours.
@@ -154,7 +177,7 @@ public static class ModelCompilerTool
             .OrderByDescending(File.GetLastWriteTimeUtc)
             .FirstOrDefault();
         if (nodeSet is null)
-            throw new ModelCompilerException($"The ModelCompiler wrote no NodeSet into '{outputFolder}'.\n{Tail(output)}");
+            throw new ModelCompilerException($"The ModelCompiler wrote no NodeSet into '{outputFolder}'.\n{Tail(output)}", output);
         return new CompileResult(nodeSet, written, output);
     }
 
@@ -260,10 +283,11 @@ public static class ModelCompilerTool
         {
             Kill(process);
             // What it said before it was stopped is the only clue to where it hung.
-            string said;
-            lock (output) said = Tail(output.ToString(), 6);
+            string all;
+            lock (output) all = output.ToString();
+            var said = Tail(all, 6);
             throw new ModelCompilerException($"The ModelCompiler did not finish within {timeout.TotalMinutes:0} minutes."
-                                             + (said.Length > 0 ? $"\n{said}" : ""));
+                                             + (said.Length > 0 ? $"\n{said}" : ""), all);
         }
         catch (OperationCanceledException)
         {
@@ -326,6 +350,35 @@ public static class ModelCompilerTool
             // As above.
         }
         return highest == 0 ? null : highest + 1;
+    }
+
+    /// <summary>
+    /// Each file copied into a folder of its own below <paramref name="root"/>, under its own name.
+    /// The copy reads with sharing; a compiler of another process (an older build) may still hold
+    /// a file for a moment, so a refused copy is tried again.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> PrivateCopiesAsync(IReadOnlyList<string> files, string root, CancellationToken cancellationToken)
+    {
+        var copies = new List<string>();
+        for (var i = 0; i < files.Count; i++)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, i.ToString(CultureInfo.InvariantCulture))).FullName;
+            var copy = Path.Combine(folder, Path.GetFileName(files[i]));
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.Copy(files[i], copy, overwrite: true);
+                    break;
+                }
+                catch (IOException) when (attempt < 10 && File.Exists(files[i]))
+                {
+                    await Task.Delay(100 * attempt, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            copies.Add(copy);
+        }
+        return copies;
     }
 
     private static List<string> Files(string folder) =>

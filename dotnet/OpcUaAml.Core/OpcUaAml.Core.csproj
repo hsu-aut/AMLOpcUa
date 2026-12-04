@@ -30,6 +30,8 @@
          needs the base model, and DI is required by most companion specs. -->
     <None Include="..\..\nodesets\*.xml" Link="nodesets\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
+    <!-- The schema the round trip's load check validates against (UA-Nodeset 4b79bcf, 1.05.04). -->
+    <None Include="..\..\schema\UANodeSet.xsd" Link="schema\UANodeSet.xsd" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

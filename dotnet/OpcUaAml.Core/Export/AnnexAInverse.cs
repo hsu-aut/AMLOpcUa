@@ -43,6 +43,14 @@ public sealed class AnnexAInverseOptions
     /// <summary>Model version and publication date; from the libraries when not given.</summary>
     public string? Version { get; init; }
     public DateTime? PublicationDate { get; init; }
+
+    /// <summary>
+    /// Take the XML encodings of the bundled models' structures (UA base model,
+    /// DI) from the bundled NodeSets, so values of those structures can be
+    /// written. Off, nothing is read from a NodeSet: for measuring UA and DI
+    /// themselves, where the bundled file is the original.
+    /// </summary>
+    public bool UseBundledEncodings { get; init; } = true;
 }
 
 public static partial class AnnexAInverse
@@ -50,7 +58,18 @@ public static partial class AnnexAInverse
     private static readonly XNamespace Ua = NodeSetExporter.UaNodeSetNamespace;
     private static readonly XNamespace Types = NodeSetExporter.UaTypesNamespace;
     private const string UaUri = "http://opcfoundation.org/UA/";
-    private const string MethodClass = "[SUC_OpcAmlMetaModel]/[UaMethodNodeClass]";
+    private const string MethodClass = "SUC_OpcAmlMetaModel/UaMethodNodeClass";
+
+    /// <summary>
+    /// Whether a class path names the method class. Opc2Aml writes it with
+    /// brackets in the classes ("[SUC_OpcAmlMetaModel]/[UaMethodNodeClass]")
+    /// and without in the instance hierarchy.
+    /// </summary>
+    private static bool IsMethodClass(string? path) => path != null && PathKey(path) == MethodClass;
+
+    /// <summary>"[Lib]/[A]/[B]" or "Lib/A/B" → "Lib/A/B".</summary>
+    private static string PathKey(string path) =>
+        path.StartsWith('[') ? string.Join("/", path.Trim('[', ']').Split("]/[", StringSplitOptions.None)) : path;
 
     private static readonly Dictionary<string, uint> ModellingRules = new()
     {
@@ -117,12 +136,19 @@ public static partial class AnnexAInverse
         return result;
     });
 
-    /// <summary>The NodeIds of all nodes an Annex A document carries as elements or classes.</summary>
+    /// <summary>
+    /// The NodeIds of all nodes an Annex A document carries as elements or
+    /// classes, written as the comparison writes them: those of the base model
+    /// bare ("i=85"), as the other sets here.
+    /// </summary>
     public static IReadOnlySet<string> NodeIdsIn(XElement caexRoot) =>
         caexRoot.DescendantsAndSelf()
             .Where(e => e.Name.LocalName is "InternalElement" or "SystemUnitClass" or "AttributeType" or "InterfaceClass" or "RoleClass")
-            .Select(Writer.NodeIdOf).Where(id => id != null).Select(id => id!.ToString())
+            .Select(Writer.NodeIdOf).Where(id => id != null).Select(id => Compared(id!))
             .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>A NodeId as NodeSetComparer writes it: the base model's without its namespace.</summary>
+    private static string Compared(UaNodeAddress id) => id.NamespaceUri == UaUri ? id.ToString()[(UaUri.Length + 5)..] : id.ToString();
 
     /// <summary>
     /// The references an Annex A document carries at all, as "node|referenceType"
@@ -167,7 +193,9 @@ public static partial class AnnexAInverse
         foreach (var value in caexRoot.Descendants(caex + "Attribute").Where(a => (string?)a.Attribute("Name") == "Value"))
         {
             if (value.Parent == null || value.Parent.Name.LocalName is "Attribute") continue;
-            if (!value.Elements(caex + "Value").Any(v => v.Value.Length > 0) && !value.Elements(caex + "Attribute").Any()) continue;
+            // Fields, items or a locale count when a value is below them; the bare fields
+            // Opc2Aml writes for a structure variable without a value carry none.
+            if (!value.Elements(caex + "Value").Any(v => v.Value.Length > 0) && !value.Elements(caex + "Attribute").Descendants(caex + "Value").Any()) continue;
             if (Writer.NodeIdOf(value.Parent) is { } id)
                 result.Add(id.NamespaceUri == UaUri ? id.ToString()[(UaUri.Length + 5)..] : id.ToString());
         }
@@ -229,6 +257,7 @@ public static partial class AnnexAInverse
         private readonly HashSet<string> _used = new(StringComparer.Ordinal);
         private readonly Dictionary<string, UaNodeAddress> _xmlEncoding = new(StringComparer.Ordinal);
         private readonly List<string> _notes = new();
+        private Dictionary<string, string>? _aliasNames;
         private uint _next;
 
         /// <summary>What the export left out of the document, one sentence each.</summary>
@@ -264,10 +293,7 @@ public static partial class AnnexAInverse
         private XElement? Resolve(string? path)
         {
             if (string.IsNullOrEmpty(path)) return null;
-            var key = path.StartsWith('[')
-                ? string.Join("/", path.Trim('[', ']').Split("]/[", StringSplitOptions.None))
-                : path;
-            return _byPath.GetValueOrDefault(key);
+            return _byPath.GetValueOrDefault(PathKey(path));
         }
 
         // ── NodeIds ─────────────────────────────────────────────────────────
@@ -354,8 +380,14 @@ public static partial class AnnexAInverse
 
         /// <summary>
         /// The declarations below a type and its supertypes, at any depth, by
-        /// NodeId: the first element that carries it, which is where Opc2Aml
-        /// wrote the node itself before repeating it below typed children.
+        /// NodeId: the element where Opc2Aml wrote the node itself. The copies it
+        /// repeats below a typed child are left out: a child that is a copy of a
+        /// declaration of its holder's type, with everything below it. Two types
+        /// may hold each other (Robotics: AxisType a PowerTrainType, PowerTrainType
+        /// an AxisType); taking every descendant, the copy of a declaration of the
+        /// one inside the other was taken for the declaration, and the real one
+        /// was dropped as a copy. While a type is being collected, what it has so
+        /// far answers for it; its direct children come first.
         /// </summary>
         private Dictionary<string, XElement> DeclarationsOf(XElement type)
         {
@@ -364,9 +396,21 @@ public static partial class AnnexAInverse
             _declarations[type] = result;
             var seen = new HashSet<XElement>();
             for (var t = type; t != null && seen.Add(t); t = Resolve((string?)t.Attribute("RefBaseClassPath")))
-                foreach (var e in t.Descendants(_caex + "InternalElement"))
-                    if (NodeIdOf(e) is { } id) result.TryAdd(id.ToString(), e);
+                OwnDeclarations(t, null, result);
             return result;
+        }
+
+        private void OwnDeclarations(XElement parent, XElement? parentType, Dictionary<string, XElement> result)
+        {
+            var own = new List<XElement>();
+            foreach (var child in parent.Elements(_caex + "InternalElement"))
+            {
+                if (IsCopy(child, parentType)) continue;
+                own.Add(child);
+                if (NodeIdOf(child) is { } id) result.TryAdd(id.ToString(), child);
+            }
+            foreach (var child in own)
+                OwnDeclarations(child, Resolve((string?)child.Attribute("RefBaseSystemUnitPath")), result);
         }
 
         /// <summary>
@@ -464,6 +508,7 @@ public static partial class AnnexAInverse
             var node = new XElement(Ua + nodeClass,
                 new XAttribute("NodeId", Text(id)),
                 new XAttribute("BrowseName", index == 0 ? browseName : $"{index}:{browseName}"),
+                _deriveSymbolicNames ? SymbolicName(browseName) : null,
                 new XElement(Ua + "DisplayName", browseName),
                 new XElement(Ua + "References"));
             _nodes[key] = node;
@@ -471,6 +516,23 @@ public static partial class AnnexAInverse
             _used.Add(key);
             return node;
         }
+
+        // Off in the null round trip, which copies the SymbolicNames a NodeSet has.
+        private bool _deriveSymbolicNames = true;
+
+        /// <summary>
+        /// A SymbolicName for a BrowseName that is no identifier because it starts
+        /// with a digit (Pumps: 1XPhase, IRDI: 0112/2///61987#ABA827#003): "S" before
+        /// it and "_" for every character an identifier cannot hold, as the models
+        /// of the OPC Foundation write it (S1XPhase, S0112_2___61987_ABA827_003).
+        /// Annex A carries no SymbolicName; this one is derived, not carried back.
+        /// Without it the ModelCompiler derives one of its own and gives 1XPhase
+        /// and 2XPhase the same.
+        /// </summary>
+        private static XAttribute? SymbolicName(string browseName) =>
+            browseName.Length > 0 && char.IsAsciiDigit(browseName[0])
+                ? new XAttribute("SymbolicName", "S" + new string(browseName.Select(c => char.IsAsciiLetterOrDigit(c) || c == '_' ? c : '_').ToArray()))
+                : null;
 
         private void Reference(XElement from, UaNodeAddress type, UaNodeAddress to, bool forward = true)
         {
@@ -504,7 +566,7 @@ public static partial class AnnexAInverse
                 foreach (var e in ih.Elements(_caex + "InternalElement")) Instance(e, null, null, null, Name(ih), Name(e), own);
             }
             foreach (var type in suc?.Descendants(_caex + "SystemUnitClass") ?? Enumerable.Empty<XElement>()) Links(type);
-            foreach (var ih in _root.Elements(_caex + "InstanceHierarchy")) Links(ih);
+            foreach (var ih in _root.Elements(_caex + "InstanceHierarchy")) Links(ih, hierarchical: true);
             foreach (var (from, type, listed, element, forward, renewed) in _listed)
             {
                 // An element listed by ID counts when it was written.
@@ -513,6 +575,8 @@ public static partial class AnnexAInverse
                 if (_nodes.TryGetValue(from.ToString(), out var fromNode)) Reference(fromNode, type, to, forward);
                 if (_nodes.TryGetValue(to.ToString(), out var toNode)) Reference(toNode, type, from, !forward);
             }
+
+            ParentNodeIds();
 
             if (_order.Count == 0)
                 throw new ArgumentException($"The document holds no types or instances of '{_ns}'.");
@@ -526,7 +590,7 @@ public static partial class AnnexAInverse
             var (version, date) = LibraryInfo(_ns);
             if ((_options.Version ?? version) is { } v) model.Add(new XAttribute("Version", v));
             if ((_options.PublicationDate ?? date) is { } d) model.Add(new XAttribute("PublicationDate", d.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)));
-            foreach (var uri in new[] { UaUri }.Concat(_table.Skip(1)))
+            foreach (var uri in RequiredModels())
             {
                 var required = new XElement(Ua + "RequiredModel", new XAttribute("ModelUri", uri));
                 var (rv, rd) = LibraryInfo(uri);
@@ -555,7 +619,8 @@ public static partial class AnnexAInverse
         /// </summary>
         private XElement? Aliases()
         {
-            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+            var names = _aliasNames ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            if (_aliasNames == null)
             foreach (var (path, element) in _byPath)
             {
                 if (!(path.StartsWith("ICL_" + UaUri + "/", StringComparison.Ordinal) || path.StartsWith("ATL_" + UaUri + "/", StringComparison.Ordinal))) continue;
@@ -582,6 +647,67 @@ public static partial class AnnexAInverse
             return used.Count == 0 ? null : new XElement(Ua + "Aliases", used.Select(a => new XElement(Ua + "Alias", new XAttribute("Alias", a.Key), a.Value)));
         }
 
+        /// <summary>
+        /// The models this one requires, each after the models it requires. Annex A
+        /// keeps no RequiredModel list, but Opc2Aml converts a model together with
+        /// every model it requires and writes their libraries in the order it
+        /// processes the models: by the number of models each requires, so each
+        /// after its own. Those before the model's own libraries are the ones it
+        /// requires; the UA base model comes first, then models of instances only. A namespace the written nodes
+        /// use without a library in the document is added at the end. Before, the
+        /// list held only the namespaces of the written nodes, in the order they
+        /// were met (Extrusion_v2 Corrugator: HaulOff, without DI and Machinery,
+        /// which the ModelCompiler then met after HaulOff).
+        /// </summary>
+        private List<string> RequiredModels()
+        {
+            var order = LibraryOrder();
+            var own = order.IndexOf(_ns);
+            var result = new List<string> { UaUri };
+            // A model of instances only (the IRDI dictionary, which PADIM requires) has no
+            // libraries; Opc2Aml writes its nodes into the instance hierarchy. Such a model
+            // defines no types and requires the base model only, so it comes right after it.
+            foreach (var uri in _root.Elements(_caex + "InstanceHierarchy").SelectMany(ih => ih.Descendants(_caex + "InternalElement"))
+                         .Select(NodeIdInId).Where(id => id != null).Select(id => id!.NamespaceUri).Distinct())
+                if (uri != _ns && !order.Contains(uri) && !result.Contains(uri)) result.Add(uri);
+            foreach (var uri in own < 0 ? order : order.Take(own))
+                if (uri != _ns && !result.Contains(uri)) result.Add(uri);
+            foreach (var uri in _table.Skip(1))
+                if (!result.Contains(uri)) result.Add(uri);
+            return result;
+        }
+
+        /// <summary>
+        /// The namespaces of the document's Annex A libraries in the order Opc2Aml
+        /// wrote them. Each kind of library (ICL, RCL, SUC, ATL) follows that order
+        /// but only for the models that have one of that kind; the orders of the
+        /// kinds are merged, a namespace first where it comes first in a list.
+        /// </summary>
+        private List<string> LibraryOrder()
+        {
+            var lists = new List<List<string>>();
+            foreach (var kind in new[] { "InterfaceClassLib", "RoleClassLib", "SystemUnitClassLib", "AttributeTypeLib" })
+                lists.Add(_root.Elements(_caex + kind).Select(Name)
+                    .Where(n => n.Length > 4 && n[3] == '_' && Uri.IsWellFormedUriString(n[4..], UriKind.Absolute))
+                    .Select(n => n[4..]).Distinct().ToList());
+            var first = new List<string>();
+            foreach (var uri in _root.Elements().Where(e => e.Name.LocalName.EndsWith("Lib", StringComparison.Ordinal)).Select(Name)
+                         .Where(n => n.Length > 4 && n[3] == '_' && Uri.IsWellFormedUriString(n[4..], UriKind.Absolute)).Select(n => n[4..]))
+                if (!first.Contains(uri)) first.Add(uri);
+            // Kahn's algorithm over "comes before" in a list, ties by first appearance.
+            var before = first.ToDictionary(u => u, _ => new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
+            foreach (var list in lists)
+                for (var i = 1; i < list.Count; i++) before[list[i]].Add(list[i - 1]);
+            var result = new List<string>();
+            while (result.Count < first.Count)
+            {
+                var next = first.FirstOrDefault(u => !result.Contains(u) && before[u].All(result.Contains))
+                           ?? first.First(u => !result.Contains(u)); // a contradiction between lists: take the earliest
+                result.Add(next);
+            }
+            return result;
+        }
+
         /// <summary>Version and publication date Opc2Aml wrote into the libraries of a namespace.</summary>
         private (string? Version, DateTime? Date) LibraryInfo(string uri)
         {
@@ -602,10 +728,10 @@ public static partial class AnnexAInverse
         private void Describe(XElement node, XElement e)
         {
             // Annex A writes a DisplayName only when it is not the BrowseName.
-            if (Localized(e, "DisplayName") is { Length: > 0 } display)
-                node.Element(Ua + "DisplayName")!.Value = display;
-            if (Localized(e, "Description") is { Length: > 0 } text)
-                node.Element(Ua + "DisplayName")!.AddAfterSelf(new XElement(Ua + "Description", text));
+            if (LocalizedTexts(e, "DisplayName") is { } display && display.Any(t => t.Text.Length > 0))
+                node.Element(Ua + "DisplayName")!.ReplaceWith(LocalizedElements(Ua + "DisplayName", display));
+            if (LocalizedTexts(e, "Description") is { } description && description.Any(t => t.Text.Length > 0))
+                node.Elements(Ua + "DisplayName").Last().AddAfterSelf(LocalizedElements(Ua + "Description", description));
         }
 
         private XElement? Attr(XElement? e, string name) =>
@@ -613,12 +739,37 @@ public static partial class AnnexAInverse
 
         private string? Value(XElement? e, string name) => (string?)Attr(e, name)?.Element(_caex + "Value");
 
-        /// <summary>A LocalizedText as Annex A writes it: the value itself, or the first entry of a list of them.</summary>
-        private string? Localized(XElement? e, string name)
+        /// <summary>
+        /// The LocalizedTexts of an attribute as Annex A writes them: a LocalizedAttribute
+        /// for each text, named after its locale, or the value alone for one text without a
+        /// locale. Opc2Aml names a text without a locale among several "qaa", "qab", ...
+        /// (ISO 639-2, reserved for local use); it has none again.
+        /// </summary>
+        private List<(string? Locale, string Text)> LocalizedTexts(XElement? e, string name) => LocalizedTextsOf(Attr(e, name));
+
+        private List<(string? Locale, string Text)> LocalizedTextsOf(XElement? a)
         {
-            var a = Attr(e, name);
-            return (string?)a?.Element(_caex + "Value") ?? (string?)a?.Elements(_caex + "Attribute").FirstOrDefault()?.Element(_caex + "Value");
+            if (a == null) return new List<(string?, string)>();
+            var localized = a.Elements(_caex + "Attribute")
+                .Where(c => ((string?)c.Attribute("RefAttributeType"))?.EndsWith("LocalizedAttribute", StringComparison.Ordinal) == true).ToList();
+            if (localized.Count > 0)
+                return localized.Select(c => (LocalUse(Name(c)) ? null : Name(c), (string?)c.Element(_caex + "Value") ?? "")).ToList();
+            if ((string?)a.Element(_caex + "Value") is { } text) return new List<(string?, string)> { (null, text) };
+            // A list of them (the Description of a DataType field, ListOfLocalizedText): each entry
+            // ("0", "1", ...) is a LocalizedText of its own, with its locale below it.
+            return a.Elements(_caex + "Attribute").SelectMany(LocalizedTextsOf).ToList();
         }
+
+        private static bool LocalUse(string locale) =>
+            locale.Length == 3 && locale[0] == 'q' && locale[1] is >= 'a' and <= 't' && locale[2] is >= 'a' and <= 'z';
+
+        /// <summary>LocalizedTexts as NodeSet elements: the text, the locale as attribute.</summary>
+        private static XElement[] LocalizedElements(XName name, IEnumerable<(string? Locale, string Text)> texts) =>
+            texts.Select(t => new XElement(name, t.Locale == null ? null : new XAttribute("Locale", t.Locale), t.Text)).ToArray();
+
+        /// <summary>LocalizedTexts as values (Types.xsd): Locale and Text elements.</summary>
+        private static XElement? LocalizedValue(XName name, (string? Locale, string Text)? text) =>
+            text is not { } t ? null : new XElement(name, t.Locale == null ? null : new XElement(Types + "Locale", t.Locale), new XElement(Types + "Text", t.Text));
 
         private static XElement? Child(XElement? e, string name) =>
             e?.Elements().FirstOrDefault(a => a.Name.LocalName == "Attribute" && Name(a) == name);

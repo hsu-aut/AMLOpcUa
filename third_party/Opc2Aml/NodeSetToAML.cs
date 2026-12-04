@@ -115,6 +115,24 @@ namespace MarkdownProcessor
         private UANode structureNode;
         private readonly List<string> ExcludedDataTypeList = new List<string>() { "InstanceNode", "TypeNode" };
         private Dictionary<string, Dictionary<string,string>> LookupNames = new Dictionary<string, Dictionary<string, string>>();
+        // AMLOpcUa patch 0012: the node each SystemUnitClass was made for, and
+        // the nodes whose path is being built (a cycle of aggregating
+        // references must not recurse without end).
+        private Dictionary<System.Xml.Linq.XElement, string> SucOwners = new Dictionary<System.Xml.Linq.XElement, string>();
+        private HashSet<string> PathsInProgress = new HashSet<string>();
+        // AMLOpcUa patch 0013: the models whose AML library the OPC Foundation
+        // publishes (signed, with UAFX 1.00.04). Their classes stay as published,
+        // so documents keep the class paths and IDs every other tool uses; patch
+        // 0013 applies to all other models.
+        private static readonly HashSet<string> PublishedLibraryUris = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "http://opcfoundation.org/UA/",
+            "http://opcfoundation.org/UA/DI/",
+            "http://opcfoundation.org/UA/Safety",
+            "http://opcfoundation.org/UA/FX/Data/",
+            "http://opcfoundation.org/UA/FX/AC/",
+            "http://opcfoundation.org/UA/FX/CM/",
+        };
         private HashSet<string> ExtensionObjectExclusions = null;
 
         private Dictionary<string, Dictionary<string, DataTypeField>> ReferenceAttributeMap = 
@@ -343,6 +361,15 @@ namespace MarkdownProcessor
                 {
                     string sucpath = BuildLibraryReference(SUCPrefix, modelInfo.NamespaceUri, obType.Key);
                     SystemUnitFamilyType sft = scl_temp.CAEXDocument.FindByPath(sucpath) as SystemUnitFamilyType;
+                    // AMLOpcUa patch 0012: the type's own class, not the class
+                    // of a declaration made before it under the same name.
+                    string sftOwner;
+                    if (sft != null && SucOwners.TryGetValue(sft.Node, out sftOwner) &&
+                        sftOwner != obType.Value.ToString())
+                    {
+                        sft = scl_temp.SystemUnitClass.FirstOrDefault(c => c.Name == obType.Key &&
+                            SucOwners.TryGetValue(c.Node, out sftOwner) && sftOwner == obType.Value.ToString()) ?? sft;
+                    }
                     if (sft != null)
                     {
                         if (scl == null)
@@ -2465,28 +2492,164 @@ namespace MarkdownProcessor
         {
             List<string> segments = new List<string>();
 
-            UAInstance uaInstance = node as UAInstance;
-            if (uaInstance != null)
+            // AMLOpcUa patch 0012: the same parent as the path name.
+            UANode parentNode = FindAggregatingParent(node);
+            if (parentNode != null)
             {
-                var refList = m_modelManager.FindReferences(node.DecodedNodeId);
-                foreach (var reference in refList)
+                string nodeIdString = node.DecodedNodeId.ToString();
+                PathsInProgress.Add(nodeIdString);
+                try
                 {
-                    if (reference.IsForward == false &&
-                        (reference.ReferenceTypeId.Equals(HasPropertyNodeId) ||
-                        reference.ReferenceTypeId.Equals(Opc.Ua.ReferenceTypeIds.HasComponent)))
-                    {
-                        UANode parentNode = m_modelManager.FindNode<UANode>(reference.TargetId);
-                        if (parentNode != null)
-                        {
-                            segments.AddRange(GetCreatedPathSegments(parentNode));
-                            break;
-                        }
-                    }
+                    segments.AddRange(GetCreatedPathSegments(parentNode));
+                }
+                finally
+                {
+                    PathsInProgress.Remove(nodeIdString);
                 }
             }
 
             segments.Add(node.DecodedBrowseName.Name);
             return segments;
+        }
+
+        /// <summary>
+        /// AMLOpcUa patch 0012: the node that holds an instance (declaration)
+        /// for the path of its class. Upstream followed only references that
+        /// are exactly HasComponent or HasProperty. A declaration held through
+        /// another subtype of Aggregates (HasAddIn, HasOrderedComponent, a
+        /// subtype the model defines) got its bare BrowseName as path, and the
+        /// second of two such declarations with one BrowseName was given the
+        /// class made for the first, with its children and NodeIds. The first
+        /// inverse HasComponent or HasProperty still wins, so the path of every
+        /// node upstream already placed stays the same; otherwise the first
+        /// inverse reference of an Aggregates subtype, in the order the model
+        /// lists them. A parent whose own path is being built is passed over.
+        /// </summary>
+        private UANode FindAggregatingParent(UANode node)
+        {
+            bool organized;
+            return FindHoldingParent(node, out organized);
+        }
+
+        /// <summary>
+        /// AMLOpcUa patch 0013: as patch 0012, and for a declaration (a node
+        /// with a ModellingRule, of a model not in <see cref="PublishedLibraryUris"/>)
+        /// that no Aggregates reference holds, the first
+        /// other hierarchical reference that does (Organizes from a folder of
+        /// its type, as in AutoID). <paramref name="organized"/> tells that the
+        /// parent was found that way; only then is the node a child of the
+        /// parent's class through that reference, so a node also held through
+        /// HasComponent is not written twice.
+        /// </summary>
+        private UANode FindHoldingParent(UANode node, out bool organized)
+        {
+            organized = false;
+            if (!(node is UAInstance))
+            {
+                return null;
+            }
+
+            UANode fallback = null;
+            UANode organizer = null;
+            bool? isDeclaration = null;
+            foreach (var reference in m_modelManager.FindReferences(node.DecodedNodeId))
+            {
+                if (reference.IsForward)
+                {
+                    continue;
+                }
+                bool exact = reference.ReferenceTypeId.Equals(HasPropertyNodeId) ||
+                    reference.ReferenceTypeId.Equals(Opc.Ua.ReferenceTypeIds.HasComponent);
+                bool aggregates = exact;
+                if (!exact)
+                {
+                    if (fallback != null)
+                    {
+                        continue;
+                    }
+                    aggregates = m_modelManager.IsTypeOf(reference.ReferenceTypeId, AggregatesNodeId);
+                    if (!aggregates)
+                    {
+                        // AMLOpcUa patch 0013
+                        if (organizer != null || reference.ReferenceTypeId.Equals(HasSubTypeNodeId) ||
+                            !m_modelManager.IsTypeOf(reference.ReferenceTypeId, HierarchicalNodeId))
+                        {
+                            continue;
+                        }
+                        if (isDeclaration == null)
+                        {
+                            // Placeholders included (A.1 names every declaration); not in
+                            // a model whose library the OPC Foundation publishes.
+                            isDeclaration = m_modelManager.FindFirstTarget(node.DecodedNodeId, HasModellingRuleNodeId, true) != null &&
+                                !PublishedLibraryUris.Contains(m_modelManager.FindModelUri(node.DecodedNodeId) ?? "");
+                        }
+                        if (isDeclaration != true)
+                        {
+                            continue;
+                        }
+                    }
+                }
+                UANode parentNode = m_modelManager.FindNode<UANode>(reference.TargetId);
+                if (parentNode == null || PathsInProgress.Contains(parentNode.DecodedNodeId.ToString()))
+                {
+                    continue;
+                }
+                if (exact)
+                {
+                    return parentNode;
+                }
+                if (aggregates)
+                {
+                    fallback = parentNode;
+                }
+                else
+                {
+                    organizer = parentNode;
+                }
+            }
+            if (fallback != null)
+            {
+                return fallback;
+            }
+            organized = organizer != null;
+            return organizer;
+        }
+
+        /// <summary>
+        /// AMLOpcUa patch 0013: whether a forward reference that is not an
+        /// Aggregates subtype holds an instance declaration of the class being
+        /// built. Opc2Aml took the children of a class from Aggregates
+        /// references only; a declaration a folder of the type organizes (AutoID
+        /// <c>&lt;ImageName&gt;</c>) was left out with everything below it, while
+        /// Annex A, A.1, maps every Object, Variable and Method of an instance
+        /// declaration to an InternalElement of the class. Taken: a hierarchical
+        /// reference to an Object, Variable or Method with a ModellingRule that
+        /// no Aggregates reference holds and whose first such reference comes
+        /// from this node. A node without a ModellingRule (an instance a folder
+        /// of the type also organizes) is not a declaration and stays out.
+        /// Neither end may belong to a model whose library the OPC Foundation
+        /// publishes (<see cref="PublishedLibraryUris"/>): those classes stay as
+        /// published, elsewhere A.1 is followed.
+        /// </summary>
+        private bool HoldsOrganizedDeclaration(NodeId sourceId, ReferenceInfo reference)
+        {
+            if (reference.ReferenceTypeId.Equals(HasSubTypeNodeId) ||
+                !m_modelManager.IsTypeOf(reference.ReferenceTypeId, HierarchicalNodeId))
+            {
+                return false;
+            }
+            UANode target = m_modelManager.FindNode<UANode>(reference.TargetId);
+            if (target == null || (target.NodeClass != NodeClass.Object &&
+                target.NodeClass != NodeClass.Variable && target.NodeClass != NodeClass.Method))
+            {
+                return false;
+            }
+            bool organized;
+            UANode parent = FindHoldingParent(target, out organized);
+            UANode source = m_modelManager.FindNode<UANode>(sourceId);
+            return organized && parent != null && source != null &&
+                parent.DecodedNodeId.Equals(source.DecodedNodeId) &&
+                !PublishedLibraryUris.Contains(m_modelManager.FindModelUri(source.DecodedNodeId) ?? "");
         }
 
         private string GetCreatedPathName(UANode node)
@@ -2495,23 +2658,20 @@ namespace MarkdownProcessor
 
             if (pathName.Length == 0)
             {
-                UAInstance uaInstance = node as UAInstance;
-                if (uaInstance != null  )
+                // AMLOpcUa patch 0012: every subtype of Aggregates holds a
+                // declaration, not only HasComponent and HasProperty.
+                UANode parentNodeId = FindAggregatingParent(node);
+                if (parentNodeId != null)
                 {
-                    var refList = m_modelManager.FindReferences( node.DecodedNodeId );
-                    foreach( var reference in refList )
+                    string inProgress = node.DecodedNodeId.ToString();
+                    PathsInProgress.Add(inProgress);
+                    try
                     {
-                        if( reference.IsForward == false && 
-                            ( reference.ReferenceTypeId.Equals(HasPropertyNodeId) ||
-                            reference.ReferenceTypeId.Equals( Opc.Ua.ReferenceTypeIds.HasComponent ) ) )
-                        {
-                            UANode parentNodeId = m_modelManager.FindNode<UANode>( reference.TargetId );
-                            if ( parentNodeId != null )
-                            {
-                                pathName = GetCreatedPathName(parentNodeId);
-                                break;
-                            }
-                        }
+                        pathName = GetCreatedPathName(parentNodeId);
+                    }
+                    finally
+                    {
+                        PathsInProgress.Remove(inProgress);
                     }
                 }
 
@@ -2555,6 +2715,18 @@ namespace MarkdownProcessor
                     GetCreatedPathName(refnode));
             SystemUnitFamilyType rtn = scl.CAEXDocument.FindByPath(path) as SystemUnitFamilyType;
 
+            // AMLOpcUa patch 0012: a class found by its path is only this
+            // node's if it was made for it. Classes are named by BrowseName and
+            // found by path; a node whose path is a bare BrowseName (an instance
+            // without an aggregating parent) found any class of that name, the
+            // class of another declaration included, and took its children.
+            string owner;
+            if (rtn != null && SucOwners.TryGetValue(rtn.Node, out owner) &&
+                owner != refnode.DecodedNodeId.ToString())
+            {
+                rtn = null;
+            }
+
             if (rtn == null)
             {
                 Utils.LogTrace( "FindOrAddSuc - {0}:{1} {2} Begin", refnode.BrowseName, refnode.NodeId, createdPathName );
@@ -2584,6 +2756,7 @@ namespace MarkdownProcessor
                 // starting with the attributes
 
                 rtn = scl.SystemUnitClass.Append(refnode.DecodedBrowseName.Name);
+                SucOwners[rtn.Node] = refnode.DecodedNodeId.ToString(); // AMLOpcUa patch 0012
                 // Helpful for Debugging
                 //AddModifyAttribute(rtn.Attribute, "NodeId", "String", AmlIDFromNodeId(nodeId));
                 if (BaseNodeId != null)
@@ -2656,7 +2829,10 @@ namespace MarkdownProcessor
                 {
                     if (reference.IsForward == true)
                     {
-                        if (m_modelManager.IsTypeOf(reference.ReferenceTypeId, AggregatesNodeId) == true)
+                        // AMLOpcUa patch 0013: also a declaration held only through
+                        // Organizes or another hierarchical reference.
+                        if (m_modelManager.IsTypeOf(reference.ReferenceTypeId, AggregatesNodeId) == true ||
+                            HoldsOrganizedDeclaration(nodeId, reference))
                         {
                             string refURI = m_modelManager.FindModelUri(reference.ReferenceTypeId);
                             var ReferenceTypeNode = FindNode<UANode>(reference.ReferenceTypeId);

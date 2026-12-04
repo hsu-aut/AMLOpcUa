@@ -209,6 +209,60 @@ public class ModelDesignTests
     /// the ids they had. Where the compiler is not installed there is nothing
     /// to run, and the test passes without having checked anything.
     /// </summary>
+    /// <summary>
+    /// The compiler opens every NodeSet it reads with File.Open(FileMode.Open): read and write
+    /// access, no sharing. A required NodeSet another process reads at the same time (four round
+    /// trips at once, all reading DI) made it fail at random; it exits with code 0 and writes no
+    /// NodeSet (journal measurement R2-2, probe E1).
+    /// </summary>
+    [Fact]
+    public async Task A_required_NodeSet_another_reader_holds_open_does_not_stop_the_compile()
+    {
+        if (ModelCompilerTool.Locate() is null) return;
+
+        var folder = Directory.CreateTempSubdirectory("uaaml-held-test-");
+        try
+        {
+            var nodeSet = Path.Combine(folder.FullName, "Held.NodeSet2.xml");
+            File.WriteAllText(nodeSet, """
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>http://example.com/Held/</Uri><Uri>http://opcfoundation.org/UA/DI/</Uri></NamespaceUris>
+                  <Models>
+                    <Model ModelUri="http://example.com/Held/" Version="1.0.0" PublicationDate="2026-12-04T00:00:00Z">
+                      <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.04" PublicationDate="2025-01-08T00:00:00Z" />
+                      <RequiredModel ModelUri="http://opcfoundation.org/UA/DI/" Version="1.05.0" PublicationDate="2025-11-15T00:00:00Z" />
+                    </Model>
+                  </Models>
+                  <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:HeldDeviceType">
+                    <DisplayName>HeldDeviceType</DisplayName>
+                    <References><Reference ReferenceType="i=45" IsForward="false">ns=2;i=1002</Reference></References>
+                  </UAObjectType>
+                </UANodeSet>
+                """);
+            var di = ModelCompilerTool.Includes(nodeSet, new CompileOptions())
+                .Single(p => p.EndsWith("Opc.Ua.Di.NodeSet2.xml", StringComparison.OrdinalIgnoreCase));
+
+            // Held for reading as uaaml and Opc2Aml read it.
+            using (File.Open(di, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                try
+                {
+                    var result = await ModelCompilerTool.CompileAsync(nodeSet, Path.Combine(folder.FullName, "out"),
+                        new CompileOptions { SpecificationVersion = "v105" });
+                    Assert.True(File.Exists(result.NodeSetPath));
+                }
+                catch (ModelCompilerException ex)
+                {
+                    Assert.Fail(ex.Output ?? ex.Message);
+                }
+            }
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
     [Fact]
     public async Task A_small_model_survives_the_way_through_the_compiler()
     {

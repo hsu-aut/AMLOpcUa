@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 using Aml.Engine.CAEX;
 using Aml.Engine.CAEX.Extensions;
 using OpcUaAml.Import;
@@ -497,6 +497,90 @@ public class ImportTests(BundledDiConversion di) : IClassFixture<BundledDiConver
             var result = NodeSetImporter.Convert(file, di.Catalog);
 
             Assert.NotNull(result.Document.CAEXFile.SystemUnitClassLib["SUC_urn:test:legacy"]!.SystemUnitClass["PumpType"]);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Two_same_named_AddIns_keep_their_own_children()
+    {
+        // Opc2Aml names the class of a declaration after the path of
+        // BrowseNames up to its type, following only HasComponent and
+        // HasProperty. A declaration held through HasAddIn (or any other
+        // subtype of Aggregates) got its bare BrowseName, the second
+        // "Monitoring" found the class made for the first and was written
+        // with its children (patch 0012; Machinery.Examples lost 221 nodes).
+        // Its own non hierarchical references were looked for below the bare
+        // name too and dropped.
+        const string uri = "urn:test:addins";
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-addins-").FullName;
+        try
+        {
+            static string Type(int type, string name, int addIn, int child, string childName) => $"""
+                <UAObjectType NodeId="ns=1;i={type}" BrowseName="1:{name}">
+                  <DisplayName>{name}</DisplayName>
+                  <References>
+                    <Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference>
+                    <Reference ReferenceType="HasAddIn">ns=1;i={addIn}</Reference>
+                  </References>
+                </UAObjectType>
+                <UAObject NodeId="ns=1;i={addIn}" BrowseName="1:Monitoring" ParentNodeId="ns=1;i={type}">
+                  <DisplayName>Monitoring</DisplayName>
+                  <References>
+                    <Reference ReferenceType="HasTypeDefinition">i=61</Reference>
+                    <Reference ReferenceType="HasModellingRule">i=78</Reference>
+                    <Reference ReferenceType="HasAddIn" IsForward="false">ns=1;i={type}</Reference>
+                    <Reference ReferenceType="HasComponent">ns=1;i={child}</Reference>
+                  </References>
+                </UAObject>
+                <UAObject NodeId="ns=1;i={child}" BrowseName="1:{childName}" ParentNodeId="ns=1;i={addIn}">
+                  <DisplayName>{childName}</DisplayName>
+                  <References>
+                    <Reference ReferenceType="HasTypeDefinition">i=58</Reference>
+                    <Reference ReferenceType="HasModellingRule">i=78</Reference>
+                    <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i={addIn}</Reference>
+                    <Reference ReferenceType="GeneratesEvent">i=2041</Reference>
+                  </References>
+                </UAObject>
+                """;
+            var file = Path.Combine(folder, "AddIns.NodeSet2.xml");
+            File.WriteAllText(file, $"""
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>{uri}</Uri></NamespaceUris>
+                  <Models><Model ModelUri="{uri}" Version="1.0.0" PublicationDate="2026-12-02T00:00:00Z">
+                    <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.02" PublicationDate="2022-11-01T00:00:00Z" /></Model></Models>
+                  <Aliases>
+                    <Alias Alias="HasModellingRule">i=37</Alias>
+                    <Alias Alias="HasTypeDefinition">i=40</Alias>
+                    <Alias Alias="GeneratesEvent">i=41</Alias>
+                    <Alias Alias="HasSubtype">i=45</Alias>
+                    <Alias Alias="HasComponent">i=47</Alias>
+                    <Alias Alias="HasAddIn">i=17604</Alias>
+                  </Aliases>
+                {Type(1000, "FirstType", 5000, 5001, "Alpha")}
+                {Type(1001, "SecondType", 5002, 5003, "Beta")}
+                </UANodeSet>
+                """);
+
+            var result = NodeSetImporter.Convert(file, di.Catalog);
+
+            var library = result.Document.CAEXFile.SystemUnitClassLib["SUC_" + uri];
+            Assert.NotNull(library);
+            var cases = new[] { ("FirstType", "Alpha"), ("SecondType", "Beta") };
+            static string Tail(string id) => id[id.LastIndexOf("i%3D")..];
+            var held = cases.Select(c => library.SystemUnitClass[c.Item1]!.InternalElement["Monitoring"]!)
+                .Select(m => Tail(m.ID) + ": " + string.Join(", ", m.InternalElement.Select(e => e.Name + " " + Tail(e.ID))));
+            Assert.Equal(new[] { "i%3D5000: Alpha i%3D5001", "i%3D5002: Beta i%3D5003" }, held);
+            // The child's own GeneratesEvent is found below the path of its type.
+            foreach (var (type, child) in cases)
+            {
+                var own = library.SystemUnitClass[type]!.InternalElement["Monitoring"]!.InternalElement[child]!;
+                Assert.Contains(own.ExternalInterface, i => i.Name == "GeneratesEvent");
+            }
+            Assert.DoesNotContain(result.Warnings, w => w.Contains("GeneratesEvent"));
         }
         finally
         {

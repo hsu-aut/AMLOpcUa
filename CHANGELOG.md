@@ -57,6 +57,19 @@ What changes for you after the update, beyond the new commands:
 
 ### Added
 
+- `uaaml roundtrip` checks the measurement itself, beside the criteria and
+  without changing them: `--null` writes each NodeSet again with the writer of
+  the inverse and no AML, `--twice` runs chain C on its own result, `--extended`
+  counts node and node class apart, the attributes Annex A Tables A.5 to A.7
+  map (AccessLevel, AccessLevelEx, MinimumSamplingInterval, WriteMask,
+  RolePermissions, AccessRestrictions, EventNotifier) and all facts as
+  serialization artefacts or model content, `--load-check` validates the
+  written NodeSet against UANodeSet.xsd and loads it with the OPC UA .NET
+  stack after its required models (with `--model-compiler`, the OPC
+  Foundation's ModelCompiler compiles it as well; with `--load-check-original`
+  the original NodeSet is checked the same way), and `--no-bundled-encodings` keeps the
+  bundled UA and DI NodeSets out of the export (docs/roundtrip.md,
+  "Measurement checks"). They write `<report>.checks.md` and `.checks.csv`.
 - **Structures** (an UDT of a PLC, the DTL of an S7, a Range): values are shown field by field, JSON-like and
   in the invariant culture (`{"Running":true,"Mode":1,"LastCycleEnd":{"YEAR":2026,…}}`), in the lists, the
   details and the document. The server's types are loaded the first time a structure arrives, once per
@@ -224,6 +237,11 @@ What changes for you after the update, beyond the new commands:
 - **The edition line** names "AutomationML Edition 2.1" for every document of
   that edition, without the SuperiorStandardVersion in parentheses; the other
   texts name Edition 2.1 too (Rainer Drath).
+- `uaaml roundtrip`: whether a lost fact was lost on the way into AML or by the
+  inverse is decided per fact by `LossAttribution`, which also names the reason
+  (`node-not-in-aml`, `no-arraydimensions-attribute`, `field-left-out`, ...);
+  the criteria count by it, and a dump of every lost fact can print the same
+  decision. The totals stay as they were.
 
 ### Fixed
 
@@ -416,6 +434,111 @@ What changes for you after the update, beyond the new commands:
 - The practice plant's alarms named their children (AckedState and the others) in the DI namespace,
   where the server had no such nodes; they are in the alarm's own namespace now, so a client can read
   whether an alarm is acknowledged.
+- The inverse of Annex A wrote LocalizedTexts without their locale:
+  `<Description Locale="en">` came back as `<Description>`, and so did
+  DisplayNames, the descriptions of DataType fields and Arguments, EnumStrings
+  and EnumValues, though Annex A keeps each locale as a LocalizedAttribute
+  named after it. It writes the locale back (none for the `qaa`, `qab`, ...
+  Opc2Aml names a text without one). `uaaml roundtrip` compared the text only
+  and saw none of these losses (journal measurement R2-1: 6 716 locales); the
+  locale of a DisplayName, Description, InverseName, field description or
+  LocalizedText value is now a fact of its own beside the text, in the
+  criterion of the text (5 353 in the 146 NodeSets). A DisplayName that is the
+  BrowseName Opc2Aml does not write; its text comes back from the element's
+  name (Annex A, Table A.5), its locale counts as lost on the way into AML
+  (744 in 33 of the 146 NodeSets, CNC 679).
+- `uaaml roundtrip`: a ValueRank of -1 that the original writes and the round
+  trip leaves out counted as lost; UANodeSet.xsd gives a UAVariable and a
+  UAVariableType the default -1, so the comparison takes the two as equal.
+- `uaaml roundtrip --model-compiler`: compiles side by side failed at random
+  with "wrote no NodeSet". The ModelCompiler opens every NodeSet it reads
+  without sharing, so a required NodeSet another round trip read at the same
+  time stopped it with an IOException, and the verdict looked only at the last
+  12 lines of its output, where the stack trace had pushed that line out. The
+  compiler now reads copies of its own of the required NodeSets, the verdict
+  takes the first exception of the whole output, and with `-o` the whole
+  output is kept in `<report>.modelcompiler/`.
+- The export by the inverse of Annex A wrote NodeSets the OPC Foundation's
+  ModelCompiler could not compile (found by `--model-compiler` in the round
+  trip of the OPC Foundation's NodeSets):
+  - A node two parents hold named the one met first as ParentNodeId, in a
+    type often its MachineryBuildingBlocks instead of the type (Mining.General,
+    Glass, Ijt.Base and 16 more); the compiler added the child twice. It names
+    the parent as most models do now: a holder through HasComponent or
+    HasProperty before one through HasAddIn, before a folder; then one no
+    other holder holds; then the first. In an instance hierarchy the second
+    holder's reference, which Opc2Aml keeps as an InternalLink, was lost; it
+    is written now.
+  - A method of an instance (IOLink, IA examples) was written as an object:
+    Opc2Aml writes the method class there without brackets.
+  - The RequiredModels were only the namespaces of the written nodes, in the
+    order they were met (Extrusion_v2 Corrugator listed HaulOff without DI and
+    Machinery). They are all models converted before the model, each after
+    those it requires.
+  - Nodes of another model that a node of this one holds (DI's
+    `<ImageIdentifier>` in Powertrain, Machinery.Jobs in WireHarness) were
+    written into the NodeSet a second time; they are referenced only.
+  - A BrowseName that starts with a digit (Pumps `1XPhase` and `2XPhase`,
+    IRDI) had no SymbolicName, and the compiler derived the same one for
+    two nodes; the inverse writes the one the models write (`S1XPhase`).
+- The inverse of Annex A on the libraries the OPC Foundation publishes (Opc2Aml
+  1.2.9336): it read the empty ArrayDimensions list that version writes into
+  every field definition as `ArrayDimensions="0"`, and the flag `AllowSubtypes`,
+  spelled so there, not at all. Fields Annex A types with a class of the meta
+  model (BuiltInType, AttributeId, ExplicitNodeId: UA i=15488, i=14273, i=537)
+  were written without their DataType; they get Byte, IntegerId and NodeId.
+- `uaaml roundtrip`, the split "lost on the way into AML / by the inverse": the
+  set of NodeIds in the AML kept the base model's with their namespace, the
+  comparison writes them bare, so every loss of the UA base model counted as
+  lost on the way into AML. What an element in AML does not have
+  (ArrayDimensions of a VariableType, ValueRank and IsAbstract the OPC
+  Foundation's libraries leave out, a structure field Opc2Aml left out because
+  it is called NodeId) counts as lost on the way into AML now, not as lost by
+  the inverse. The comparison takes a field's DataType `i=24` and Value -1 as
+  the schema's defaults where they are not written, and names a TypeId of the
+  base model by its DataType also where the file lacks the encoding node.
+  Chain C of the UA base model keeps 530 facts more (511 values, mostly
+  Arguments, and 19 fields); of its losses none but Documentation is the
+  inverse's. In the 146 NodeSets 32 fields more are kept (BaseDataType written
+  as `i=24`).
+- `uaaml roundtrip`, the same split: a lost reference to an IRDI NodeId
+  (`s=0112/2///61360_7#CBA031#001`) was read up to its first `#`, a node no AML
+  holds, and counted as lost on the way into AML whatever the AML carried; its
+  whole target counts now (592 lost references in PADIM, Powertrain and
+  MetalForming).
+- `uaaml roundtrip`: the null round trip (`--null`) read the written NodeSet
+  back without text of white space, so a String of a line break and spaces
+  (ADI, CNC and others) or an EUInformation with such a Description (DEXPI)
+  counted as lost; it reads it as the originals are read now. A reference a
+  NodeSet lists several times counts once (MachineVision.AMCM lists one eight
+  times), an empty ParentNodeId counts as none, and the writer of the null
+  round trip no longer stops at one (AMLBaseTypes). The criteria of chain C
+  count the base model's own nodes when the base model itself is measured;
+  before they counted none of its facts.
+- The export by the inverse of Annex A wrote a value for a structure variable
+  that has none: Opc2Aml gives its Value attribute the fields of the type
+  without values, and the inverse wrote them as an ExtensionObject with empty
+  fields (`<UnitId/>`, not a number), which Opc2Aml read back as 0. The fixed
+  point of chain C lost these values (EUInformation, Range, TimeZoneDataType
+  in 90 of 146 NodeSets). Such fields are no value now; a number, Boolean,
+  date or Guid field without a value is left out instead of written empty;
+  and the analysis no longer counts bare fields as a value carried into AML.
+- The export by the inverse of Annex A wrote the items of an array field of a
+  structure value (a `ListOfString` field, say) in the model's own Types
+  namespace instead of the namespace of the item type, which OPC 10000-6 fixes
+  for `ListOf` items; Opc2Aml could not read the written value back
+  (PlasticsRubber.GeneralTypes in the fixed point of chain C). The field stays
+  in the structure's namespace, its items take the UA Types namespace for
+  built-in and base types and `<model URI>Types.xsd` for a model's own.
+- `uaaml roundtrip`: a measurement check that failed (a fixed point Opc2Aml
+  cannot read, a schema not found) stopped the NodeSet and dropped its
+  criteria. The check is now reported as stopped, with its error; the
+  criteria and the other checks stay.
+- The export by the inverse of Annex A dropped the declarations of two types
+  that hold each other (Robotics: AxisType holds a PowerTrainType,
+  PowerTrainType an AxisType): it took the copy of a declaration that Opc2Aml
+  writes inside the other type for the declaration and left the real one out
+  as a copy. In chain C Robotics now keeps 34 facts more (4 323 to 4 357 of 4 457).
 - **The editor crashed when a file was opened** while the plugin was shown:
   the editor unloads the document before it tells the plugin, and a selection
   reported in between made **Create alarm…** read the unloaded document. The
@@ -429,6 +552,30 @@ What changes for you after the update, beyond the new commands:
   patch 0004, which keeps type nodes below Objects from being taken for
   instances, skipped them before it asked whether the reference makes a child.
   It now skips only children.
+- The import gave a declaration held through `HasAddIn` (or
+  `HasOrderedComponent`, or a subtype of `HasComponent` a model defines) the
+  children of another declaration with the same name: Opc2Aml names the class
+  of a declaration after the BrowseNames up to its type, but followed only
+  `HasComponent` and `HasProperty`, so the second `Monitoring` AddIn of
+  Machinery.Examples found the class made for the first and was written with
+  its children and their NodeIds; its own were lost, and so were the non
+  hierarchical references inside it (413 nodes in 8 of the 34 companion
+  specifications measured). Opc2Aml patch 0012 follows every subtype of
+  `Aggregates` and lets a node take only a class made for it.
+- The import left out a declaration that its type holds through `Organizes`
+  or another hierarchical reference that is not a kind of `Aggregates`, such
+  as the `<ImageName>` a folder of the AutoID reader types organizes, and
+  everything below it: Opc2Aml built a class from `Aggregates` references
+  only. Opc2Aml patch 0013 takes such a declaration (a node with a
+  ModellingRule, placeholders included) through the reference that holds it;
+  the export by Annex A writes that reference and the ParentNodeId back. The
+  models whose AML library the OPC Foundation publishes (UA, DI, Safety and
+  the three UAFX models) are left as published, a deliberate deviation from
+  Annex A, A.1, for two reasons: documents keep the class paths and IDs of
+  the published signed libraries that every other tool uses, and applied to
+  them the rule would grow the base library from about 38 to 114 MB in every
+  conversion (14 555 class elements more, mostly expanded placeholders).
+  Elsewhere the import follows A.1.
 - **Watch limits** never reported an overflowing sensor: a value of plus or
   minus infinity counted as one that cannot tell the limit. Infinity beyond a
   finite limit is out now; NaN still tells nothing.

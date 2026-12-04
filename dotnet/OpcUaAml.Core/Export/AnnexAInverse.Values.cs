@@ -1,4 +1,4 @@
-// The inverse of Annex A: the values of variables, from built-in types to
+﻿// The inverse of Annex A: the values of variables, from built-in types to
 // structures, enumerations, option sets and arguments.
 
 using System.Globalization;
@@ -22,8 +22,8 @@ public static partial class AnnexAInverse
                 node.Add(new XAttribute("DataType", Text(dataType)));
             var valueRank = Value(e, "ValueRank");
             if (valueRank != null && valueRank != "-1") node.Add(new XAttribute("ValueRank", valueRank));
-            if (Attr(e, "ArrayDimensions") is { } dims && dims.Elements(_caex + "Attribute").Any())
-                node.Add(new XAttribute("ArrayDimensions", string.Join(",", dims.Elements(_caex + "Attribute").Select(d => (string?)d.Element(_caex + "Value") ?? "0"))));
+            if (Dimensions(Attr(e, "ArrayDimensions")) is { Length: > 0 } dims)
+                node.Add(new XAttribute("ArrayDimensions", dims));
             if (value != null && Referenced(e, value) is { } target)
                 node.Add(new XElement(Ua + "Value", new XElement(Types + "NodeId", new XElement(Types + "Identifier", Text(Assign(target))))));
             else if (value != null && ValueXml(value) is { } xml) node.Add(new XElement(Ua + "Value", xml));
@@ -133,8 +133,12 @@ public static partial class AnnexAInverse
         private XElement? StructureObject(XElement item, XElement type)
         {
             if (NodeIdOf(type) is not { } typeId) return null;
-            if (!_xmlEncoding.TryGetValue(typeId.ToString(), out var encoding) && !BundledEncodings.Value.TryGetValue(typeId.ToString(), out encoding)) return null;
+            if (!_xmlEncoding.TryGetValue(typeId.ToString(), out var encoding) && !(_options.UseBundledEncodings && BundledEncodings.Value.TryGetValue(typeId.ToString(), out encoding))) return null;
             if (!item.Elements(_caex + "Attribute").Any()) return null;
+            // Opc2Aml gives the Value attribute of every structure variable the fields of
+            // its type, with a value or not; fields without any value are the skeleton of
+            // a variable that has none (n2-diagnosis: written as a value, read back as 0).
+            if (!item.Descendants(_caex + "Value").Any()) return null;
             if (StructureBody(item, type, Name(type)) is not { } body) return null;
             return new XElement(Types + "ExtensionObject",
                 new XElement(Types + "TypeId", new XElement(Types + "Identifier", Text(encoding))),
@@ -157,14 +161,22 @@ public static partial class AnnexAInverse
                 if (field.Elements(_caex + "Attribute").Any() && AllowsSubTypes(type, Name(field))) return null;
                 if (isList)
                 {
+                    // The field is an element of the structure's namespace; its items are
+                    // those of ListOf<type>, which the namespace of the item type defines:
+                    // built-in types and the base model's in the UA Types namespace.
                     var list = new XElement(ns + XmlName(Name(field)));
+                    var itemNamespace = BuiltIn.Contains(element) || fieldType == null || NodeIdOf(fieldType)?.NamespaceUri is not { } itemUri || itemUri == UaUri
+                        ? Types : XNamespace.Get(itemUri + "Types.xsd");
                     foreach (var i in field.Elements(_caex + "Attribute"))
                     {
-                        if (FieldValue(i, element, fieldType, ns + XmlName(element)) is not { } encoded) return null;
+                        if (FieldValue(i, element, fieldType, itemNamespace + XmlName(element)) is not { } encoded) return null;
                         list.Add(encoded);
                     }
                     body.Add(list);
                 }
+                // A number, Boolean, date or Guid without a value is left out: an empty element
+                // is not one in the XML encoding, and a field left out is read as its default.
+                else if (IsEmptyNonText(field, element, fieldType)) continue;
                 else if (FieldValue(field, element, fieldType, ns + XmlName(Name(field))) is { } encoded) body.Add(encoded);
                 else return null;
             }
@@ -188,6 +200,21 @@ public static partial class AnnexAInverse
                     order.TryAdd(Name(definition), order.Count);
             // OrderBy is stable: fields of one rank keep the order they have.
             return item.Elements(_caex + "Attribute").OrderBy(f => order.TryGetValue(Name(f), out var rank) ? rank : int.MaxValue).ToList();
+        }
+
+        private static readonly HashSet<string> NonText = new(StringComparer.Ordinal)
+        {
+            "Boolean", "SByte", "Byte", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "Float", "Double",
+            "DateTime", "Guid", "Duration", "UtcTime",
+        };
+
+        /// <summary>A field of a built-in type other than text, with no value and nothing below it.</summary>
+        private bool IsEmptyNonText(XElement field, string typeName, XElement? type)
+        {
+            if (!string.IsNullOrEmpty((string?)field.Element(_caex + "Value")) || field.Elements(_caex + "Attribute").Any()) return false;
+            if (type != null && (EnumValues(type) != null || OptionBits(type) != null)) return false;
+            var builtIn = BuiltIn.Contains(typeName) ? typeName : type == null ? null : BuiltInOf(type);
+            return builtIn != null && NonText.Contains(builtIn);
         }
 
         /// <summary>One field or list item: built-in, enumeration ("Name_Value"), or a nested structure.</summary>
@@ -268,7 +295,7 @@ public static partial class AnnexAInverse
             var seen = new HashSet<XElement>();
             for (var t = type; t != null && seen.Add(t); t = Resolve((string?)t.Attribute("RefAttributeType")))
                 if (t.Elements(_caex + "Attribute").FirstOrDefault(f => Name(f) == field) is { } definition)
-                    return Value(Attr(definition, "StructureFieldDefinition"), "AllowSubTypes") == "true";
+                    return AllowSubTypes(Attr(definition, "StructureFieldDefinition"));
             return false;
         }
 
@@ -280,13 +307,39 @@ public static partial class AnnexAInverse
             return false;
         }
 
-        /// <summary>An ArrayDimensions list attribute as the comma separated NodeSet form.</summary>
+        /// <summary>
+        /// An ArrayDimensions list attribute as the comma separated NodeSet form.
+        /// Opc2Aml 1.2.9336, which made the libraries the OPC Foundation publishes,
+        /// writes the list into every StructureFieldDefinition with one UInt32 and
+        /// no value; an item without a value is that placeholder, not a dimension,
+        /// and a list of placeholders only is no ArrayDimensions.
+        /// </summary>
         private string? Dimensions(XElement? list)
         {
             if (list == null) return null;
-            var items = list.Elements(_caex + "Attribute").Select(d => (string?)d.Element(_caex + "Value") ?? "0").ToList();
-            return items.Count > 0 ? string.Join(",", items) : (string?)list.Element(_caex + "Value");
+            var items = list.Elements(_caex + "Attribute").Select(d => (string?)d.Element(_caex + "Value")).ToList();
+            if (items.Count == 0) return (string?)list.Element(_caex + "Value");
+            return items.All(v => v == null) ? null : string.Join(",", items.Select(v => v ?? "0"));
         }
+
+        /// <summary>The field flag; Opc2Aml 1.2.9336 spells it AllowSubtypes, ours AllowSubTypes.</summary>
+        private bool AllowSubTypes(XElement? definition) =>
+            Value(definition, "AllowSubTypes") == "true" || Value(definition, "AllowSubtypes") == "true";
+
+        /// <summary>
+        /// The type of a field Annex A gives a class of the meta model instead of
+        /// its DataType: a BuiltInType field (Byte, OPC 10000-83 A.3.6), an
+        /// AttributeId field (IntegerId) and RelativePathElement's ReferenceTypeId
+        /// (ExplicitNodeId for a NodeId), all in the base model.
+        /// </summary>
+        private static UaNodeAddress? MetaModelFieldType(XElement field) =>
+            ((string?)field.Attribute("RefAttributeType") is { } path ? PathKey(path) : null) switch
+            {
+                "ATL_OpcAmlMetaModel/BuiltInType" => UaId(3),
+                "ATL_OpcAmlMetaModel/AttributeId" => UaId(288),
+                "ATL_OpcAmlMetaModel/ExplicitNodeId" => UaId(17),
+                _ => null,
+            };
 
         private XElement? EnumScalar(XElement attribute, Dictionary<string, string> values)
         {
@@ -343,7 +396,7 @@ public static partial class AnnexAInverse
         {
             var dataType = Attr(a, "DataType") is { } dt ? ReadNodeId(dt) : null;
             var dims = Attr(a, "ArrayDimensions")?.Elements(_caex + "Attribute").Select(d => (string?)d.Element(_caex + "Value") ?? "0").ToList() ?? new List<string>();
-            var description = Localized(a, "Description");
+            var description = LocalizedTexts(a, "Description").FirstOrDefault();
             return new XElement(Types + "ExtensionObject",
                 new XElement(Types + "TypeId", new XElement(Types + "Identifier", "i=297")),
                 new XElement(Types + "Body", new XElement(Types + "Argument",
@@ -351,7 +404,7 @@ public static partial class AnnexAInverse
                     new XElement(Types + "DataType", new XElement(Types + "Identifier", dataType == null ? "i=24" : Text(dataType))),
                     new XElement(Types + "ValueRank", Value(a, "ValueRank") ?? "-1"),
                     new XElement(Types + "ArrayDimensions", dims.Select(d => new XElement(Types + "UInt32", d))),
-                    string.IsNullOrEmpty(description) ? null : new XElement(Types + "Description", new XElement(Types + "Text", description)))));
+                    string.IsNullOrEmpty(description.Text) ? null : LocalizedValue(Types + "Description", description))));
         }
     }
 }

@@ -1,4 +1,4 @@
-// Structural comparison of two UANodeSets as graphs.
+﻿// Structural comparison of two UANodeSets as graphs.
 //
 // Two NodeSets are equal when they declare the same namespaces, aliases and
 // models and the same nodes with the same attributes and references. What
@@ -93,10 +93,14 @@ public sealed class NodeSetComparer
                 var (dataType, encoding) = forward ? (self, other) : (other, self);
                 encodings.TryAdd(encoding, $"encoding of {dataType}: {browseNames.GetValueOrDefault(encoding)}");
             }
+        // A TypeId of the base model whose encoding node the file does not hold (a NodeSet
+        // of the base model written without its encodings) is named as the base model names
+        // it; the base model's NodeIds are fixed.
         string ValueNodeId(string raw)
         {
             var id = ctx.NodeId(raw);
-            return encodings.TryGetValue(id, out var encoding) ? encoding : id;
+            return encodings.TryGetValue(id, out var encoding) ? encoding
+                : BaseModelEncodings.Value.TryGetValue(id, out var known) ? known : id;
         }
 
         foreach (var node in nodes)
@@ -108,12 +112,25 @@ public sealed class NodeSetComparer
             Fact(facts, p, "DataType", ctx.NodeIdOrNull((string?)node.Attribute("DataType")));
             Fact(facts, p, "MethodDeclarationId", ctx.NodeIdOrNull((string?)node.Attribute("MethodDeclarationId")));
             foreach (var attribute in new[] { "ValueRank", "ArrayDimensions", "IsAbstract", "Symmetric", "EventNotifier" })
-                Fact(facts, p, attribute, (string?)node.Attribute(attribute));
+            {
+                var text = (string?)node.Attribute(attribute);
+                // UANodeSet.xsd: a ValueRank left out is -1 (Scalar), for a UAVariable and a UAVariableType alike.
+                if (attribute == "ValueRank" && text?.Trim() == "-1") text = null;
+                Fact(facts, p, attribute, text);
+            }
             Fact(facts, p, "DisplayName", Texts(node, "DisplayName"));
             Fact(facts, p, "Description", Texts(node, "Description"));
             Fact(facts, p, "Documentation", Texts(node, "Documentation"));
             Fact(facts, p, "InverseName", Texts(node, "InverseName"));
-            if (node.Element(Ua + "Value") is { } value) facts[p + "/@Value"] = NormalizeValue(value, ValueNodeId);
+            // The locale of a LocalizedText is a fact of its own beside the text: Annex A (Table A.5)
+            // lets a DisplayName come back from the element's name, the text without the locale.
+            foreach (var name in new[] { "DisplayName", "Description", "InverseName" })
+                if (Locales(node.Elements(Ua + name)) is { } locales) facts[$"{p}/@{name}/locale"] = locales;
+            if (node.Element(Ua + "Value") is { } value)
+            {
+                facts[p + "/@Value"] = NormalizeValue(value, ValueNodeId);
+                if (Locales(value.Descendants().Where(IsLocalizedTextValue)) is { } valueLocales) facts[p + "/@Value/locale"] = valueLocales;
+            }
             if (node.Element(Ua + "Definition") is { } definition)
             {
                 facts[p + "/definition"] = string.Join(" ", new[] { ctx.BrowseName((string?)definition.Attribute("Name")) }
@@ -121,12 +138,14 @@ public sealed class NodeSetComparer
                 var i = 0;
                 foreach (var field in definition.Elements(Ua + "Field"))
                 {
-                    var dataType = (string?)field.Attribute("DataType");
+                    // UANodeSet.xsd: a field's DataType is i=24 and its Value -1 where not written.
+                    var dataType = ctx.NodeId((string?)field.Attribute("DataType") ?? "i=24");
+                    if (Locales(field.Elements(Ua + "Description")) is { } fieldLocales) facts[$"{p}/definition/field[{i}]/locale"] = fieldLocales;
                     facts[$"{p}/definition/field[{i++}]"] = string.Join(" ", new[]
                     {
                         (string?)field.Attribute("Name"),
-                        dataType == null ? null : "type=" + ctx.NodeId(dataType),
-                        Named(field, "ValueRank", "-1"), Named(field, "ArrayDimensions", "0"), Named(field, "Value", null),
+                        dataType == "i=24" ? null : "type=" + dataType,
+                        Named(field, "ValueRank", "-1"), Named(field, "ArrayDimensions", "0"), Named(field, "Value", "-1"),
                         Named(field, "IsOptional", "false"),
                         Texts(field, "Description") is { } d ? "description=" + d : null,
                     }.Where(s => s != null));
@@ -138,7 +157,8 @@ public sealed class NodeSetComparer
                 var type = ctx.NodeId((string?)reference.Attribute("ReferenceType") ?? "");
                 var forward = !string.Equals((string?)reference.Attribute("IsForward"), "false", StringComparison.OrdinalIgnoreCase);
                 var target = ctx.NodeId(reference.Value);
-                facts[Unique(facts, $"{p}/ref:{type}{(forward ? ">" : "<")}{target}")] = "";
+                // A reference is its source, type, target and direction: written twice, it is one.
+                facts.TryAdd($"{p}/ref:{type}{(forward ? ">" : "<")}{target}", "");
             }
         }
         return facts;
@@ -152,6 +172,33 @@ public sealed class NodeSetComparer
     }
 
     /// <summary>"Name=value" of an attribute, or null when it is missing or has its default.</summary>
+    /// <summary>
+    /// The encodings of the base model's DataTypes, from the bundled UA NodeSet, as
+    /// a TypeId names them: "encoding of i=296: Default XML" for i=297.
+    /// </summary>
+    private static readonly Lazy<Dictionary<string, string>> BaseModelEncodings = new(() =>
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var file = Path.Combine(OpcUaAml.NodeSets.NodeSetCatalog.BundledFolder, "Opc.Ua.NodeSet2.xml");
+        if (!File.Exists(file)) return result;
+        try
+        {
+            var root = OpcUaAml.SafeXml.Load(file).Root!;
+            foreach (var node in root.Elements(Ua + "UAObject"))
+            {
+                var of = node.Element(Ua + "References")?.Elements(Ua + "Reference")
+                    .FirstOrDefault(r => (string?)r.Attribute("ReferenceType") is "HasEncoding" or "i=38" && (string?)r.Attribute("IsForward") == "false");
+                if (of != null && (string?)node.Attribute("NodeId") is { } id)
+                    result.TryAdd(id.Trim(), $"encoding of {of.Value.Trim()}: {(string?)node.Attribute("BrowseName")}");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or System.Xml.XmlException)
+        {
+            // Without the bundled file a TypeId compares as it is written.
+        }
+        return result;
+    });
+
     private static string? Named(XElement e, string name, string? defaultValue) =>
         (string?)e.Attribute(name) is { } v && v != defaultValue ? $"{name}={v}" : null;
 
@@ -167,6 +214,20 @@ public sealed class NodeSetComparer
         var elements = node.Elements(Ua + name).ToList();
         return elements.Count == 0 ? null : string.Join(" | ", elements.Select(e => e.Value));
     }
+
+    /// <summary>
+    /// The locales of LocalizedTexts, in order ("de | en"; "-" for one without), or null when
+    /// none has one: as attribute (a node's DisplayName) or as Locale element (a value).
+    /// </summary>
+    private static string? Locales(IEnumerable<XElement> texts)
+    {
+        var locales = texts.Select(t => ((string?)t.Attribute("Locale") ?? t.Elements().FirstOrDefault(c => c.Name.LocalName == "Locale")?.Value)?.Trim())
+            .Select(l => string.IsNullOrEmpty(l) ? "-" : l).ToList();
+        return locales.All(l => l == "-") ? null : string.Join(" | ", locales);
+    }
+
+    /// <summary>A LocalizedText in a value: an element with a Text child (LocalizedText, an EnumValueType's DisplayName).</summary>
+    private static bool IsLocalizedTextValue(XElement e) => e.Elements().Any(c => c.Name.LocalName == "Text");
 
     /// <summary>
     /// A Value as "Type:text". Text that is XML (AdditionalInformation and
@@ -224,7 +285,9 @@ public sealed class NodeSetComparer
         else text = Number(e.Name.LocalName, text) ?? text;
         sb.Append(text);
         // An empty Description is a null LocalizedText, the same as none.
-        foreach (var c in e.Elements().Where(c => !(c.Name.LocalName == "Description" && !c.HasElements && c.Value.Length == 0 && !c.HasAttributes)))
+        // The locale of a LocalizedText counts apart (its own fact, "/@Value/locale").
+        foreach (var c in e.Elements().Where(c => !(c.Name.LocalName == "Description" && !c.HasElements && c.Value.Length == 0 && !c.HasAttributes)
+                                                  && !(c.Name.LocalName == "Locale" && IsLocalizedTextValue(e))))
             sb.Append(Canonical(c, nodeId));
         return sb.Append("</>").ToString();
     }
@@ -257,7 +320,7 @@ public sealed class NodeSetComparer
             return _resolve && index <= _uris.Count ? $"nsu={_uris[index - 1]};{m.Groups[2].Value}" : id;
         }
 
-        public string? NodeIdOrNull(string? raw) => raw == null ? null : NodeId(raw);
+        public string? NodeIdOrNull(string? raw) => string.IsNullOrWhiteSpace(raw) ? null : NodeId(raw);
 
         public string? BrowseName(string? raw)
         {

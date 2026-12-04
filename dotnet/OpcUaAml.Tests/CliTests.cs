@@ -347,4 +347,36 @@ public class CliTests(TestServer server) : IClassFixture<TestServer>
         Assert.Contains("--inverse", plain.Error);
         Assert.DoesNotContain("--inverse", inverse.Error);
     }
+
+    [Fact]
+    public async Task The_measurement_checks_go_to_files_of_their_own_and_leave_the_report_alone()
+    {
+        using var uaaml = new Uaaml();
+        var nodeSet = Fixtures.Path("modeldesign", "Mini.NodeSet2.xml");
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-checks-").FullName;
+        try
+        {
+            var plain = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "-o", Path.Combine(folder, "plain.md"));
+            var measured = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "--extended", "--twice", "--load-check", "-o", Path.Combine(folder, "measured.md"));
+            var nulled = await uaaml.RunAsync("roundtrip", nodeSet, "--null", "-o", Path.Combine(folder, "null.md"));
+            var refused = await uaaml.RunAsync("roundtrip", nodeSet, "--extended");
+
+            Assert.Equal(0, plain.Exit);
+            Assert.Equal(0, measured.Exit);
+            Assert.Equal(0, nulled.Exit);
+            Assert.NotEqual(0, refused.Exit);
+            static string Report(string file) => string.Join('\n', File.ReadAllLines(file).Where(l => !l.StartsWith("Duration", StringComparison.Ordinal)));
+            Assert.Equal(Report(Path.Combine(folder, "plain.md")), Report(Path.Combine(folder, "measured.md")));
+            Assert.False(File.Exists(Path.Combine(folder, "plain.checks.md")));
+            Assert.Contains("#### Load check", File.ReadAllText(Path.Combine(folder, "measured.checks.md")));
+            Assert.Contains(",Extended criteria,Node present,", File.ReadAllText(Path.Combine(folder, "measured.checks.csv")));
+            Assert.Contains(RoundtripRunnerChainNull, File.ReadAllText(Path.Combine(folder, "null.md")));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private const string RoundtripRunnerChainNull = OpcUaAml.Roundtrip.RoundtripRunner.ChainNull;
 }
