@@ -1,8 +1,7 @@
 # Servers: what was tested, and known limits
 
 Which OPC UA servers and AAS runtimes AMLOpcUa (plugin and `uaaml`) was tried against, how, and
-what it does not do yet. As of version 0.5.3 and the changes listed under Unreleased in the
-[changelog](../CHANGELOG.md). If you connect it to a server not listed here, a short note of what
+what it does not do yet. As of version 0.6.0 ([changelog](../CHANGELOG.md)). If you connect it to a server not listed here, a short note of what
 worked and what did not (with **Settings ▾ › Save diagnostics…** attached) helps everyone.
 
 ## Tested

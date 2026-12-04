@@ -2,7 +2,7 @@
 
 What AMLOpcUa (the plugin in the AutomationML Editor and the command line tool `uaaml`) opens on a
 computer, where it connects to, where it keeps keys and settings, and what an administrator should
-set. As of version 0.5.3 and the changes listed under Unreleased in the [changelog](../CHANGELOG.md).
+set. As of version 0.6.0 ([changelog](../CHANGELOG.md)).
 How to report a vulnerability: [SECURITY.md](../SECURITY.md).
 
 ## Ports the plugin and the tool open
