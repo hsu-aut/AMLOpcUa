@@ -101,4 +101,20 @@ public class NodeSetComparerTests
         var twice = Nodes + """<UAObject NodeId="ns=1;s=A" BrowseName="1:A"><DisplayName>A</DisplayName></UAObject>""";
         Assert.Contains(new NodeSetComparer().Compare(NodeSet(Nodes), NodeSet(twice)), d => d.Path == "node:nsu=urn:a;s=A#2");
     }
+
+    [Fact]
+    public void An_absent_ValueRank_is_the_schema_default_minus_one()
+    {
+        // UANodeSet.xsd gives ValueRank of UAVariable and UAVariableType the default -1 (Scalar).
+        // The inverse leaves a -1 out; the comparison counted the original's explicit -1 as lost
+        // (journal measurement R2-1: 184 facts).
+        string Nodes(string rank) => $"""
+            <UAVariable NodeId="ns=1;s=V" BrowseName="1:V" DataType="String"{rank}><DisplayName>V</DisplayName></UAVariable>
+            <UAVariableType NodeId="ns=1;s=T" BrowseName="1:T" DataType="String"{rank}><DisplayName>T</DisplayName></UAVariableType>
+            """;
+        var comparer = new NodeSetComparer();
+
+        Assert.Empty(comparer.Compare(NodeSet(Nodes(" ValueRank=\"-1\"")), NodeSet(Nodes(""))));
+        Assert.Equal(2, comparer.Compare(NodeSet(Nodes(" ValueRank=\"1\"")), NodeSet(Nodes(""))).Count);
+    }
 }

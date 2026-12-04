@@ -117,6 +117,9 @@ minor versions.
 
 ### Fixed
 
+- `uaaml roundtrip`: a ValueRank of -1 that the original writes and the round
+  trip leaves out counted as lost; UANodeSet.xsd gives a UAVariable and a
+  UAVariableType the default -1, so the comparison takes the two as equal.
 - `uaaml roundtrip --model-compiler`: compiles side by side failed at random
   with "wrote no NodeSet". The ModelCompiler opens every NodeSet it reads
   without sharing, so a required NodeSet another round trip read at the same

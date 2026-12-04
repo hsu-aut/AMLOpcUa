@@ -112,7 +112,12 @@ public sealed class NodeSetComparer
             Fact(facts, p, "DataType", ctx.NodeIdOrNull((string?)node.Attribute("DataType")));
             Fact(facts, p, "MethodDeclarationId", ctx.NodeIdOrNull((string?)node.Attribute("MethodDeclarationId")));
             foreach (var attribute in new[] { "ValueRank", "ArrayDimensions", "IsAbstract", "Symmetric", "EventNotifier" })
-                Fact(facts, p, attribute, (string?)node.Attribute(attribute));
+            {
+                var text = (string?)node.Attribute(attribute);
+                // UANodeSet.xsd: a ValueRank left out is -1 (Scalar), for a UAVariable and a UAVariableType alike.
+                if (attribute == "ValueRank" && text?.Trim() == "-1") text = null;
+                Fact(facts, p, attribute, text);
+            }
             Fact(facts, p, "DisplayName", Texts(node, "DisplayName"));
             Fact(facts, p, "Description", Texts(node, "Description"));
             Fact(facts, p, "Documentation", Texts(node, "Documentation"));
