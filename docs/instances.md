@@ -87,7 +87,9 @@ looks at every element against the same declarations as the check below,
 including those its parent's type declares below it, and makes each missing
 child from its declaration as a new instance would get it, its
 `ReferenceIds` lists included: they name the instance's own elements, looked
-for in the types of the elements above the new child.
+for in the types of the elements above the new child. An instance counts as
+one of a UA type when its `RefBaseSystemUnitPath` leads into a `SUC_` library,
+written `[SUC_http://…/]/[Type]` or, for a URI without slash, `SUC_urn:…/Type`.
 
 ## Checking a document
 

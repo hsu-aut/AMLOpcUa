@@ -227,6 +227,9 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Instances of a model whose URI holds no slash were neither checked nor upgraded** (`urn:…` models):
+  Aml.Engine writes their type path `SUC_urn:…/Type` without brackets, and Check, Add missing Mandatory children
+  and the other places that look for instances of UA types took only `[SUC_…]` paths.
 - **Export NodeSet passed values that do not fit their type**, such as "ToDo" in an `xs:double`, 255 in an
   `xs:byte` or "0.0" as an `xs:boolean`, and the NodeSet could then not be read at all, with a message that named
   neither element nor attribute. Such an attribute is now written without its value, and a note names the

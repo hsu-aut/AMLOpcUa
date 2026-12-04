@@ -43,9 +43,14 @@ public static class UaTypes
 {
     public const string ModellingRuleAttribute = "ModellingRule";
 
-    /// <summary>A system unit class library generated from a UA namespace.</summary>
+    /// <summary>
+    /// A path into a system unit class library generated from a UA namespace:
+    /// "[SUC_http://x/]/[Type]", or "SUC_urn:x/Type" without brackets, which
+    /// Aml.Engine writes when the URI holds no slash.
+    /// </summary>
     public static bool IsUaLibraryPath(string? path) =>
-        path != null && path.StartsWith("[SUC_", StringComparison.Ordinal);
+        path != null && (path.StartsWith("[SUC_", StringComparison.Ordinal)
+                         || (path.StartsWith("SUC_", StringComparison.Ordinal) && path.Contains('/')));
 
     public static SystemUnitFamilyType? Resolve(CAEXDocument doc, string? path) =>
         string.IsNullOrEmpty(path) ? null : doc.FindByPath(path) as SystemUnitFamilyType;

@@ -466,6 +466,21 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
     }
 
     [Fact]
+    public void An_instance_of_a_model_with_a_URN_is_checked_and_upgraded()
+    {
+        // Aml.Engine writes "SUC_urn:test:plant/AlarmType" without brackets: the URI has no slash.
+        Back(Plant, PlantNodes, document =>
+        {
+            var alarm = Create(document, PlantType("AlarmType"), "Alarm1", "IH_plant");
+            Assert.Equal("SUC_urn:test:plant/AlarmType", alarm.RefBaseSystemUnitPath);
+            InstanceTests.RemoveChild(alarm, "EnabledState");
+
+            Assert.Contains(OpcUaAml.Checks.AnnexAChecker.Check(document), f => f.Rule == OpcUaAml.Checks.Rules.MissingMandatory && f.ElementPath == "IH_plant/Alarm1");
+            Assert.Equal("EnabledState", Assert.Single(OpcUaAml.Types.InstanceUpgrader.AddMissingMandatory(alarm)).Added);
+        });
+    }
+
+    [Fact]
     public void A_reference_inside_a_typed_child_of_an_instance_joins_the_nodes_of_that_child()
     {
         var nodeSet = Back(Plant, PlantNodes, document => Create(document, PlantType("BoxType"), "Box1", "IH_plant"));
