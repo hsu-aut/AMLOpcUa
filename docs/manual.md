@@ -2361,6 +2361,15 @@ Click **Export…**, choose the file (the plugin proposes a name ending in
 `.NodeSet2.xml`), and the status line says how many nodes it wrote. The export
 works for CAEX 2.15 and CAEX 3.0 documents.
 
+In the first mode the export also notes what it cannot carry over as the
+document has it: a class, element or interface whose class lies in a library
+the document neither holds nor references, what a RoleRequirements holds
+(its attributes and interfaces are not written), a value that does not fit its
+data type (such as `ToDo` in an `xs:double`, which is written without value),
+and a document without FileName. The log names each element, and the status
+line counts the notes; `uaaml export` prints them as `note:` lines. Correct
+the document where a note names a defect of your own, such as a wrong value.
+
 ![The dialog "Export as OPC UA NodeSet" with the second mode selected and the namespace http://opcfoundation.org/UA/Machinery/ chosen in the list](manual/export.png)
 
 A tool that loads a NodeSet of the first mode needs the AML base types

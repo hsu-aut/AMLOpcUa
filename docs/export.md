@@ -436,6 +436,18 @@ stack.
 
 - Classes referenced but not contained in the document are only known through
   `ExternalReference` aliases; there is no library catalog as for the import.
+- Objects whose class cannot be resolved (D25) and ExternalInterfaces of
+  `AutomationMLBaseInterface` itself stay without HasTypeDefinition, as in the
+  XSLT. Opc2Aml stops on an untyped Object with a `NullReferenceException`
+  (`NodeSetToAML.CreateClassInstanceWithIDReplacement`, R2-9); the MTPPy
+  manifest, whose interfaces carry such paths, stops with a
+  `NullReferenceException` after D22. Typing them `CAEXObjectType` might let
+  the import pass and is left to a decision.
+- A class path into one of the AutomationML standard libraries the document
+  does not hold, while it mentions the base class elsewhere, gets no supertype
+  (D18, D22), although `Opc.Ua.AMLStandardLibraries.NodeSet2.xml` has the class.
+  The XSLT adds that library only when the document never mentions the base
+  class.
 - Libraries are known by name, as AML paths name them; two libraries of one
   name in a document (which CAEX does not allow) are searched together.
 - The export reads the CAEX XML. An `.amlx` container is read through
