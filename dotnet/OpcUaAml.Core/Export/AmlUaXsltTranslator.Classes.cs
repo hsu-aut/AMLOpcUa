@@ -200,9 +200,9 @@ internal sealed partial class AmlUaXsltTranslator
         var basePath = cls.Attribute("RefBaseClassPath")?.Value ?? cls.Attribute("RefAttributeType")?.Value ?? "";
         var baseClass = GetClass(basePath);
         var name = Attr(cls, "Name");
-        string superType;
+        string? superType;
         if (basePath != "" && !basePath.Contains('/')) superType = $"ns={nsId};s={NoSpaceUnlessCompat(basePath)}";
-        else if (basePath.Contains('@')) superType = After(basePath, "@");
+        else if (basePath.Contains('@')) superType = AliasTarget(After(basePath, "@"));
         else if (basePath != "")
         {
             // D18: a base class of a library the document neither holds nor
@@ -219,10 +219,17 @@ internal sealed partial class AmlUaXsltTranslator
             superType = $"ns={libNs};s={baseName}";
         }
         else if (L(cls) == "SystemUnitClass" && name != "AutomationMLBaseSystemUnit") superType = "CAEXObjectType";
-        else if (L(cls) == "RoleClass" && name != "AutomationMLBaseRole") superType = "AutomationMLBaseRoleClassLib/AutomationMLBaseRole";
-        else if (L(cls) == "InterfaceClass" && name != "AutomationMLBaseInterface") superType = "AutomationMLInterfaceClassLib/AutomationMLBaseInterface";
+        else if (L(cls) == "RoleClass" && name != "AutomationMLBaseRole") superType = AliasTarget("AutomationMLBaseRoleClassLib/AutomationMLBaseRole");
+        else if (L(cls) == "InterfaceClass" && name != "AutomationMLBaseInterface") superType = AliasTarget("AutomationMLInterfaceClassLib/AutomationMLBaseInterface");
         else if (L(cls) == "AttributeType") superType = "AMLBaseVariableType";
         else superType = "CAEXObjectType";
+        if (superType == null)
+        {
+            // D22: an alias that stands for no class the document knows.
+            var path = basePath != "" ? After(basePath, "@") : L(cls) == "RoleClass" ? "AutomationMLBaseRoleClassLib/AutomationMLBaseRole" : "AutomationMLInterfaceClassLib/AutomationMLBaseInterface";
+            _notes.Add($"{L(cls)} '{name}': its base class '{path}' is in no library of this document, so it has no supertype.");
+            return node.References.Concat(References(cls, ObjectName(cls, cls), nsId));
+        }
         node.Ref("HasSubtype", superType, forward: false);
 
         return node.References.Concat(References(cls, ObjectName(cls, cls), nsId));

@@ -351,6 +351,23 @@ colon and keeps the brackets, finds no element of that ID and drops every such
 link without a word. The default removes the brackets of either part.
 `ExportInternalLinkTests`; found in measurement R2-9.
 
+### D22 Every alias used is declared
+
+The XSLT writes a class path as an alias: the supertype
+`AutomationMLInterfaceClassLib/AutomationMLBaseInterface` of an InterfaceClass
+without base class (`AutomationMLBaseRoleClassLib/AutomationMLBaseRole` of a
+RoleClass), and the part after the `@` of `Alias@Lib/Class`. It declares such
+aliases only for libraries reached through an `ExternalReference`, or as a
+fallback when the document never mentions the base class. A document that
+holds its own `AutomationMLInterfaceClassLib` (all four MTP manifests of R2-9),
+or writes `Alias@` without an `ExternalReference` for it (the ZVEI manifest),
+gets aliases that stand for nothing, and Opc2Aml stops with `IdentifierMissing`.
+The default writes a declared alias as it is; otherwise the NodeId of the
+class the document holds under that path; otherwise, for a library reached
+through an `ExternalReference`, an alias declared for it. A path that leads to
+no class the document knows gives no reference and a note, as D18.
+`ExportThirdPartyTests`.
+
 ### Beyond the deviations: what a NodeSet must be
 
 Three things the XSLT produces that are not a matter of taste, because the OPC

@@ -227,6 +227,11 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **Export NodeSet of a document with its own AutomationML interface class library could not be read back**:
+  class paths such as `AutomationMLInterfaceClassLib/AutomationMLBaseInterface` were written as aliases the
+  NodeSet never declares, and Opc2Aml stopped with "IdentifierMissing" (all four MTP manifests measured). Such a
+  path now names the class the document holds, or an alias that is declared; a path to no class the document
+  knows gives a note instead (docs/export.md, D22).
 - **Export NodeSet dropped InternalLinks whose sides are written in brackets**, `[element ID]:[interface]`, as
   CAEX 2.15 allows: all 18 links of the RobotCell example of AutomationML e.V. were lost. Such a side is now read
   without its brackets (docs/export.md, D21); the compatibility mode drops it as the stylesheets do.

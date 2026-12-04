@@ -1,0 +1,106 @@
+using System.Xml.Linq;
+using OpcUaAml.Export;
+
+namespace OpcUaAml.Tests;
+
+/// <summary>
+/// Defects that documents written by others showed (measurement R2-9: AML
+/// e.V. examples and libraries, MTP manifests, AAS examples). Each test holds
+/// a small document with the trait of the one that showed it.
+/// </summary>
+public class ExportThirdPartyTests
+{
+    private static readonly XNamespace Ua = NodeSetExporter.UaNodeSetNamespace;
+    private static readonly DateTime Date = new(2026, 9, 19, 0, 0, 0, DateTimeKind.Utc);
+
+    private static XDocument Export(string caex, bool compat = false) =>
+        NodeSetExporter.Export(XDocument.Parse(caex), new NodeSetExportOptions { PublicationDate = Date, XsltCompatibility = compat });
+
+    private static int Ns(XDocument nodeSet, string uri) =>
+        nodeSet.Root!.Element(Ua + "NamespaceUris")!.Elements().Select(u => u.Value).ToList().IndexOf(uri) + 1;
+
+    private static XElement Node(XDocument nodeSet, string nodeId) =>
+        nodeSet.Root!.Elements().Single(e => (string?)e.Attribute("NodeId") == nodeId);
+
+    private static List<string> Targets(XElement node, string referenceType, bool forward = true) =>
+        node.Element(Ua + "References")!.Elements()
+            .Where(r => (string?)r.Attribute("ReferenceType") == referenceType && ((string?)r.Attribute("IsForward") != "false") == forward)
+            .Select(r => r.Value).ToList();
+
+    /// <summary>
+    /// Reference targets, DataTypes and ParentNodeIds that are neither a
+    /// NodeId nor a declared alias. Opc2Aml stops at the first with
+    /// "IdentifierMissing".
+    /// </summary>
+    internal static List<string> UndeclaredAliases(XDocument nodeSet)
+    {
+        var aliases = nodeSet.Root!.Element(Ua + "Aliases")!.Elements().Select(a => (string)a.Attribute("Alias")!).ToHashSet(StringComparer.Ordinal);
+        var bad = new List<string>();
+        foreach (var node in nodeSet.Root.Elements().Where(e => e.Name.LocalName.StartsWith("UA", StringComparison.Ordinal)))
+        {
+            var targets = node.Descendants(Ua + "Reference").Select(r => r.Value.Trim())
+                .Append((string?)node.Attribute("DataType"))
+                .Append((string?)node.Attribute("ParentNodeId"))
+                .OfType<string>();
+            bad.AddRange(targets.Where(t => !aliases.Contains(t) && !t.Contains('='))
+                .Select(t => $"{(string?)node.Attribute("NodeId")} -> {t}"));
+        }
+        return bad;
+    }
+
+    // ── a document that holds its own AutomationMLInterfaceClassLib (MTP manifests) ──
+
+    private const string OwnBaseLibrary = """
+        <CAEXFile SchemaVersion="2.15" FileName="Manifest.aml">
+          <InstanceHierarchy Name="Plant">
+            <InternalElement Name="Pump" ID="11111111-1111-1111-1111-111111111111">
+              <ExternalInterface Name="Port" ID="aaaaaaaa-1111-1111-1111-111111111111"
+                                 RefBaseClassPath="AutomationMLInterfaceClassLib@AutomationMLInterfaceClassLib/AutomationMLBaseInterface/PortConnector" />
+            </InternalElement>
+          </InstanceHierarchy>
+          <InterfaceClassLib Name="AutomationMLInterfaceClassLib">
+            <InterfaceClass Name="AutomationMLBaseInterface">
+              <InterfaceClass Name="PortConnector" RefBaseClassPath="AutomationMLBaseInterface" />
+            </InterfaceClass>
+          </InterfaceClassLib>
+          <InterfaceClassLib Name="MTPCommunicationICLib">
+            <InterfaceClass Name="DataItem" />
+          </InterfaceClassLib>
+        </CAEXFile>
+        """;
+
+    [Fact]
+    public void D22_every_alias_the_NodeSet_uses_is_declared()
+    {
+        var nodeSet = Export(OwnBaseLibrary);
+
+        Assert.Empty(UndeclaredAliases(nodeSet));
+        Assert.Empty(ExportConformanceTests.DanglingReferences(nodeSet));
+    }
+
+    [Fact]
+    public void D22_a_class_without_base_class_derives_from_the_document_own_AutomationMLBaseInterface()
+    {
+        var nodeSet = Export(OwnBaseLibrary);
+        var lib = Ns(nodeSet, "http://opcfoundation.org/UA/AML/AutomationMLInterfaceClassLib");
+        var own = Ns(nodeSet, "http://opcfoundation.org/UA/AML/MTPCommunicationICLib");
+
+        Assert.Equal([$"ns={lib};s=AutomationMLBaseInterface"], Targets(Node(nodeSet, $"ns={own};s=DataItem"), "HasSubtype", forward: false));
+    }
+
+    [Fact]
+    public void D22_an_alias_without_ExternalReference_names_the_class_the_document_holds()
+    {
+        var nodeSet = Export(OwnBaseLibrary);
+        var lib = Ns(nodeSet, "http://opcfoundation.org/UA/AML/AutomationMLInterfaceClassLib");
+        var plant = Ns(nodeSet, "http://opcfoundation.org/UA/AML/Plant");
+
+        Assert.Equal([$"ns={lib};s=PortConnector"], Targets(Node(nodeSet, $"ns={plant};s={{aaaaaaaa-1111-1111-1111-111111111111}}"), "HasTypeDefinition"));
+    }
+
+    [Fact]
+    public void D22_compatibility_mode_writes_the_paths_as_the_XSLT_does()
+    {
+        Assert.NotEmpty(UndeclaredAliases(Export(OwnBaseLibrary, compat: true)));
+    }
+}

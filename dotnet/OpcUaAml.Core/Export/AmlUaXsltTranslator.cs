@@ -295,6 +295,37 @@ internal sealed partial class AmlUaXsltTranslator
         static XElement Alias(string alias, string target) => new(Ua + "Alias", new XAttribute("Alias", alias), target);
     }
 
+    private HashSet<string>? _declaredAliases;
+
+    /// <summary>
+    /// D22: the XSLT writes the class path of an imported class as an alias
+    /// ("AutomationMLInterfaceClassLib/AutomationMLBaseInterface", the part
+    /// after the '@' of "Alias@Lib/Class"), and declares it only for libraries
+    /// reached through an ExternalReference, or as a fallback when the
+    /// document never mentions the class. A document that holds the library
+    /// itself (MTP manifests), or writes "Alias@" without an ExternalReference
+    /// for the alias, gets aliases that stand for nothing, and an importer
+    /// stops at the first. Returns <paramref name="alias"/> when it is
+    /// declared; otherwise the NodeId of the class the document holds under
+    /// that path, or an alias declared here for a library reached through an
+    /// ExternalReference; null when the class is in no library the document
+    /// knows. The compatibility mode returns the alias as it is.
+    /// </summary>
+    private string? AliasTarget(string alias)
+    {
+        if (_compat || alias == "") return alias;
+        _declaredAliases ??= BaseAliases.Select(a => a.Alias).Concat(AmlBaseAliases.Select(a => a.Alias))
+            .Concat(_importedLibraries.SelectMany(l => l.Aliases.Select(a => a.Alias)))
+            .ToHashSet(StringComparer.Ordinal);
+        if (_declaredAliases.Contains(alias) || _extraAliases.ContainsKey(alias)) return alias;
+        if (GetClass(alias).Class is { } cls && ClassKinds.Contains(L(cls)) && Attr(cls, "Name") != "")
+            return $"ns={NamespaceId(cls)};s={RemoveSpace(ClassKey(cls))}";
+        var library = _importedLibraries.FirstOrDefault(l => alias.StartsWith(l.Name + "/", StringComparison.Ordinal));
+        if (library == null || NamespaceIdByName(library.Name) is not { Length: > 0 } nsId) return null;
+        _extraAliases[alias] = $"ns={nsId};s={LastSegment(alias)}";
+        return alias;
+    }
+
     // ------------------------------------------------------------------
     // Template dispatch (xsl:apply-templates)
     // ------------------------------------------------------------------

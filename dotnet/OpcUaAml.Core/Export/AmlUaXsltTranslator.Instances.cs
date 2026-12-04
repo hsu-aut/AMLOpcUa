@@ -312,8 +312,8 @@ internal sealed partial class AmlUaXsltTranslator
         node.Ref("HasComponent", FormatRef(objectId, nsId), forward: false);
         if (ClassRef(amlAttributeType, "AttributeType") is { } typeName)
             node.Ref("HasTypeDefinition", FormatRef(typeName, attrLibId));
-        else if (attrLibName.Contains('@'))
-            node.Ref("HasTypeDefinition", attrAliasName);
+        else if (attrLibName.Contains('@') && AliasTarget(attrAliasName) is { } attrAlias)
+            node.Ref("HasTypeDefinition", attrAlias);
         else if (connection != null)
             node.Ref("HasTypeDefinition", $"ns={NamespaceIdByName(AmlUri)};i=3002");
         else
@@ -482,8 +482,8 @@ internal sealed partial class AmlUaXsltTranslator
         };
         if (ClassRef(icContent, "InterfaceClass") is { } className)
             node.Ref("HasTypeDefinition", FormatRef(className, libNsId));
-        else if (icLibName.Contains('@'))
-            node.Ref("HasTypeDefinition", icAliasName);
+        else if (icLibName.Contains('@') && AliasTarget(icAliasName) is { } icAlias)
+            node.Ref("HasTypeDefinition", icAlias);
         foreach (var r in References(ei, Attr(ei, "ID"), nsId)) node.References.Add(r);
 
         // D20: a side that names an interface by its ID (CAEX 3.0) is that interface.
@@ -626,8 +626,8 @@ internal sealed partial class AmlUaXsltTranslator
             var mirror = IsMirrorPath(path) ? path : "";
             if (ClassRef(sucContent, "SystemUnitClass") is { } sucName)
                 list.Ref("HasTypeDefinition", FormatRef(sucName, NamespaceIdByName(sucLibName)));
-            else if (sucLibName.Contains('@'))
-                list.Ref("HasTypeDefinition", sucAliasName);
+            else if (sucLibName.Contains('@') && AliasTarget(sucAliasName) is { } sucAlias)
+                list.Ref("HasTypeDefinition", sucAlias);
             else if (mirror != "")
                 list.Ref("IsAMLMirroredAs", FormatRef(mirror, ns));
         }
@@ -656,9 +656,9 @@ internal sealed partial class AmlUaXsltTranslator
                 var target = FormatRef(roleName, libNsId);
                 if (_compat || roleTargets.Add(target)) list.Ref("HasAMLRoleReference", target);
             }
-            else if (rcLibName.Contains('@'))
+            else if (rcLibName.Contains('@') && AliasTarget(rcAliasName) is { } rcAlias)
             {
-                if (_compat || roleTargets.Add(rcAliasName)) list.Ref("HasAMLRoleReference", rcAliasName);
+                if (_compat || roleTargets.Add(rcAlias)) list.Ref("HasAMLRoleReference", rcAlias);
             }
         }
 
