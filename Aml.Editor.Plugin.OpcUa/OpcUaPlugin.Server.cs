@@ -949,7 +949,7 @@ public partial class OpcUaPlugin : ISupportsSelection
     }
 
     /// <summary>Adds a label and a value to the node details; returns the value's text block to fill in later.</summary>
-    private TextBlock DetailRow(string label, string value, bool mono = false, bool bold = false, bool copy = false, InternalElementType? select = null)
+    internal TextBlock DetailRow(string label, string value, bool mono = false, bool bold = false, bool copy = false, InternalElementType? select = null)
     {
         var row = NodeDetails.RowDefinitions.Count;
         NodeDetails.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -977,14 +977,17 @@ public partial class OpcUaPlugin : ISupportsSelection
         }
         if (select != null)
         {
+            // Below the path, not beside it: in a narrow plugin (700 DIP) the path beside the button
+            // wrapped character by character (editor campaign 06). The whole path in the tooltip too.
             var link = new Button
             {
-                Content = L.T("Select"), Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top,
-                ToolTip = L.T("Select the element in the editor"),
+                Content = L.T("Select"), Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(0, 2, 0, 2),
+                HorizontalAlignment = HorizontalAlignment.Left, ToolTip = L.T("Select the element in the editor"),
             };
             link.Click += (_, __) => Selected?.Invoke(this, new SelectionEventArgs(select));
-            DockPanel.SetDock(link, Dock.Right);
+            DockPanel.SetDock(link, Dock.Bottom);
             cell.Children.Add(link);
+            text.ToolTip = value;
         }
         cell.Children.Add(text);
         Grid.SetRow(cell, row);

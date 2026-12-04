@@ -254,6 +254,8 @@ What changes for you after the update, beyond the new commands:
   **Write model values to the plant…**. These columns are wider now.
 - **The plugin's tests wrote into the log of the editor** on the same computer
   (`%LOCALAPPDATA%\AMLOpcUa\logs\opcua-plugin-debug.log`). They log into a folder of their own under `%TEMP%` now.
+- **The path under Bound to** in the node details wrapped character by character in a narrow plugin (about
+  700 DIP), squeezed beside **Select**. **Select** stands below the path now, and the path's tooltip shows it whole.
 - **A server that offers no secured endpoint** was told with "Switch security off to connect unsecured" also where
   the administrator's `allowInsecure: false` keeps **Secure** ticked and greyed. The status line now says that the
   administrator allows connections with security only, and otherwise to untick **Secure**, in the plugin's language.
