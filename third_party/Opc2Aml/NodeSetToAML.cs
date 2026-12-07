@@ -2789,6 +2789,11 @@ namespace MarkdownProcessor
                                 OverrideBooleanAttribute(rtn.Attribute, "IsAbstract", varnode.IsAbstract);
                             if (basevar.DataType != varnode.DataType)
                                 AddModifyAttribute(rtn.Attribute, "Value", varnode.DecodedDataType);
+                            // AMLOpcUa patch 0014: the Value of a VariableType, which
+                            // Table A.7 maps as the Value of a Variable; it was left out.
+                            if (varnode.DecodedValue.TypeInfo != null)
+                                AddModifyAttribute(rtn.Attribute, "Value", varnode.DecodedDataType, varnode.DecodedValue,
+                                    varnode.ValueRank >= ValueRanks.OneDimension);
                             break;
 
                     }

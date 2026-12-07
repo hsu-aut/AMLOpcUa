@@ -611,6 +611,13 @@ What changes for you after the update, beyond the new commands:
   them the rule would grow the base library from about 38 to 114 MB in every
   conversion (14 555 class elements more, mostly expanded placeholders).
   Elsewhere the import follows A.1.
+- The import left out the value of a VariableType: Opc2Aml gave the class a
+  `Value` attribute without it, so a type's default value (TMC's quantity
+  types, PNRIO's configuration structures, UAFX's address types; 30 values
+  in 12 of the 146 NodeSets measured) was lost, while Annex A, Table A.7,
+  maps the Value of VariableTypes as that of Variables. Opc2Aml patch 0014
+  writes it; a declaration of the type without a value of its own still has
+  none, and the export by Annex A writes the type's value back.
 - **Watch limits** never reported an overflowing sensor: a value of plus or
   minus infinity counted as one that cannot tell the limit. Infinity beyond a
   finite limit is out now; NaN still tells nothing.

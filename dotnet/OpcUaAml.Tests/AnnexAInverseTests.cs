@@ -1199,4 +1199,75 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
             .Descendants(types + "LocalizedText").Select(t => ((string?)t.Element(types + "Locale"), (string?)t.Element(types + "Text")));
         Assert.Equal(new (string?, string?)[] { ("en", "Low"), ("en", "High") }, strings);
     }
+
+    private static readonly XNamespace UaTypes = "http://opcfoundation.org/UA/2008/02/Types.xsd";
+
+    /// <summary>The Value attribute of a class or element, found by its path in the document.</summary>
+    private static AttributeType? ValueAttribute(CAEXDocument document, string path, string? child = null)
+    {
+        var o = document.FindByPath(path) as SystemUnitClassType;
+        if (child != null) o = o?.InternalElement[child];
+        return o?.Attribute["Value"];
+    }
+
+    [Fact]
+    public void The_value_of_a_variable_type_goes_into_its_class_and_comes_back()
+    {
+        // TMC MaterialQuantityVariableType (Double 0), TMC BooleanGuardVariableType
+        // (LocalizedText), PNRIO and UAFX VariableTypes with structure values: Opc2Aml
+        // wrote the Value attribute of a VariableType's class without the value, and
+        // only when the DataType differed from the supertype's (patch 0014). Table A.7
+        // maps Value for VariableTypes as for Variables. A declaration of such a type
+        // without a value of its own takes none from its type.
+        string? quantity = null, sub = null, guard = null, level = null;
+        var nodeSet = Back("urn:test:vt", """
+            <UAVariableType NodeId="ns=1;i=2000" BrowseName="1:QuantityType" DataType="i=11">
+              <DisplayName>QuantityType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=63</Reference></References>
+              <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">2.5</Double></Value>
+            </UAVariableType>
+            <UAVariableType NodeId="ns=1;i=2001" BrowseName="1:SubQuantityType" DataType="i=11">
+              <DisplayName>SubQuantityType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">ns=1;i=2000</Reference></References>
+              <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">4</Double></Value>
+            </UAVariableType>
+            <UAVariableType NodeId="ns=1;i=2002" BrowseName="1:GuardType" DataType="i=21">
+              <DisplayName>GuardType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=63</Reference></References>
+              <Value><LocalizedText xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><Text>AllConditionsTrue</Text></LocalizedText></Value>
+            </UAVariableType>
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:TankType">
+              <DisplayName>TankType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6000</Reference>
+              </References>
+            </UAObjectType>
+            <UAVariable NodeId="ns=1;i=6000" BrowseName="1:Level" ParentNodeId="ns=1;i=1000" DataType="i=11">
+              <DisplayName>Level</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">ns=1;i=2000</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+            </UAVariable>
+            """,
+            document =>
+            {
+                quantity = ValueAttribute(document, "[SUC_urn:test:vt]/[QuantityType]")?.Value;
+                sub = ValueAttribute(document, "[SUC_urn:test:vt]/[SubQuantityType]")?.Value;
+                guard = ValueAttribute(document, "[SUC_urn:test:vt]/[GuardType]")?.Value;
+                level = ValueAttribute(document, "[SUC_urn:test:vt]/[TankType]", "Level")?.Value;
+            });
+
+        Assert.Equal("2.5", quantity);
+        Assert.Equal("4", sub);
+        Assert.Equal("AllConditionsTrue", guard);
+        Assert.True(string.IsNullOrEmpty(level), $"Level took the type's value {level}");
+
+        Assert.Equal("2.5", ByBrowseName(nodeSet, "1:QuantityType").Element(Ua + "Value")?.Element(UaTypes + "Double")?.Value);
+        Assert.Equal("4", ByBrowseName(nodeSet, "1:SubQuantityType").Element(Ua + "Value")?.Element(UaTypes + "Double")?.Value);
+        Assert.Equal("AllConditionsTrue", ByBrowseName(nodeSet, "1:GuardType").Element(Ua + "Value")?.Element(UaTypes + "LocalizedText")?.Element(UaTypes + "Text")?.Value);
+        Assert.Null(ByBrowseName(nodeSet, "1:Level").Element(Ua + "Value"));
+    }
 }
