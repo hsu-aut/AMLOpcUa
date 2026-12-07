@@ -21,6 +21,16 @@ public sealed record NodeSetInfo(string FilePath, IReadOnlyList<ModelDeclaration
         ? Models[0]
         : throw new InvalidOperationException($"'{FilePath}' declares no model.");
 
+    /// <summary>
+    /// Whether the file has a Models element. Without one, <see cref="Models"/>
+    /// holds the model Opc2Aml assumes: the first namespace, requiring only the
+    /// UA base model.
+    /// </summary>
+    public bool HasModelsElement { get; init; } = true;
+
+    /// <summary>The URIs of the file's NamespaceUris, in their order (index 1 first).</summary>
+    public IReadOnlyList<string> NamespaceUris { get; init; } = Array.Empty<string>();
+
     public const string UaNamespace = "http://opcfoundation.org/UA/";
 
     private const string NodeSetNamespace = "http://opcfoundation.org/UA/2011/03/UANodeSet.xsd";
@@ -99,7 +109,7 @@ public sealed record NodeSetInfo(string FilePath, IReadOnlyList<ModelDeclaration
         var models = new List<ModelDeclaration>();
         ModelRef? current = null;
         var required = new List<ModelRef>();
-        string? firstNamespace = null;
+        var namespaceUris = new List<string>();
         var hasModels = false;
 
         // Without a Models element (valid before 1.04) the NodeSet's model is
@@ -108,9 +118,9 @@ public sealed record NodeSetInfo(string FilePath, IReadOnlyList<ModelDeclaration
         NodeSetInfo Done()
         {
             if (current != null) models.Add(new ModelDeclaration(current, required));
-            if (!hasModels && models.Count == 0 && firstNamespace != null)
-                models.Add(new ModelDeclaration(new ModelRef(firstNamespace, null, null), new[] { new ModelRef(UaNamespace, null, null) }));
-            return new NodeSetInfo(filePath, models);
+            if (!hasModels && models.Count == 0 && namespaceUris.Count > 0 && namespaceUris[0].Length > 0)
+                models.Add(new ModelDeclaration(new ModelRef(namespaceUris[0], null, null), new[] { new ModelRef(UaNamespace, null, null) }));
+            return new NodeSetInfo(filePath, models) { HasModelsElement = hasModels, NamespaceUris = namespaceUris };
         }
 
         while (reader.Read())
@@ -122,8 +132,15 @@ public sealed record NodeSetInfo(string FilePath, IReadOnlyList<ModelDeclaration
                     case "NamespaceUris" when !reader.IsEmptyElement:
                         using (var uris = reader.ReadSubtree())
                         {
-                            if (uris.ReadToFollowing("Uri", NodeSetNamespace))
-                                firstNamespace = uris.ReadElementContentAsString().Trim() is { Length: > 0 } uri ? uri : null;
+                            // Every Uri; ReadElementContentAsString leaves the reader on the next one already.
+                            uris.Read();
+                            while (!uris.EOF)
+                            {
+                                if (uris.NodeType == XmlNodeType.Element && uris.LocalName == "Uri" && uris.NamespaceURI == NodeSetNamespace)
+                                    namespaceUris.Add(uris.ReadElementContentAsString().Trim());
+                                else
+                                    uris.Read();
+                            }
                         }
                         break;
                     case "Models":

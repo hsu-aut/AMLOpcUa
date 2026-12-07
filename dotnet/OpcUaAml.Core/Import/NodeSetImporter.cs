@@ -65,6 +65,15 @@ public static class NodeSetImporter
             throw new ImportException($"'{nodeSetPath}' could not be read: {ex.Message}", ex);
         }
         var info = read ?? throw new ImportException($"'{nodeSetPath}' is not an OPC UA NodeSet (no UANodeSet root element).");
+        // Without Models, Opc2Aml takes the first namespace as the model and
+        // loads only the UA base model (ModelManager.Read); the types of the
+        // other namespaces are never loaded, and an instance of one ends in a
+        // NullReferenceException (Pumps/instanceexample.xml of UA-Nodeset).
+        // No rule says which models such a file requires, so it is refused.
+        if (!info.HasModelsElement && info.NamespaceUris.Count > 1)
+            throw new ImportException(
+                $"'{Path.GetFileName(nodeSetPath)}' declares no models (no <Models> element), but uses the namespaces " +
+                $"{string.Join(", ", info.NamespaceUris)}; add a <Models> element with the model and its RequiredModels.");
         if (info.Models.Count == 0)
             throw new ImportException($"'{nodeSetPath}' declares no model, so its namespace cannot be identified.");
 

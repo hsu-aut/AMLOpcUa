@@ -646,6 +646,16 @@ What changes for you after the update, beyond the new commands:
   text back. Opc2Aml patch 0018 writes an empty text as an empty value
   (Annex A, Table A.5 and A.3.7.2), with its locale; the export writes it as
   an empty `<Description/>`.
+- The import ended in a NullReferenceException of Opc2Aml on a NodeSet that
+  has no `<Models>` element but uses other models' namespaces (UA-Nodeset's
+  `Pumps/instanceexample.xml`, which uses Pumps, Machinery and DI): Opc2Aml
+  then takes the first namespace as the model and requires only the UA base
+  model, so the types of the others are never loaded. Such a NodeSet, one
+  without `<Models>` whose NamespaceUris hold more than one URI, is now
+  refused before Opc2Aml runs, with the file and its namespaces named and the
+  advice to add a `<Models>` element with the model and its RequiredModels
+  (`uaaml convert`, `import`, `roundtrip` and the plugin's import). A NodeSet
+  without `<Models>` and with one namespace is converted as before.
 - **Watch limits** never reported an overflowing sensor: a value of plus or
   minus infinity counted as one that cannot tell the limit. Infinity beyond a
   finite limit is out now; NaN still tells nothing.

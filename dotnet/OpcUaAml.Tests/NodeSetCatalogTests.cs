@@ -48,6 +48,9 @@ public class NodeSetCatalogTests
             Assert.Equal("urn:test:legacy", model.Model.ModelUri);
             Assert.Null(model.Model.Version);
             Assert.Equal(Fixtures.UaUri, Assert.Single(model.RequiredModels).ModelUri);
+            Assert.False(NodeSetInfo.Read(file).HasModelsElement);
+            Assert.Equal(new[] { "urn:test:legacy", "urn:test:other" }, NodeSetInfo.Read(file).NamespaceUris);
+            Assert.True(NodeSetInfo.Read(Path.Combine(folder, "User.NodeSet2.xml")).HasModelsElement);
 
             var catalog = NodeSetCatalog.Create(new[] { folder });
             Assert.Equal(file, catalog.Find("urn:test:legacy")?.FilePath);

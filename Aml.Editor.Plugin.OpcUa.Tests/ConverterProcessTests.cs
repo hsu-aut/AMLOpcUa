@@ -48,6 +48,37 @@ public class ConverterProcessTests
     }
 
     /// <summary>
+    /// A NodeSet without Models that lists namespaces of other models
+    /// (Pumps/instanceexample.xml of UA-Nodeset) made Opc2Aml end in a
+    /// NullReferenceException; the converter refuses it, naming them.
+    /// </summary>
+    [Fact]
+    public async Task A_NodeSet_that_declares_no_models_but_lists_other_namespaces_is_an_import_error_naming_them()
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-nomodels-").FullName;
+        try
+        {
+            var file = Path.Combine(folder, "Legacy.NodeSet2.xml");
+            File.WriteAllText(file, """
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>urn:test:legacy</Uri><Uri>urn:test:other</Uri></NamespaceUris>
+                  <Aliases><Alias Alias="HasSubtype">i=45</Alias></Aliases>
+                  <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+                    <DisplayName>PumpType</DisplayName>
+                    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference></References>
+                  </UAObjectType>
+                </UANodeSet>
+                """);
+
+            var error = await Assert.ThrowsAsync<ImportException>(() => ConverterProcess.ConvertAsync(file, Array.Empty<string>(), Converter()));
+
+            Assert.Equal("'Legacy.NodeSet2.xml' declares no models (no <Models> element), but uses the namespaces urn:test:legacy, "
+                         + "urn:test:other; add a <Models> element with the model and its RequiredModels.", error.Message);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    /// <summary>
     /// The AutomationML Editor 6.4.3.8 runs on .NET 10, so a computer set up
     /// for it may have no .NET 8. Seen with 0.2.0: there the converter did not
     /// start ("You must install or update .NET"), and every import failed.

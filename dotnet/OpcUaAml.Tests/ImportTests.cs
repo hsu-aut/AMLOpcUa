@@ -483,8 +483,20 @@ public class ImportTests(BundledDiConversion di) : IClassFixture<BundledDiConver
         }
     }
 
+    /// <summary>A NodeSet without Models whose only namespace is its own.</summary>
+    internal const string LegacyOneNamespace = """
+        <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+          <NamespaceUris><Uri>urn:test:legacy</Uri></NamespaceUris>
+          <Aliases><Alias Alias="HasSubtype">i=45</Alias></Aliases>
+          <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+            <DisplayName>PumpType</DisplayName>
+            <References><Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference></References>
+          </UAObjectType>
+        </UANodeSet>
+        """;
+
     [Fact]
-    public void A_NodeSet_without_Models_is_converted()
+    public void A_NodeSet_without_Models_and_one_namespace_is_converted()
     {
         // Valid in the 1.03 era; Opc2Aml takes the first namespace as its
         // model. The import refused it as declaring no model.
@@ -492,11 +504,36 @@ public class ImportTests(BundledDiConversion di) : IClassFixture<BundledDiConver
         try
         {
             var file = Path.Combine(folder, "Legacy.NodeSet2.xml");
-            File.WriteAllText(file, NodeSetCatalogTests.LegacyNodeSet);
+            File.WriteAllText(file, LegacyOneNamespace);
 
             var result = NodeSetImporter.Convert(file, di.Catalog);
 
             Assert.NotNull(result.Document.CAEXFile.SystemUnitClassLib["SUC_urn:test:legacy"]!.SystemUnitClass["PumpType"]);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_NodeSet_without_Models_that_lists_other_namespaces_is_refused_naming_them()
+    {
+        // Pumps/instanceexample.xml of UA-Nodeset: no Models, but types of
+        // Pumps, Machinery and DI. Opc2Aml then loads only the UA base model
+        // and ends in a NullReferenceException; refused before it runs.
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-legacy-").FullName;
+        try
+        {
+            var file = Path.Combine(folder, "Legacy.NodeSet2.xml");
+            File.WriteAllText(file, NodeSetCatalogTests.LegacyNodeSet);
+
+            var ex = Assert.Throws<ImportException>(() => NodeSetImporter.Convert(file, di.Catalog));
+
+            Assert.Null(ex.InnerException);
+            Assert.Contains("'Legacy.NodeSet2.xml' declares no models (no <Models> element)", ex.Message);
+            Assert.Contains("urn:test:legacy, urn:test:other", ex.Message);
+            Assert.Contains("add a <Models> element with the model and its RequiredModels", ex.Message);
         }
         finally
         {
