@@ -1443,4 +1443,81 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
             .Select(t => ((string?)t.Element(UaTypes + "Locale"), (string?)t.Element(UaTypes + "Text"))).ToList();
         Assert.Equal(new (string?, string?)[] { ("en", "Off"), ("en", "On") }, enumStrings);
     }
+
+    [Fact]
+    public void An_enumeration_field_whose_name_holds_an_underscore_keeps_its_value_and_comes_back()
+    {
+        // MachineVision SystemState: <State>NST_6_6</State>, the field NST_6 of
+        // SystemStateDataType in the XML encoding (name, underscore, value). Opc2Aml
+        // split the text on every underscore, took a name of three parts for no
+        // number and found no field: the value was written empty (patch 0017). A.3.5
+        // writes an enumeration value as the name of its field.
+        string? state = null;
+        var nodeSet = Back("urn:test:underscore", """
+            <UADataType NodeId="ns=1;i=3000" BrowseName="1:StateEnum">
+              <DisplayName>StateEnum</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=29</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=3002</Reference>
+              </References>
+              <Definition Name="1:StateEnum">
+                <Field Name="NST_5" Value="5" />
+                <Field Name="NST_6" Value="6" />
+              </Definition>
+            </UADataType>
+            <UAVariable NodeId="ns=1;i=3002" BrowseName="EnumValues" ParentNodeId="ns=1;i=3000" DataType="i=7594" ValueRank="1" ArrayDimensions="2">
+              <DisplayName>EnumValues</DisplayName>
+              <References>
+                <Reference ReferenceType="i=46" IsForward="false">ns=1;i=3000</Reference>
+                <Reference ReferenceType="i=40">i=68</Reference>
+              </References>
+              <Value>
+                <ListOfExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                  <ExtensionObject><TypeId><Identifier>i=7616</Identifier></TypeId>
+                    <Body><EnumValueType><Value>5</Value><DisplayName><Text>NST_5</Text></DisplayName></EnumValueType></Body></ExtensionObject>
+                  <ExtensionObject><TypeId><Identifier>i=7616</Identifier></TypeId>
+                    <Body><EnumValueType><Value>6</Value><DisplayName><Text>NST_6</Text></DisplayName></EnumValueType></Body></ExtensionObject>
+                </ListOfExtensionObject>
+              </Value>
+            </UAVariable>
+            <UADataType NodeId="ns=1;i=3001" BrowseName="1:StateDataType">
+              <DisplayName>StateDataType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=22</Reference></References>
+              <Definition Name="1:StateDataType">
+                <Field Name="State" DataType="ns=1;i=3000" />
+                <Field Name="Note" DataType="i=12" />
+              </Definition>
+            </UADataType>
+            <UAObject NodeId="ns=1;i=5000" BrowseName="1:Camera">
+              <DisplayName>Camera</DisplayName>
+              <References>
+                <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6000</Reference>
+              </References>
+            </UAObject>
+            <UAVariable NodeId="ns=1;i=6000" BrowseName="1:SystemState" ParentNodeId="ns=1;i=5000" DataType="ns=1;i=3001">
+              <DisplayName>SystemState</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=63</Reference>
+              </References>
+              <Value>
+                <ExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                  <TypeId><Identifier>ns=1;i=3001</Identifier></TypeId>
+                  <Body><StateDataType xmlns="urn:test:underscore/Types.xsd"><State>NST_6_6</State><Note>ok</Note></StateDataType></Body>
+                </ExtensionObject>
+              </Value>
+            </UAVariable>
+            """,
+            document =>
+            {
+                var camera = document.CAEXFile.InstanceHierarchy.SelectMany(h => h.Descendants<InternalElementType>()).First(e => e.Name == "Camera");
+                state = camera.InternalElement["SystemState"]?.Attribute["Value"]?.Attribute["State"]?.Value;
+            });
+
+        Assert.Equal("NST_6", state);
+        var body = ByBrowseName(nodeSet, "1:SystemState").Element(Ua + "Value")?.Descendants().FirstOrDefault(e => e.Name.LocalName == "StateDataType");
+        Assert.Equal("NST_6_6", body?.Elements().FirstOrDefault(e => e.Name.LocalName == "State")?.Value);
+    }
 }

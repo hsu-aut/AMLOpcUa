@@ -4623,12 +4623,32 @@ namespace MarkdownProcessor
             bool useInt = int.TryParse(value, out parsedValue);
             if (!useInt)
             {
-                if (value.Contains('_'))
+                // AMLOpcUa patch 0017: the XML encoding writes Name_Value, and a
+                // name may hold underscores of its own (MachineVision: NST_6_6 for
+                // the field NST_6); split at the last one. A field that has both
+                // that name and that value wins, then a field named like the whole
+                // text (a name written without its value), then the value.
+                int underscore = value.LastIndexOf('_');
+                if (underscore > 0 &&
+                    int.TryParse(value.Substring(underscore + 1), out parsedValue))
                 {
-                    string[] parts = value.Split('_');
-                    if (parts.Length == 2)
+                    string name = value.Substring(0, underscore);
+                    foreach (DataTypeField dataTypeField in enumDefinition.Definition.Field)
                     {
-                        useInt = int.TryParse(parts[1], out parsedValue);
+                        if (dataTypeField.Value == parsedValue &&
+                            dataTypeField.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return dataTypeField.Value;
+                        }
+                    }
+                    useInt = true;
+                    foreach (DataTypeField dataTypeField in enumDefinition.Definition.Field)
+                    {
+                        if (dataTypeField.Name.Equals(value, StringComparison.OrdinalIgnoreCase))
+                        {
+                            useInt = false;
+                            break;
+                        }
                     }
                 }
             }

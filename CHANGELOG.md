@@ -634,6 +634,12 @@ What changes for you after the update, beyond the new commands:
   in the form Annex A gives lists, structures and LocalizedTexts (A.3.3,
   A.3.4, A.3.7.2), and keeps the constraint; the export by Annex A reads them
   back.
+- The import wrote an enumeration field of a structure value empty when the
+  name of its field holds an underscore: Opc2Aml read `NST_6_6` (the field
+  `NST_6` of MachineVision's `SystemState`) or PNRIO's `CURRENT-4-20_mA_0` as
+  no field at all. Opc2Aml patch 0017 takes the number after the last
+  underscore of the XML encoding's `Name_Value` (Annex A, A.3.5, writes the
+  name).
 - **Watch limits** never reported an overflowing sensor: a value of plus or
   minus infinity counted as one that cannot tell the limit. Infinity beyond a
   finite limit is out now; NaN still tells nothing.
