@@ -640,6 +640,12 @@ What changes for you after the update, beyond the new commands:
   no field at all. Opc2Aml patch 0017 takes the number after the last
   underscore of the XML encoding's `Name_Value` (Annex A, A.3.5, writes the
   name).
+- The import wrote an empty Description as the text `(null)` (441 in 6 of
+  the 146 NodeSets measured: DEXPI, AML Libraries, MachineVision AMCM,
+  ISA-95, AML Topology and BaseTypes), and the export by Annex A wrote that
+  text back. Opc2Aml patch 0018 writes an empty text as an empty value
+  (Annex A, Table A.5 and A.3.7.2), with its locale; the export writes it as
+  an empty `<Description/>`.
 - **Watch limits** never reported an overflowing sensor: a value of plus or
   minus infinity counted as one that cannot tell the limit. Infinity beyond a
   finite limit is out now; NaN still tells nothing.

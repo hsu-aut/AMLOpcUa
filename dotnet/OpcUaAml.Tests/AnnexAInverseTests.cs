@@ -1520,4 +1520,52 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         var body = ByBrowseName(nodeSet, "1:SystemState").Element(Ua + "Value")?.Descendants().FirstOrDefault(e => e.Name.LocalName == "StateDataType");
         Assert.Equal("NST_6_6", body?.Elements().FirstOrDefault(e => e.Name.LocalName == "State")?.Value);
     }
+
+    [Fact]
+    public void An_empty_Description_is_written_empty_not_as_null_and_comes_back_empty()
+    {
+        // DEXPI (273), AML Libraries (106), MachineVision AMCM, ISA-95, AML Topology,
+        // AML BaseTypes: <Description/>. Opc2Aml handed the missing text to a Variant
+        // and wrote its string, "(null)", which the inverse read as the text (patch
+        // 0018). Table A.5 maps the Description to the attribute Description, A.3.7.2
+        // makes it an xs:string with the locale as a sub-attribute: an empty text is
+        // an empty value.
+        string? plain = null, localized = null, locale = null;
+        var nodeSet = Back("urn:test:empty", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PlainType">
+              <DisplayName>PlainType</DisplayName>
+              <Description />
+              <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+            </UAObjectType>
+            <UAObjectType NodeId="ns=1;i=1001" BrowseName="1:LocalizedType">
+              <DisplayName>LocalizedType</DisplayName>
+              <Description Locale="en" />
+              <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+            </UAObjectType>
+            <UAObjectType NodeId="ns=1;i=1002" BrowseName="1:NoneType">
+              <DisplayName>NoneType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+            </UAObjectType>
+            """,
+            document =>
+            {
+                var p = (SystemUnitClassType)document.FindByPath("[SUC_urn:test:empty]/[PlainType]")!;
+                var l = (SystemUnitClassType)document.FindByPath("[SUC_urn:test:empty]/[LocalizedType]")!;
+                plain = p.Attribute["Description"]?.Value;
+                localized = l.Attribute["Description"]?.Value;
+                locale = l.Attribute["Description"]?.Attribute["en"]?.Value;
+            });
+
+        Assert.Equal("", plain);
+        Assert.Equal("", localized);
+        Assert.Equal("", locale);
+        Assert.DoesNotContain(nodeSet.Root!.Descendants(), e => e.Value == "(null)");
+
+        var plainBack = ByBrowseName(nodeSet, "1:PlainType").Elements(Ua + "Description").ToList();
+        Assert.Equal("", Assert.Single(plainBack).Value);
+        Assert.Null(plainBack[0].Attribute("Locale"));
+        var localizedBack = Assert.Single(ByBrowseName(nodeSet, "1:LocalizedType").Elements(Ua + "Description"));
+        Assert.Equal(("en", ""), ((string?)localizedBack.Attribute("Locale"), localizedBack.Value));
+        Assert.Empty(ByBrowseName(nodeSet, "1:NoneType").Elements(Ua + "Description"));
+    }
 }

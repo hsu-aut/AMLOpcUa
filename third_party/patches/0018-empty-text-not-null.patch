@@ -1,0 +1,90 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index 523c7a8..6c40352 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -674,10 +674,15 @@ namespace MarkdownProcessor
+                     "AutomationMLBaseAttributeTypeLib/LocalizedAttribute" );
+                 AttributeFamilyType localizedAttributeFamilyType = findObject as AttributeFamilyType;
+ 
++                // AMLOpcUa patch 0018: an empty text (<Description/>) has no Value in the
++                // NodeSet; as a Variant it was written as its string, "(null)". An
++                // empty text is an empty value (A.3.7.2), written as <Value/>
++                // (WriteText), since Aml.Engine leaves out a Value set to "".
+                 if( localizedTexts.Length > 1 )
+                 {
+                     AttributeType root = AddModifyAttribute( seq, attributeName, 
+-                        "LocalizedText", localizedTexts[ 0 ].Value ); ;
++                        "LocalizedText", localizedTexts[ 0 ].Value ?? string.Empty ); ;
++                    WriteText( root, localizedTexts[ 0 ].Value );
+                     if( root != null )
+                     {
+                         string previousLocaleId = string.Empty;
+@@ -687,7 +692,7 @@ namespace MarkdownProcessor
+                             string localeId = GetLocaleId( localizedText, ref previousLocaleId );
+                             AttributeType textAttribute = root.Attribute.Append( localeId );
+                             textAttribute.RecreateAttributeInstance( localizedAttributeFamilyType );
+-                            textAttribute.Value = localizedText.Value;
++                            WriteText( textAttribute, localizedText.Value );
+                         }
+                     }
+                 }
+@@ -697,19 +702,57 @@ namespace MarkdownProcessor
+                     if( ignoreEqual == false ||
+                         localizedText.Value != equalityString )
+                     {
+-                        AttributeType root = AddModifyAttribute( seq, attributeName, "LocalizedText", localizedText.Value );
++                        AttributeType root = AddModifyAttribute( seq, attributeName, "LocalizedText", localizedText.Value ?? string.Empty );
++                        WriteText( root, localizedText.Value );
+ 
+                         if( !String.IsNullOrEmpty( localizedText.Locale ) )
+                         {
+                             AttributeType textAttribute = root.Attribute.Append( localizedText.Locale );
+                             textAttribute.RecreateAttributeInstance( localizedAttributeFamilyType );
+-                            textAttribute.Value = localizedText.Value;
++                            WriteText( textAttribute, localizedText.Value );
+                         }
+                     }
+                 }
+             }
+         }
+ 
++        /// <summary>
++        /// AMLOpcUa patch 0018: the text of a LocalizedText attribute, an empty text
++        /// as an empty Value element in its place in the CAEX order (before
++        /// RefSemantic, Constraint and the sub-attributes).
++        /// </summary>
++        private static void WriteText( AttributeType attribute, string text )
++        {
++            if( attribute == null )
++            {
++                return;
++            }
++            if( !string.IsNullOrEmpty( text ) )
++            {
++                attribute.Value = text;
++                return;
++            }
++            System.Xml.Linq.XElement node = attribute.Node;
++            System.Xml.Linq.XName valueName = node.Name.Namespace + "Value";
++            System.Xml.Linq.XElement value = node.Element( valueName );
++            if( value != null )
++            {
++                value.RemoveNodes();
++                return;
++            }
++            value = new System.Xml.Linq.XElement( valueName );
++            System.Xml.Linq.XElement after = node.Elements().FirstOrDefault( e =>
++                e.Name.LocalName == "RefSemantic" || e.Name.LocalName == "Constraint" || e.Name.LocalName == "Attribute" );
++            if( after != null )
++            {
++                after.AddBeforeSelf( value );
++            }
++            else
++            {
++                node.Add( value );
++            }
++        }
++
+         private string GetLocaleId( NodeSet.LocalizedText localizedText, ref string lastUnknownLocale )
+         {
+             string localeId = string.Empty;

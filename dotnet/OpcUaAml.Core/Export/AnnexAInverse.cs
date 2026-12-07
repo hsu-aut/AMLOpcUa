@@ -730,7 +730,9 @@ public static partial class AnnexAInverse
             // Annex A writes a DisplayName only when it is not the BrowseName.
             if (LocalizedTexts(e, "DisplayName") is { } display && display.Any(t => t.Text.Length > 0))
                 node.Element(Ua + "DisplayName")!.ReplaceWith(LocalizedElements(Ua + "DisplayName", display));
-            if (LocalizedTexts(e, "Description") is { } description && description.Any(t => t.Text.Length > 0))
+            // An empty text is a Description too (<Description/>): Opc2Aml patch 0018
+            // writes it as an empty value, where it wrote "(null)" before.
+            if (LocalizedTexts(e, "Description") is { Count: > 0 } description)
                 node.Elements(Ua + "DisplayName").Last().AddAfterSelf(LocalizedElements(Ua + "Description", description));
         }
 
