@@ -626,6 +626,14 @@ What changes for you after the update, beyond the new commands:
   with an empty `Value`. Opc2Aml patch 0015 takes the form from the value
   (Annex A, A.3.4); the ValueRank attribute keeps what the NodeSet states,
   and the export by Annex A reads a list of items of their own types back.
+- The import replaced the value of an `EnumValues` or `EnumStrings` Property
+  of a Variable by a constraint that lists the display names or texts:
+  the numbers and descriptions of the entries, their locales and the value
+  itself were lost (189 `EnumValues` in 14 and 76 `EnumStrings` in 9 of the
+  146 NodeSets measured). Opc2Aml patch 0016 writes the entries as the value,
+  in the form Annex A gives lists, structures and LocalizedTexts (A.3.3,
+  A.3.4, A.3.7.2), and keeps the constraint; the export by Annex A reads them
+  back.
 - **Watch limits** never reported an overflowing sensor: a value of plus or
   minus infinity counted as one that cannot tell the limit. Infinity beyond a
   finite limit is out now; NaN still tells nothing.

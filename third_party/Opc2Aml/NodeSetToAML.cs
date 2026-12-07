@@ -805,7 +805,8 @@ namespace MarkdownProcessor
                             {
                                 if( refDataType == "LocalizedText" && referenceName == "EnumStrings" )
                                 {
-                                    addElements = false;
+                                    // AMLOpcUa patch 0016: the texts stay the value as well
+                                    // (A.3.4, A.3.7.2); the constraint names them only.
                                     AttributeTypeType attributeType = desiredAttribute as AttributeTypeType;
                                     if( attributeType != null )
                                     {
@@ -860,7 +861,10 @@ namespace MarkdownProcessor
                                         }
                                     }
                                 }
-                                else
+
+                                // AMLOpcUa patch 0016: EnumValues keep their value as well, the
+                                // fields of each EnumValueType (A.3.3, A.3.4); the constraint
+                                // names the display names only.
                                 {
                                     IList valueAsList = val.Value as IList;
                                     if (valueAsList != null)

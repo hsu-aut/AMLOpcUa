@@ -1347,4 +1347,100 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Equal("1", (string?)countBack.Attribute("ValueRank"));
         Assert.Equal("0:9999", ByBrowseName(nodeSet, "1:Range").Element(Ua + "Value")?.Element(UaTypes + "String")?.Value);
     }
+
+    [Fact]
+    public void EnumValues_and_EnumStrings_of_a_variable_keep_their_values_and_come_back()
+    {
+        // 189 EnumValues (Powertrain, ECM, PADIM, WMTP, ...) and 76 EnumStrings
+        // (MTConnect, PNDRV, IJT, ...) of discrete variables: Opc2Aml wrote a
+        // constraint with the display names in place of the value and dropped the
+        // numbers and descriptions (patch 0016). A.3.3 and A.3.4 give the value its
+        // form: a ListOfEnumValueType with the fields of each entry, a
+        // ListOfLocalizedText. The constraint stays.
+        AttributeType? values = null, strings = null;
+        var nodeSet = Back("urn:test:enums", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:DriveType">
+              <DisplayName>DriveType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6000</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6010</Reference>
+              </References>
+            </UAObjectType>
+            <UAVariable NodeId="ns=1;i=6000" BrowseName="1:Mode" ParentNodeId="ns=1;i=1000" DataType="i=7">
+              <DisplayName>Mode</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">i=11238</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6001</Reference>
+              </References>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6001" BrowseName="EnumValues" ParentNodeId="ns=1;i=6000" DataType="i=7594" ValueRank="1" ArrayDimensions="0">
+              <DisplayName>EnumValues</DisplayName>
+              <References>
+                <Reference ReferenceType="i=46" IsForward="false">ns=1;i=6000</Reference>
+                <Reference ReferenceType="i=40">i=68</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+              <Value>
+                <ListOfExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                  <ExtensionObject>
+                    <TypeId><Identifier>i=7616</Identifier></TypeId>
+                    <Body><EnumValueType><Value>1</Value><DisplayName><Locale>en</Locale><Text>Run</Text></DisplayName><Description><Locale>en</Locale><Text>Running</Text></Description></EnumValueType></Body>
+                  </ExtensionObject>
+                  <ExtensionObject>
+                    <TypeId><Identifier>i=7616</Identifier></TypeId>
+                    <Body><EnumValueType><Value>3</Value><DisplayName><Locale>en</Locale><Text>Stop</Text></DisplayName><Description><Locale>en</Locale><Text>Stopped</Text></Description></EnumValueType></Body>
+                  </ExtensionObject>
+                </ListOfExtensionObject>
+              </Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6010" BrowseName="1:Switch" ParentNodeId="ns=1;i=1000" DataType="i=5">
+              <DisplayName>Switch</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1000</Reference>
+                <Reference ReferenceType="i=40">i=2376</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6011</Reference>
+              </References>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6011" BrowseName="EnumStrings" ParentNodeId="ns=1;i=6010" DataType="i=21" ValueRank="1" ArrayDimensions="0">
+              <DisplayName>EnumStrings</DisplayName>
+              <References>
+                <Reference ReferenceType="i=46" IsForward="false">ns=1;i=6010</Reference>
+                <Reference ReferenceType="i=40">i=68</Reference>
+                <Reference ReferenceType="i=37">i=78</Reference>
+              </References>
+              <Value>
+                <ListOfLocalizedText xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                  <LocalizedText><Locale>en</Locale><Text>Off</Text></LocalizedText>
+                  <LocalizedText><Locale>en</Locale><Text>On</Text></LocalizedText>
+                </ListOfLocalizedText>
+              </Value>
+            </UAVariable>
+            """,
+            document =>
+            {
+                var drive = (SystemUnitClassType)document.FindByPath("[SUC_urn:test:enums]/[DriveType]")!;
+                values = drive.InternalElement["Mode"]?.InternalElement["EnumValues"]?.Attribute["Value"];
+                strings = drive.InternalElement["Switch"]?.InternalElement["EnumStrings"]?.Attribute["Value"];
+            });
+
+        Assert.NotNull(values);
+        Assert.Equal("3", values!.Attribute["1"]?.Attribute["Value"]?.Value);
+        Assert.Equal("Stopped", values.Attribute["1"]?.Attribute["Description"]?.Value);
+        Assert.NotEmpty(values.Constraint);
+        Assert.NotNull(strings);
+        Assert.Equal("On", strings!.Attribute["1"]?.Value);
+        Assert.NotEmpty(strings.Constraint);
+
+        var enumValues = ByBrowseName(nodeSet, "EnumValues").Element(Ua + "Value")?.Descendants(UaTypes + "EnumValueType")
+            .Select(v => ((string?)v.Element(UaTypes + "Value"), (string?)v.Element(UaTypes + "DisplayName")?.Element(UaTypes + "Text"), (string?)v.Element(UaTypes + "Description")?.Element(UaTypes + "Text")))
+            .ToList();
+        Assert.Equal(new (string?, string?, string?)[] { ("1", "Run", "Running"), ("3", "Stop", "Stopped") }, enumValues);
+        var enumStrings = ByBrowseName(nodeSet, "EnumStrings").Element(Ua + "Value")?.Descendants(UaTypes + "LocalizedText")
+            .Select(t => ((string?)t.Element(UaTypes + "Locale"), (string?)t.Element(UaTypes + "Text"))).ToList();
+        Assert.Equal(new (string?, string?)[] { ("en", "Off"), ("en", "On") }, enumStrings);
+    }
 }
