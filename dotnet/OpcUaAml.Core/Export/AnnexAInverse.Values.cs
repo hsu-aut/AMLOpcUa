@@ -73,6 +73,18 @@ public static partial class AnnexAInverse
             var isList = typeName.StartsWith("ListOf", StringComparison.Ordinal);
             var element = isList ? typeName[6..] : typeName;
             var items = isList ? value.Elements(_caex + "Attribute").ToList() : new List<XElement> { value };
+            // A list of BaseDataType whose items carry their own types: the list a
+            // NodeSet gives a Variable of scalar BaseDataType (AML Libraries: a
+            // ListOfExtensionObject of Arguments), written as a list since Opc2Aml
+            // patch 0015 takes the form from the value.
+            if (isList && element == "BaseDataType" && items.Count > 0)
+            {
+                var own = items.Select(ItemOfItsOwnType).ToList();
+                if (own.Any(x => x == null)) return null;
+                return own.All(x => x!.Name == Types + "ExtensionObject")
+                    ? new XElement(Types + "ListOfExtensionObject", own)
+                    : new XElement(Types + "ListOfVariant", own.Select(x => new XElement(Types + "Variant", x)));
+            }
             if (element == "Argument")
             {
                 if (!isList || items.Count == 0) return null;
@@ -96,6 +108,14 @@ public static partial class AnnexAInverse
             var encoded = items.Select(i => enumValues != null ? EnumScalar(i, enumValues) : Scalar(builtIn, i)).ToList();
             if (encoded.Any(x => x == null) || encoded.Count == 0) return null;
             return isList ? new XElement(Types + $"ListOf{Base(builtIn)}", encoded) : encoded[0];
+        }
+
+        /// <summary>An item of a BaseDataType list, by the type its attribute names.</summary>
+        private XElement? ItemOfItsOwnType(XElement item)
+        {
+            var typeName = ((string?)item.Attribute("RefAttributeType") ?? "").Split('/').LastOrDefault()?.Trim('[', ']') ?? "";
+            if (typeName == "Argument") return Argument(item);
+            return typeName is "" or "BaseDataType" or "ListOfBaseDataType" ? null : ValueXml(item);
         }
 
         /// <summary>The built-in type a DataType of the base model derives from (NumericRange → String).</summary>

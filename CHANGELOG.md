@@ -618,6 +618,14 @@ What changes for you after the update, beyond the new commands:
   maps the Value of VariableTypes as that of Variables. Opc2Aml patch 0014
   writes it; a declaration of the type without a value of its own still has
   none, and the export by Annex A writes the type's value back.
+- The import wrote no value for a Variable whose value has another shape
+  than its ValueRank states: Opc2Aml chose the list form from the ValueRank
+  alone, so the 235 Variables of AML Libraries that hold a list of Arguments
+  without a DataType or ValueRank, and 35 Variables of ValueRank 1 with a
+  single value (I4AAS `Keys`, PNRIO, PlasticsRubber, PNENC, IOLink), arrived
+  with an empty `Value`. Opc2Aml patch 0015 takes the form from the value
+  (Annex A, A.3.4); the ValueRank attribute keeps what the NodeSet states,
+  and the export by Annex A reads a list of items of their own types back.
 - **Watch limits** never reported an overflowing sensor: a value of plus or
   minus infinity counted as one that cannot tell the limit. Infinity beyond a
   finite limit is out now; NaN still tells nothing.

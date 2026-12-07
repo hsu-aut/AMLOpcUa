@@ -1,0 +1,64 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index a4652cd..beffa97 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -1570,7 +1570,7 @@ namespace MarkdownProcessor
+ 
+                                 if ( propertyNodeValue != null)
+                                 {
+-                                    bool bListOf = (propertyNodeValue.ValueRank >= ValueRanks.OneDimension );
++                                    bool bListOf = IsListValue(propertyNodeValue.DecodedValue, propertyNodeValue.ValueRank); // AMLOpcUa patch 0015
+ 
+                                     AddModifyAttribute( referenceElement.Attribute, 
+                                         "Value",
+@@ -2793,7 +2793,7 @@ namespace MarkdownProcessor
+                             // Table A.7 maps as the Value of a Variable; it was left out.
+                             if (varnode.DecodedValue.TypeInfo != null)
+                                 AddModifyAttribute(rtn.Attribute, "Value", varnode.DecodedDataType, varnode.DecodedValue,
+-                                    varnode.ValueRank >= ValueRanks.OneDimension);
++                                    IsListValue(varnode.DecodedValue, varnode.ValueRank)); // AMLOpcUa patch 0015
+                             break;
+ 
+                     }
+@@ -2870,7 +2870,7 @@ namespace MarkdownProcessor
+                                 if (targetNode.NodeClass == NodeClass.Variable)
+                                 {  //  Set the datatype for Value
+                                     var varnode = targetNode as NodeSet.UAVariable;
+-                                    bool bListOf = (varnode.ValueRank >= ValueRanks.OneDimension);  // use ListOf when its a UA array
++                                    bool bListOf = IsListValue(varnode.DecodedValue, varnode.ValueRank);  // use ListOf when its a UA array (AMLOpcUa patch 0015)
+                                     AddModifyAttribute(ie.Attribute, "Value", varnode.DecodedDataType, varnode.DecodedValue, bListOf);
+                                     AddModifyAttribute( ie.Attribute, "ValueRank", "Int32", varnode.ValueRank );
+                                     SetArrayDimensions( ie, varnode.ArrayDimensions );
+@@ -2926,6 +2926,23 @@ namespace MarkdownProcessor
+             return rtn;
+         }
+ 
++        /// <summary>
++        /// AMLOpcUa patch 0015: whether a value is written as a list ("ListOf", A.3.4).
++        /// The value's own shape decides; the ValueRank only where there is no value.
++        /// A NodeSet may state a ValueRank the value does not have (a list as the
++        /// value of a scalar BaseDataType, a scalar where ValueRank is 1); deciding by
++        /// the ValueRank alone wrote such a value as nothing. The ValueRank attribute
++        /// keeps what the NodeSet states.
++        /// </summary>
++        private static bool IsListValue( Variant value, int valueRank )
++        {
++            if( value.TypeInfo != null )
++            {
++                return value.TypeInfo.ValueRank >= ValueRanks.OneDimension;
++            }
++            return valueRank >= ValueRanks.OneDimension;
++        }
++
+         private void SetArrayDimensions( SystemUnitClassType element, string arrayDimensions )
+         {
+             SetArrayDimensions( element.Attribute, arrayDimensions );
+@@ -4137,7 +4154,7 @@ namespace MarkdownProcessor
+             {
+                 //  Set the datatype for Value
+                 var varnode = toAdd as NodeSet.UAVariable;
+-                bool bListOf = ( varnode.ValueRank >= ValueRanks.OneDimension ); // use ListOf when its a UA array
++                bool bListOf = IsListValue( varnode.DecodedValue, varnode.ValueRank ); // use ListOf when its a UA array (AMLOpcUa patch 0015)
+ 
+                 Variant variant = varnode.DecodedValue;
+ 

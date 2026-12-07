@@ -1270,4 +1270,81 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Equal("AllConditionsTrue", ByBrowseName(nodeSet, "1:GuardType").Element(Ua + "Value")?.Element(UaTypes + "LocalizedText")?.Element(UaTypes + "Text")?.Value);
         Assert.Null(ByBrowseName(nodeSet, "1:Level").Element(Ua + "Value"));
     }
+
+    [Fact]
+    public void A_value_whose_shape_differs_from_the_value_rank_keeps_its_shape_and_comes_back()
+    {
+        // AML Libraries (235 Variables): no DataType and no ValueRank, so scalar
+        // BaseDataType, but a ListOfExtensionObject of Arguments as value. I4AAS Keys,
+        // PNRIO InputValues, IOLink StaticNumericNodeIdRange (35): ValueRank 1 and a
+        // scalar value. Opc2Aml chose the list form from the ValueRank alone and wrote
+        // nothing when the value had the other shape (patch 0015). A.3.4 writes an
+        // array as a ListOf attribute, a scalar as its AttributeType; the ValueRank is
+        // an attribute of its own (Table A.7) and stays as the NodeSet states it.
+        string? ids = null, count = null, range = null;
+        var nodeSet = Back("urn:test:shape", """
+            <UAObject NodeId="ns=1;i=5000" BrowseName="1:Library">
+              <DisplayName>Library</DisplayName>
+              <References>
+                <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6001</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6002</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6003</Reference>
+              </References>
+            </UAObject>
+            <UAVariable NodeId="ns=1;i=6001" BrowseName="1:Version" ParentNodeId="ns=1;i=5000">
+              <DisplayName>Version</DisplayName>
+              <References>
+                <Reference ReferenceType="i=46" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=68</Reference>
+              </References>
+              <Value>
+                <ListOfExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                  <ExtensionObject>
+                    <TypeId><Identifier>i=297</Identifier></TypeId>
+                    <Body><Argument><Name>2.2.2</Name><DataType><Identifier>i=12</Identifier></DataType><ValueRank>-1</ValueRank></Argument></Body>
+                  </ExtensionObject>
+                </ListOfExtensionObject>
+              </Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6002" BrowseName="1:Count" ParentNodeId="ns=1;i=5000" DataType="i=6" ValueRank="1" ArrayDimensions="0">
+              <DisplayName>Count</DisplayName>
+              <References>
+                <Reference ReferenceType="i=46" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=68</Reference>
+              </References>
+              <Value><Int32 xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">7</Int32></Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6003" BrowseName="1:Range" ParentNodeId="ns=1;i=5000" DataType="i=291" ValueRank="1">
+              <DisplayName>Range</DisplayName>
+              <References>
+                <Reference ReferenceType="i=46" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=68</Reference>
+              </References>
+              <Value><String xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">0:9999</String></Value>
+            </UAVariable>
+            """,
+            document =>
+            {
+                var library = document.CAEXFile.InstanceHierarchy.SelectMany(h => h.Descendants<InternalElementType>()).First(e => e.Name == "Library");
+                ids = library.InternalElement["Version"]?.Attribute["Value"]?.Attribute["0"]?.Attribute["Name"]?.Value;
+                count = library.InternalElement["Count"]?.Attribute["Value"]?.Value;
+                range = library.InternalElement["Range"]?.Attribute["Value"]?.Value;
+            });
+
+        Assert.Equal("2.2.2", ids);
+        Assert.Equal("7", count);
+        Assert.Equal("0:9999", range);
+
+        var version = ByBrowseName(nodeSet, "1:Version");
+        var argument = version.Element(Ua + "Value")?.Element(UaTypes + "ListOfExtensionObject")?.Element(UaTypes + "ExtensionObject");
+        Assert.Equal("i=297", argument?.Element(UaTypes + "TypeId")?.Element(UaTypes + "Identifier")?.Value);
+        Assert.Equal("2.2.2", argument?.Element(UaTypes + "Body")?.Element(UaTypes + "Argument")?.Element(UaTypes + "Name")?.Value);
+        Assert.Null(version.Attribute("ValueRank"));
+        var countBack = ByBrowseName(nodeSet, "1:Count");
+        Assert.Equal("7", countBack.Element(Ua + "Value")?.Element(UaTypes + "Int32")?.Value);
+        Assert.Equal("1", (string?)countBack.Attribute("ValueRank"));
+        Assert.Equal("0:9999", ByBrowseName(nodeSet, "1:Range").Element(Ua + "Value")?.Element(UaTypes + "String")?.Value);
+    }
 }
