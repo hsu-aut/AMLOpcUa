@@ -1,0 +1,27 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index f0936b2..7a17949 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -109,7 +109,12 @@ namespace MarkdownProcessor
+         private readonly NodeId IntegerNodeId = Opc.Ua.DataTypeIds.Integer;
+ 
+         private readonly System.Xml.Linq.XNamespace defaultNS = "http://www.dke.de/CAEX";
+-        private const string OpcUaTypeOnly = "OpcUa:TypeOnly";
++        // AMLOpcUa patch 0020: A.3.1, A.11.2.2 and Table A.8 name the marker
++        // "OPC:TypeOnly"; Opc2Aml wrote "OpcUa:TypeOnly", which documents written
++        // before and the libraries the OPC Foundation publishes still carry.
++        // Both are recognised when reading.
++        private const string OpcUaTypeOnly = "OPC:TypeOnly";
++        private const string OpcUaTypeOnlyBefore = "OpcUa:TypeOnly";
+         private const string uaNamespaceURI = "http://opcfoundation.org/UA/";
+         private const string OpcLibInfoNamespace = "http://opcfoundation.org/UA/FX/2021/08/OpcUaLibInfo.xsd";
+         private UANode structureNode;
+@@ -4903,7 +4908,7 @@ namespace MarkdownProcessor
+                         {
+                             string isTypeOnly = additionalInformation as string;
+                             if ( !string.IsNullOrEmpty( isTypeOnly ) && 
+-                                isTypeOnly == OpcUaTypeOnly )
++                                ( isTypeOnly == OpcUaTypeOnly || isTypeOnly == OpcUaTypeOnlyBefore ) ) // AMLOpcUa patch 0020
+                             {
+                                 attributesToRemove.Add( attribute );
+                                 break;

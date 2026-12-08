@@ -652,6 +652,11 @@ What changes for you after the update, beyond the new commands:
 - The import gave the attribute type `SByte` the data type `xs:Byte`, which
   XML Schema does not define. Opc2Aml patch 0019 writes `xs:byte`, as Annex
   A, Table A.2, names it (AutomationML library guideline, A_NKA_02).
+- The import marked the attributes that only have meaning on a type with
+  `OpcUa:TypeOnly`; Annex A (A.3.1, A.11.2.2, Table A.8) names the marker
+  `OPC:TypeOnly`, and a tool that looks for that found none. Opc2Aml patch
+  0020 writes `OPC:TypeOnly`. Documents written before, and the libraries the
+  OPC Foundation publishes, keep the old spelling; both are read alike.
 - The import ended in a NullReferenceException of Opc2Aml on a NodeSet that
   has no `<Models>` element but uses other models' namespaces (UA-Nodeset's
   `Pumps/instanceexample.xml`, which uses Pumps, Machinery and DI): Opc2Aml

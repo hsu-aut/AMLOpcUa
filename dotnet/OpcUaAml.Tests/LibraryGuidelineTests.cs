@@ -150,4 +150,33 @@ public class LibraryGuidelineTests(BundledDiConversion di) : IClassFixture<Bundl
         Assert.Equal(UaTypes + "ListOfSByte", list.Name);
         Assert.Equal(new[] { "-1", "7" }, list.Elements(UaTypes + "SByte").Select(v => v.Value));
     }
+
+    // ── patch 0020: the marker is "OPC:TypeOnly" (A.3.1, A.11.2.2) ───────────
+
+    private static List<(XElement Library, string Marker)> TypeOnlyMarkers(CAEXDocument document) =>
+        Root(document).Elements().SelectMany(top => top.Descendants(Caex(top) + "AdditionalInformation")
+                .Select(ai => (top, ai.Value.Trim())))
+            .Where(x => x.Item2 is "OPC:TypeOnly" or "OpcUa:TypeOnly").ToList();
+
+    [Fact]
+    public void The_TypeOnly_marker_is_written_as_Annex_A_names_it_and_only_on_types()
+    {
+        var markers = TypeOnlyMarkers(di.Result.Document);
+        Assert.Contains(markers, m => m.Marker == "OPC:TypeOnly");
+        Assert.DoesNotContain(markers, m => m.Marker == "OpcUa:TypeOnly");
+        // Opc2Aml still removes the marked attributes from classes and instances.
+        Assert.All(markers, m => Assert.Contains(m.Library.Name.LocalName, new[] { "AttributeTypeLib", "InterfaceClassLib" }));
+    }
+
+    [Fact]
+    public void The_inverse_reads_a_document_with_either_spelling_of_the_marker_alike()
+    {
+        // Documents written before patch 0020, and the libraries the OPC Foundation
+        // publishes, say "OpcUa:TypeOnly".
+        var text = Small.Value.XDocument.ToString();
+        Assert.Contains("TypeOnly", text);
+        var annexA = CAEXDocument.LoadFromString(text.Replace("OpcUa:TypeOnly", "OPC:TypeOnly"));
+        var old = CAEXDocument.LoadFromString(text.Replace("OPC:TypeOnly", "OpcUa:TypeOnly"));
+        Assert.Equal(Inverse(annexA, TestUri).ToString(), Inverse(old, TestUri).ToString());
+    }
 }
