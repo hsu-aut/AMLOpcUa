@@ -125,6 +125,9 @@ namespace MarkdownProcessor
         // references must not recurse without end).
         private Dictionary<System.Xml.Linq.XElement, string> SucOwners = new Dictionary<System.Xml.Linq.XElement, string>();
         private HashSet<string> PathsInProgress = new HashSet<string>();
+        // AMLOpcUa patch 0024: the Description of the node each class, AttributeType
+        // and InterfaceClass was made for, by the ID of that element.
+        private Dictionary<string, string> HeaderDescriptions = new Dictionary<string, string>(StringComparer.Ordinal);
         // AMLOpcUa patch 0013: the models whose AML library the OPC Foundation
         // publishes (signed, with UAFX 1.00.04). Their classes stay as published,
         // so documents keep the class paths and IDs every other tool uses; patch
@@ -419,6 +422,8 @@ namespace MarkdownProcessor
             SetLibraryVersions( orderedModelList );
             // AMLOpcUa patch 0023: IDs of the libraries and of the ListOf types.
             SetLibraryIds( orderedModelList );
+            // AMLOpcUa patch 0024: the Description of the node in the header of its class.
+            SetHeaderDescriptions();
 
             // Patch 0010: the result is a plain AML file, not an .amlx
             // container. AutomationMLContainer.AddRoot lives in Aml.Engine,
@@ -693,6 +698,78 @@ namespace MarkdownProcessor
             if( element.Attribute( "ID" ) == null )
             {
                 element.Add( new System.Xml.Linq.XAttribute( "ID", id ) );
+            }
+        }
+
+        /// <summary>
+        /// AMLOpcUa patch 0024: notes the Description of a node for the header of
+        /// the element made for it: the English text (locale "en" or "en-..."),
+        /// else the first. None for a node without one or with an empty text.
+        /// </summary>
+        private void NoteHeaderDescription( string id, NodeSet.LocalizedText[] texts )
+        {
+            if( string.IsNullOrEmpty( id ) || texts == null || texts.Length == 0 )
+            {
+                return;
+            }
+            NodeSet.LocalizedText chosen = texts.FirstOrDefault( t => t != null && t.Locale != null &&
+                ( string.Equals( t.Locale, "en", StringComparison.OrdinalIgnoreCase ) ||
+                  t.Locale.StartsWith( "en-", StringComparison.OrdinalIgnoreCase ) ) ) ?? texts[ 0 ];
+            if( chosen == null || string.IsNullOrWhiteSpace( chosen.Value ) )
+            {
+                return;
+            }
+            HeaderDescriptions[ id ] = chosen.Value;
+        }
+
+        /// <summary>
+        /// AMLOpcUa patch 0024: the CAEX header Description of the classes,
+        /// AttributeTypes and InterfaceClasses of the models' libraries, from the
+        /// Description of their node. Table A.5 maps the Description to the
+        /// attribute Description, which stays as it was, and lets a reader take it
+        /// from the header where the attribute is missing; the AutomationML library
+        /// guideline asks for a Description on attribute types and classes
+        /// (A_AE_ME_03, A_AE_ME_05). DataTypes and ReferenceTypes have no
+        /// Description attribute in Annex A, so the header is the only place their
+        /// text is found in the AML. Set when the document is complete, so no
+        /// instance copies it.
+        /// </summary>
+        private void SetHeaderDescriptions()
+        {
+            if( HeaderDescriptions.Count == 0 )
+            {
+                return;
+            }
+            System.Xml.Linq.XElement root = m_cAEXDocument.CAEXFile.Node;
+            System.Xml.Linq.XNamespace ns = root.Name.Namespace;
+            foreach( System.Xml.Linq.XElement library in root.Elements() )
+            {
+                string name = (string)library.Attribute( "Name" ) ?? "";
+                string kind = name.Length > 4 && name[ 3 ] == '_' ? name.Substring( 0, 3 ) : "";
+                if( ( kind != "ATL" && kind != "ICL" && kind != "RCL" && kind != "SUC" ) || name.Substring( 4 ) == MetaModelName )
+                {
+                    continue;
+                }
+                foreach( System.Xml.Linq.XElement element in library.Descendants() )
+                {
+                    string local = element.Name.LocalName;
+                    string id = (string)element.Attribute( "ID" );
+                    string text;
+                    if( ( local != "AttributeType" && local != "SystemUnitClass" && local != "RoleClass" && local != "InterfaceClass" ) ||
+                        id == null || !HeaderDescriptions.TryGetValue( id, out text ) )
+                    {
+                        continue;
+                    }
+                    System.Xml.Linq.XElement description = element.Element( ns + "Description" );
+                    if( description == null )
+                    {
+                        element.AddFirst( new System.Xml.Linq.XElement( ns + "Description", text ) );
+                    }
+                    else if( string.IsNullOrEmpty( description.Value ) )
+                    {
+                        description.Value = text;
+                    }
+                }
             }
         }
 
@@ -3020,6 +3097,7 @@ namespace MarkdownProcessor
                 {
                     var rc = rcl.New_RoleClass(refnode.DecodedBrowseName.Name);  // create a RoleClass for UA interfaces
                     rc.ID = AmlIDFromNodeId(nodeId, RoleClassPrefix);
+                    NoteHeaderDescription( rc.ID, refnode.Description ); // AMLOpcUa patch 0024
                     if (nodeId == BaseInterfaceNodeId)
                         rc.RefBaseClassPath = RCLPrefix + MetaModelName + "/" + UaBaseRole;
                     else
@@ -3112,6 +3190,8 @@ namespace MarkdownProcessor
                                      
                 }
 
+
+                NoteHeaderDescription( rtn.ID, refnode.Description ); // AMLOpcUa patch 0024
 
                 // now add the references and contained objects
                 var refList = m_modelManager.FindReferences(nodeId);
@@ -3440,6 +3520,7 @@ namespace MarkdownProcessor
             var refnode = FindNode<NodeSet.UAReferenceType>(nodeId);
             var added = icl.InterfaceClass.Append(refnode.DecodedBrowseName.Name);
             added.ID = AmlIDFromNodeId(nodeId, ForwardPrefix);
+            NoteHeaderDescription( added.ID, refnode.Description ); // AMLOpcUa patch 0024
             NodeId BaseNodeId = m_modelManager.FindFirstTarget(refnode.DecodedNodeId, HasSubTypeNodeId, false);
             if (BaseNodeId != null)
             {
@@ -3468,6 +3549,7 @@ namespace MarkdownProcessor
                 {
                     inverseAdded = added.InterfaceClass.Append(refnode.InverseName[0].Value);
                     inverseAdded.ID = AmlIDFromNodeId(nodeId, ReversePrefix);
+                    NoteHeaderDescription( inverseAdded.ID, refnode.Description ); // AMLOpcUa patch 0024
                     if (BaseNodeId != null)
                         inverseAdded.RefBaseClassPath = BaseRefFromNodeId(BaseNodeId, ICLPrefix, true);
                 }
@@ -4246,6 +4328,7 @@ namespace MarkdownProcessor
             var att = added as AttributeTypeType;
             added.Name = node.DecodedBrowseName.Name;
             added.ID = AmlIDFromNodeId(node.DecodedNodeId);
+            NoteHeaderDescription( added.ID, node.Description ); // AMLOpcUa patch 0024
 
             m_atl_temp.AttributeType.Insert(added);
 

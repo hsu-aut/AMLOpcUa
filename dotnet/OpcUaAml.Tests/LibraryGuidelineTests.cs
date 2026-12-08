@@ -300,4 +300,50 @@ public class LibraryGuidelineTests(BundledDiConversion di) : IClassFixture<Bundl
             Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
         }
     }
+
+    // ── patch 0024: Descriptions in the headers (guideline A_AE_ME_03, A_AE_ME_05) ─
+
+    [Fact]
+    public void Classes_attribute_types_and_interface_classes_carry_the_node_Description_in_their_header()
+    {
+        var document = Small.Value;
+        var suc = Library(document, "SUC_" + TestUri);
+        Assert.Equal("A pump", Header(Child(suc, "SystemUnitClass", "PumpType"), "Description"));   // en before the first
+        Assert.Equal("A valve", Header(Child(suc, "SystemUnitClass", "ValveType"), "Description"));
+        Assert.Null(Header(Child(suc, "SystemUnitClass", "PlainType"), "Description"));
+        Assert.Equal("What a pump offers", Header(Child(Library(document, "RCL_" + TestUri), "RoleClass", "IPumpType"), "Description"));
+        var feeds = Child(Library(document, "ICL_" + TestUri), "InterfaceClass", "Feeds");
+        Assert.Equal("Material flows from the source to the target", Header(feeds, "Description"));
+        Assert.Equal("Material flows from the source to the target", Header(Child(feeds, "InterfaceClass", "FedBy"), "Description"));
+        var atl = Library(document, "ATL_" + TestUri);
+        Assert.Equal("A flow rate with its unit", Header(Child(atl, "AttributeType", "FlowDataType"), "Description"));
+        Assert.Null(Header(Child(atl, "AttributeType", "ListOfFlowDataType"), "Description"));
+        // Instances take nothing from it.
+        var root = Root(document);
+        Assert.All(root.Elements(Caex(root) + "InstanceHierarchy").Descendants(Caex(root) + "InternalElement"),
+            e => Assert.Null(Header(e, "Description")));
+    }
+
+    [Fact]
+    public void The_inverse_reads_no_Description_from_the_header_of_a_class()
+    {
+        // The papers measure what Annex A carries: the inverse takes a Description
+        // from the attribute Description only, as before patch 0024.
+        var document = Small.Value;
+        var withHeaders = Inverse(document, TestUri);
+
+        var stripped = CAEXDocument.LoadFromString(document.XDocument.ToString());
+        foreach (var header in Root(stripped).Descendants()
+                     .Where(e => ClassKinds.Contains(e.Name.LocalName) || e.Name.LocalName == "AttributeType")
+                     .Select(e => e.Element(e.Name.Namespace + "Description")).Where(d => d != null).ToList())
+            header!.Remove();
+        Assert.Equal(Inverse(stripped, TestUri).ToString(), withHeaders.ToString());
+
+        // The ObjectType's Description comes from its attribute, both locales; the
+        // ReferenceType and the DataType have none in Annex A's attributes and get none.
+        Assert.Equal(new[] { ("de", "Eine Pumpe"), ("en", "A pump") },
+            ByBrowseName(withHeaders, "1:PumpType").Elements(Ua + "Description").Select(d => ((string?)d.Attribute("Locale"), d.Value)));
+        Assert.Empty(ByBrowseName(withHeaders, "1:Feeds").Elements(Ua + "Description"));
+        Assert.Empty(ByBrowseName(withHeaders, "1:FlowDataType").Elements(Ua + "Description"));
+    }
 }

@@ -676,6 +676,15 @@ What changes for you after the update, beyond the new commands:
   patch 0023 gives them IDs derived from the namespace and the name, as the
   other IDs are derived from NodeIds, so a second conversion gives the same
   IDs (AutomationML library guideline, A_AE_ME_07).
+- No class, attribute type or interface class of an import carried a
+  Description in its header. Opc2Aml patch 0024 writes the node's
+  Description there (the English text, else the first), for types, the
+  classes of declarations, interfaces, ReferenceTypes and DataTypes
+  (AutomationML library guideline, A_AE_ME_03 and A_AE_ME_05). The attribute
+  `Description` of Annex A stays as it was. The export by Annex A does not
+  read the header, so a DataType or ReferenceType still comes back without
+  its Description; the documentation of a model (`uaaml doc`) shows it
+  now.
 - The import ended in a NullReferenceException of Opc2Aml on a NodeSet that
   has no `<Models>` element but uses other models' namespaces (UA-Nodeset's
   `Pumps/instanceexample.xml`, which uses Pumps, Machinery and DI): Opc2Aml
