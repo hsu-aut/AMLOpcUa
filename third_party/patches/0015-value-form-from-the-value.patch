@@ -1,5 +1,5 @@
 diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
-index a4652cd..beffa97 100644
+index a4652cd..e25cba8 100644
 --- a/NodeSetToAML.cs
 +++ b/NodeSetToAML.cs
 @@ -1570,7 +1570,7 @@ namespace MarkdownProcessor
@@ -7,7 +7,7 @@ index a4652cd..beffa97 100644
                                  if ( propertyNodeValue != null)
                                  {
 -                                    bool bListOf = (propertyNodeValue.ValueRank >= ValueRanks.OneDimension );
-+                                    bool bListOf = IsListValue(propertyNodeValue.DecodedValue, propertyNodeValue.ValueRank); // AMLOpcUa patch 0015
++                                    bool bListOf = IsListValue(propertyNodeValue.DecodedValue, propertyNodeValue.ValueRank, propertyNodeValue.Value); // AMLOpcUa patch 0015
  
                                      AddModifyAttribute( referenceElement.Attribute, 
                                          "Value",
@@ -16,7 +16,7 @@ index a4652cd..beffa97 100644
                              if (varnode.DecodedValue.TypeInfo != null)
                                  AddModifyAttribute(rtn.Attribute, "Value", varnode.DecodedDataType, varnode.DecodedValue,
 -                                    varnode.ValueRank >= ValueRanks.OneDimension);
-+                                    IsListValue(varnode.DecodedValue, varnode.ValueRank)); // AMLOpcUa patch 0015
++                                    IsListValue(varnode.DecodedValue, varnode.ValueRank, varnode.Value)); // AMLOpcUa patch 0015
                              break;
  
                      }
@@ -25,11 +25,11 @@ index a4652cd..beffa97 100644
                                  {  //  Set the datatype for Value
                                      var varnode = targetNode as NodeSet.UAVariable;
 -                                    bool bListOf = (varnode.ValueRank >= ValueRanks.OneDimension);  // use ListOf when its a UA array
-+                                    bool bListOf = IsListValue(varnode.DecodedValue, varnode.ValueRank);  // use ListOf when its a UA array (AMLOpcUa patch 0015)
++                                    bool bListOf = IsListValue(varnode.DecodedValue, varnode.ValueRank, varnode.Value);  // use ListOf when its a UA array (AMLOpcUa patch 0015)
                                      AddModifyAttribute(ie.Attribute, "Value", varnode.DecodedDataType, varnode.DecodedValue, bListOf);
                                      AddModifyAttribute( ie.Attribute, "ValueRank", "Int32", varnode.ValueRank );
                                      SetArrayDimensions( ie, varnode.ArrayDimensions );
-@@ -2926,6 +2926,23 @@ namespace MarkdownProcessor
+@@ -2926,6 +2926,29 @@ namespace MarkdownProcessor
              return rtn;
          }
  
@@ -41,10 +41,16 @@ index a4652cd..beffa97 100644
 +        /// the ValueRank alone wrote such a value as nothing. The ValueRank attribute
 +        /// keeps what the NodeSet states.
 +        /// </summary>
-+        private static bool IsListValue( Variant value, int valueRank )
++        private static bool IsListValue( Variant value, int valueRank, System.Xml.XmlElement source )
 +        {
 +            if( value.TypeInfo != null )
 +            {
++                // A ListOfByte decodes to byte[], which the Variant types as a scalar
++                // ByteString; the element of the NodeSet tells the list.
++                if( value.TypeInfo.BuiltInType == BuiltInType.ByteString && source?.LocalName == "ListOfByte" )
++                {
++                    return true;
++                }
 +                return value.TypeInfo.ValueRank >= ValueRanks.OneDimension;
 +            }
 +            return valueRank >= ValueRanks.OneDimension;
@@ -53,12 +59,12 @@ index a4652cd..beffa97 100644
          private void SetArrayDimensions( SystemUnitClassType element, string arrayDimensions )
          {
              SetArrayDimensions( element.Attribute, arrayDimensions );
-@@ -4137,7 +4154,7 @@ namespace MarkdownProcessor
+@@ -4137,7 +4160,7 @@ namespace MarkdownProcessor
              {
                  //  Set the datatype for Value
                  var varnode = toAdd as NodeSet.UAVariable;
 -                bool bListOf = ( varnode.ValueRank >= ValueRanks.OneDimension ); // use ListOf when its a UA array
-+                bool bListOf = IsListValue( varnode.DecodedValue, varnode.ValueRank ); // use ListOf when its a UA array (AMLOpcUa patch 0015)
++                bool bListOf = IsListValue( varnode.DecodedValue, varnode.ValueRank, varnode.Value ); // use ListOf when its a UA array (AMLOpcUa patch 0015)
  
                  Variant variant = varnode.DecodedValue;
  

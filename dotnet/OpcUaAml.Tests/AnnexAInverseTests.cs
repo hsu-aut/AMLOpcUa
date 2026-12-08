@@ -158,6 +158,74 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
     private static XElement ByBrowseName(XDocument nodeSet, string browseName) =>
         nodeSet.Root!.Elements().Single(e => (string?)e.Attribute("BrowseName") == browseName);
 
+    [Fact]
+    public void A_list_of_bytes_stays_a_list_and_a_ByteString_stays_a_ByteString()
+    {
+        // The stack decodes a ListOfByte to byte[] and types it as a scalar ByteString;
+        // patch 0015 took that for a scalar and wrote Byte 0 (POWERLINK NMT_EPLVersion_U8,
+        // NMT_IsochrSlotAssign_AU8), which the ModelCompiler refuses at ValueRank 1.
+        string? listType = null, first = null, second = null, emptyType = null, blobType = null, blob = null;
+        var nodeSet = Back("urn:test:bytes", """
+            <UAObject NodeId="ns=1;i=5000" BrowseName="1:Device">
+              <DisplayName>Device</DisplayName>
+              <References>
+                <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+                <Reference ReferenceType="i=40">i=58</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6001</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6002</Reference>
+                <Reference ReferenceType="i=47">ns=1;i=6003</Reference>
+              </References>
+            </UAObject>
+            <UAVariable NodeId="ns=1;i=6001" BrowseName="1:Bytes" ParentNodeId="ns=1;i=5000" DataType="i=3" ValueRank="1">
+              <DisplayName>Bytes</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=63</Reference>
+              </References>
+              <Value><ListOfByte xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><Byte>5</Byte><Byte>7</Byte></ListOfByte></Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6002" BrowseName="1:NoBytes" ParentNodeId="ns=1;i=5000" DataType="i=3" ValueRank="1">
+              <DisplayName>NoBytes</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=63</Reference>
+              </References>
+              <Value><ListOfByte xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd" /></Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6003" BrowseName="1:Blob" ParentNodeId="ns=1;i=5000" DataType="i=15">
+              <DisplayName>Blob</DisplayName>
+              <References>
+                <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5000</Reference>
+                <Reference ReferenceType="i=40">i=63</Reference>
+              </References>
+              <Value><ByteString xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">BQc=</ByteString></Value>
+            </UAVariable>
+            """,
+            document =>
+            {
+                var device = document.CAEXFile.InstanceHierarchy.SelectMany(h => h.Descendants<InternalElementType>()).First(e => e.Name == "Device");
+                var value = device.InternalElement["Bytes"]?.Attribute["Value"];
+                listType = value?.RefAttributeType;
+                first = value?.Attribute["0"]?.Value;
+                second = value?.Attribute["1"]?.Value;
+                emptyType = device.InternalElement["NoBytes"]?.Attribute["Value"]?.RefAttributeType;
+                blobType = device.InternalElement["Blob"]?.Attribute["Value"]?.RefAttributeType;
+                blob = device.InternalElement["Blob"]?.Attribute["Value"]?.Value;
+            });
+
+        Assert.EndsWith("[ListOfByte]", listType);
+        Assert.Equal(("5", "7"), (first, second));
+        Assert.EndsWith("[ListOfByte]", emptyType);
+        Assert.EndsWith("[ByteString]", blobType);
+        Assert.Equal("BQc=", blob);
+
+        var bytes = ByBrowseName(nodeSet, "1:Bytes").Element(Ua + "Value")?.Element(UaTypes + "ListOfByte");
+        Assert.Equal(["5", "7"], bytes?.Elements(UaTypes + "Byte").Select(b => b.Value).ToArray());
+        Assert.Null(ByBrowseName(nodeSet, "1:Bytes").Element(Ua + "Value")?.Element(UaTypes + "Byte"));
+        Assert.Null(ByBrowseName(nodeSet, "1:NoBytes").Element(Ua + "Value")?.Element(UaTypes + "Byte"));
+        Assert.Equal("BQc=", ByBrowseName(nodeSet, "1:Blob").Element(Ua + "Value")?.Element(UaTypes + "ByteString")?.Value);
+    }
+
     /// <summary>
     /// A NodeSet of <paramref name="uri"/> that requires <paramref name="required"/>
     /// (the UA base model first), converted with the NodeSets <paramref name="others"/>
