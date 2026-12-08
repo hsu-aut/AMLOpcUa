@@ -149,7 +149,9 @@ compares the result with it.
 
 - **Class skeleton** (libraries, classes, derivation, child elements): equal
   except for 20 OptionSet attribute types, which the newer Opc2Aml gives their
-  integer data type and the older one left empty.
+  integer data type and the older one left empty, and the attribute type
+  `SByte`, which the published library types `xs:Byte` (no XML Schema type)
+  and patch 0019 `xs:byte`, as Annex A, Table A.2, names it.
 - **Class IDs**: equal for all shared classes. This matters because patch 0002
   rewrote the ID formatting for the newer OPC UA stack.
 - **Attributes**: about 49 000 differences, all explained by the generator

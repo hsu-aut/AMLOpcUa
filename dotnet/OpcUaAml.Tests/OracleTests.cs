@@ -46,6 +46,17 @@ public class OracleTests(OracleConversion oracle, ITestOutputHelper output) : IC
         "UadpDataSetMessageContentMask", "UadpNetworkMessageContentMask", "UserConfigurationMask", "UpdateBehavior",
     };
 
+    /// <summary>
+    /// The one other skeleton-level difference: the published library gives the
+    /// attribute type SByte the data type "xs:Byte", which XML Schema does not
+    /// define; patch 0019 writes "xs:byte", as Annex A, Table A.2, names it.
+    /// </summary>
+    private static bool IsSByteFix(Difference d) =>
+        d.Kind == DifferenceKind.Changed
+        && d.Path == "ATL:ATL_http://opcfoundation.org/UA//SByte"
+        && d.Detail.Contains("type=xs:byte ", StringComparison.Ordinal)
+        && d.Detail.Contains("type=xs:Byte ", StringComparison.Ordinal);
+
     [Fact]
     public void DI_class_skeleton_matches_the_published_library()
     {
@@ -63,9 +74,10 @@ public class OracleTests(OracleConversion oracle, ITestOutputHelper output) : IC
         var unexpected = skeleton.Where(d => !(d.Kind == DifferenceKind.Changed
             && d.Path.StartsWith("ATL:", StringComparison.Ordinal)
             && OptionSetTypes.Any(t => d.Path.EndsWith("/" + t, StringComparison.Ordinal))
-            && d.Detail.Contains("type=xs:unsigned"))).ToList();
+            && d.Detail.Contains("type=xs:unsigned")) && !IsSByteFix(d)).ToList();
         Assert.Empty(unexpected);
-        Assert.Equal(OptionSetTypes.Length, skeleton.Count);
+        Assert.Single(skeleton, IsSByteFix);
+        Assert.Equal(OptionSetTypes.Length + 1, skeleton.Count);
     }
 
     /// <summary>
