@@ -657,6 +657,13 @@ What changes for you after the update, beyond the new commands:
   `OPC:TypeOnly`, and a tool that looks for that found none. Opc2Aml patch
   0020 writes `OPC:TypeOnly`. Documents written before, and the libraries the
   OPC Foundation publishes, keep the old spelling; both are read alike.
+- A converted document did not say who wrote it: its CAEX
+  `SourceDocumentInformation` was empty, while the AutomationML library
+  guideline asks a library file to identify itself (A_NM_01). Opc2Aml patch
+  0021 fills it as CAEX 3.0 defines it, with the converter and the converted
+  model (`OriginProjectTitle`); a document AMLOpcUa converts names AMLOpcUa,
+  its version, `https://github.com/hsu-aut/AMLOpcUa` as `OriginID`, and its
+  vendor. The time of writing is unchanged.
 - The import ended in a NullReferenceException of Opc2Aml on a NodeSet that
   has no `<Models>` element but uses other models' namespaces (UA-Nodeset's
   `Pumps/instanceexample.xml`, which uses Pumps, Machinery and DI): Opc2Aml

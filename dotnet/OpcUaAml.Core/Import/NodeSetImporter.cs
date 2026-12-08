@@ -95,6 +95,7 @@ public static class NodeSetImporter
             {
                 var cached = ReadDocument(hit.File);
                 LibraryNotices.Add(cached, info, catalog);
+                SourceDocument.Stamp(cached);
                 return new ConversionResult(cached, info, hit.LoadedModels, hit.Warnings, DateTime.UtcNow - started, FromCache: true);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -140,6 +141,7 @@ public static class NodeSetImporter
             // The cache keeps Opc2Aml's own result; the notices are added to every copy read.
             cache?.Store(key!, baseName + ".aml", loaded, warnings);
             LibraryNotices.Add(document, info, catalog);
+            SourceDocument.Stamp(document);
             return new ConversionResult(document, info, loaded, warnings, DateTime.UtcNow - started);
         }
         finally

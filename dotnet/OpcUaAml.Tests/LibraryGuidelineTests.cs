@@ -179,4 +179,34 @@ public class LibraryGuidelineTests(BundledDiConversion di) : IClassFixture<Bundl
         var old = CAEXDocument.LoadFromString(text.Replace("OPC:TypeOnly", "OpcUa:TypeOnly"));
         Assert.Equal(Inverse(annexA, TestUri).ToString(), Inverse(old, TestUri).ToString());
     }
+
+    // ── patch 0021: SourceDocumentInformation (guideline A_NM_01) ────────────
+
+    private static string PackageVersion()
+    {
+        var project = XDocument.Load(Path.Combine(Repository.Root, "Aml.Editor.Plugin.OpcUa", "Aml.Editor.Plugin.OpcUa.csproj"));
+        return project.Descendants("Version").First().Value.Trim();
+    }
+
+    [Fact]
+    public void The_document_names_the_program_that_wrote_it_and_the_model()
+    {
+        var root = Root(di.Result.Document);
+        var sdi = Assert.Single(root.Elements(Caex(root) + "SourceDocumentInformation"));
+        Assert.Equal("AMLOpcUa", (string?)sdi.Attribute("OriginName"));
+        Assert.Equal("https://github.com/hsu-aut/AMLOpcUa", (string?)sdi.Attribute("OriginID"));
+        Assert.Equal(PackageVersion(), (string?)sdi.Attribute("OriginVersion"));
+        Assert.False(string.IsNullOrWhiteSpace((string?)sdi.Attribute("OriginVendor")));
+        Assert.False(string.IsNullOrWhiteSpace((string?)sdi.Attribute("OriginVendorURL")));
+        Assert.False(string.IsNullOrWhiteSpace((string?)sdi.Attribute("LastWritingDateTime")));
+        Assert.Equal(Fixtures.DiUri, (string?)sdi.Attribute("OriginProjectTitle"));
+    }
+
+    [Fact]
+    public void The_version_a_document_names_is_the_version_of_the_package()
+    {
+        var metadata = XDocument.Load(Path.Combine(Repository.Root, "Aml.Editor.Plugin.OpcUa", "Metadata.xml"));
+        Assert.Equal(PackageVersion(), SourceDocument.Version);
+        Assert.Equal(PackageVersion(), metadata.Descendants("Version").First().Value.Trim());
+    }
 }

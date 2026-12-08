@@ -1,0 +1,50 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index 7a17949..a22d3d9 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -413,6 +413,9 @@ namespace MarkdownProcessor
+ 
+             Utils.LogDebug( "Remove Type Only information Complete" );
+ 
++            // AMLOpcUa patch 0021: who wrote the document.
++            AddSourceDocumentInformation();
++
+             // Patch 0010: the result is a plain AML file, not an .amlx
+             // container. AutomationMLContainer.AddRoot lives in Aml.Engine,
+             // which the AutomationML Editor brings along in a version of its
+@@ -463,6 +466,35 @@ namespace MarkdownProcessor
+         }
+ 
+ 
++        /// <summary>
++        /// AMLOpcUa patch 0021: the CAEX SourceDocumentInformation names the
++        /// exporter software (OriginName, OriginID, OriginVersion, OriginVendor,
++        /// OriginVendorURL), and the converted model as OriginProjectTitle.
++        /// New_CAEXDocument leaves the required fields empty, and the AutomationML
++        /// library guideline (A_NM_01) asks a published library file to fill
++        /// them. OriginVersion is the version without build and revision, which
++        /// change with every build. LastWritingDateTime stays as it is.
++        /// </summary>
++        private void AddSourceDocumentInformation()
++        {
++            System.Xml.Linq.XElement root = m_cAEXDocument.CAEXFile.Node;
++            System.Xml.Linq.XElement sdi = root.Element( root.Name.Namespace + "SourceDocumentInformation" );
++            if( sdi == null )
++            {
++                return;
++            }
++            Version version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
++            sdi.SetAttributeValue( "OriginName", "Opc2Aml" );
++            sdi.SetAttributeValue( "OriginID", "https://github.com/OPCF-Members/Opc2Aml" );
++            sdi.SetAttributeValue( "OriginVersion", version.Major + "." + version.Minor );
++            sdi.SetAttributeValue( "OriginVendor", "OPC Foundation" );
++            sdi.SetAttributeValue( "OriginVendorURL", "https://opcfoundation.org" );
++            if( m_modelManager.DefaultModel != null )
++            {
++                sdi.SetAttributeValue( "OriginProjectTitle", m_modelManager.DefaultModel.NamespaceUri );
++            }
++        }
++
+         private AttributeValueRequirementType BuiltInTypeConstraint()
+         {
+             AttributeValueRequirementType avrt = new AttributeValueRequirementType(new System.Xml.Linq.XElement(defaultNS + "Constraint"));
