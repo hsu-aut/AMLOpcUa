@@ -671,6 +671,11 @@ What changes for you after the update, beyond the new commands:
   `ModelVersion` where it states one, else its `Version` without leading
   zeros in three parts (`1.05.07` becomes `1.5.7`, `1.01` becomes `1.1.0`).
   OpcUaLibInfo keeps the model's own `Version`, as OPC 10000-83 7.7 asks.
+- The libraries of an import had no ID, nor had the `ListOf` attribute types
+  and the types of the metamodel libraries (in DI 370 elements). Opc2Aml
+  patch 0023 gives them IDs derived from the namespace and the name, as the
+  other IDs are derived from NodeIds, so a second conversion gives the same
+  IDs (AutomationML library guideline, A_AE_ME_07).
 - The import ended in a NullReferenceException of Opc2Aml on a NodeSet that
   has no `<Models>` element but uses other models' namespaces (UA-Nodeset's
   `Pumps/instanceexample.xml`, which uses Pumps, Machinery and DI): Opc2Aml

@@ -259,4 +259,45 @@ public class LibraryGuidelineTests(BundledDiConversion di) : IClassFixture<Bundl
             """);
         AllVersioned(document, uri, "1.1.3");
     }
+
+    // ── patch 0023: IDs of libraries and ListOf types (guideline A_AE_ME_07) ──
+
+    [Fact]
+    public void Every_generated_library_and_attribute_type_has_an_ID_derived_from_its_namespace_and_name()
+    {
+        foreach (var document in new[] { di.Result.Document, Small.Value })
+        {
+            var root = Root(document);
+            foreach (var library in root.Elements().Where(e => LibraryKinds.Contains(e.Name.LocalName)))
+            {
+                var name = (string)library.Attribute("Name")!;
+                if (!LibraryMerger.IsGeneratedLibrary(name)) continue;
+                var kind = name[..3];
+                var rest = name[4..];
+                var expected = rest == "OpcAmlMetaModel" ? kind + ";OpcAmlMetaModel" : kind + ";nsu=" + rest;
+                Assert.Equal(WebUtility.UrlEncode(expected), (string?)library.Attribute("ID"));
+
+                foreach (var type in library.Elements(Caex(root) + "AttributeType"))
+                {
+                    var typeName = (string)type.Attribute("Name")!;
+                    Assert.True(!string.IsNullOrEmpty((string?)type.Attribute("ID")), $"{name}/{typeName} has no ID");
+                    if (rest == "OpcAmlMetaModel")
+                        Assert.Equal(WebUtility.UrlEncode(kind + ";OpcAmlMetaModel;" + typeName), (string?)type.Attribute("ID"));
+                    if (typeName.StartsWith("ListOf", StringComparison.Ordinal)
+                        && (string?)type.Attribute("RefAttributeType") == "AutomationMLBaseAttributeTypeLib/OrderedListType"
+                        && library.Elements(Caex(root) + "AttributeType").FirstOrDefault(t => (string?)t.Attribute("Name") == typeName[6..]) is { } element)
+                        Assert.Equal(WebUtility.UrlEncode("ListOf;" + WebUtility.UrlDecode((string)element.Attribute("ID")!)), (string?)type.Attribute("ID"));
+                }
+                foreach (var cls in library.Descendants().Where(e => ClassKinds.Contains(e.Name.LocalName)))
+                    Assert.True(!string.IsNullOrEmpty((string?)cls.Attribute("ID")), $"{name}/{(string?)cls.Attribute("Name")} has no ID");
+            }
+
+            // Unique among libraries, classes and attribute types.
+            var ids = root.Elements().Where(e => LibraryKinds.Contains(e.Name.LocalName) && LibraryMerger.IsGeneratedLibrary((string)e.Attribute("Name")!))
+                .SelectMany(l => l.DescendantsAndSelf())
+                .Where(e => LibraryKinds.Contains(e.Name.LocalName) || ClassKinds.Contains(e.Name.LocalName) || e.Name.LocalName == "AttributeType")
+                .Select(e => (string?)e.Attribute("ID")).Where(id => !string.IsNullOrEmpty(id)).ToList();
+            Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
+        }
+    }
 }

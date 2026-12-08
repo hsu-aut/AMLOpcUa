@@ -1,0 +1,108 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index 20b7823..f145a3b 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -417,6 +417,8 @@ namespace MarkdownProcessor
+             AddSourceDocumentInformation();
+             // AMLOpcUa patch 0022: the model version on the libraries and their classes.
+             SetLibraryVersions( orderedModelList );
++            // AMLOpcUa patch 0023: IDs of the libraries and of the ListOf types.
++            SetLibraryIds( orderedModelList );
+ 
+             // Patch 0010: the result is a plain AML file, not an .amlx
+             // container. AutomationMLContainer.AddRoot lives in Aml.Engine,
+@@ -606,6 +608,94 @@ namespace MarkdownProcessor
+             return SemVer.IsMatch( text ) ? text : null;
+         }
+ 
++        /// <summary>
++        /// AMLOpcUa patch 0023: IDs for what had none, derived from the namespace
++        /// and the name the way the other IDs are derived from NodeIds, so two
++        /// conversions give the same ID: a library of a model
++        /// "<ATL|ICL|RCL|SUC>;nsu=<NamespaceUri>", a ListOf type "ListOf;" and the
++        /// NodeId of its DataType ("ListOf;nsu=...;i=..."), a metamodel library
++        /// "<ATL|ICL|RCL|SUC>;OpcAmlMetaModel" and the types and classes in it that
++        /// have no ID that string, ";" and their name; all URL encoded as
++        /// AmlExpandedNodeId encodes. The AutomationML library guideline asks for
++        /// an ID on every library, class and attribute type (A_AE_ME_07). Set
++        /// when the document is complete: Aml.Engine gives an element it copies
++        /// into the document a new ID.
++        /// </summary>
++        private void SetLibraryIds( List<ModelInfo> models )
++        {
++            HashSet<string> uris = new HashSet<string>( models.Select( m => m.NamespaceUri ), StringComparer.Ordinal );
++            System.Xml.Linq.XElement root = m_cAEXDocument.CAEXFile.Node;
++            System.Xml.Linq.XNamespace ns = root.Name.Namespace;
++            foreach( System.Xml.Linq.XElement library in root.Elements() )
++            {
++                string name = (string)library.Attribute( "Name" ) ?? "";
++                string kind = name.Length > 4 && name[ 3 ] == '_' ? name.Substring( 0, 3 ) : "";
++                if( kind != "ATL" && kind != "ICL" && kind != "RCL" && kind != "SUC" )
++                {
++                    continue;
++                }
++                string rest = name.Substring( 4 );
++                bool metaModel = rest == MetaModelName;
++                if( !metaModel && !uris.Contains( rest ) )
++                {
++                    continue;
++                }
++                string libraryId = metaModel ? kind + ";" + MetaModelName : kind + ";nsu=" + rest;
++                SetId( library, WebUtility.UrlEncode( libraryId ) );
++                foreach( System.Xml.Linq.XElement child in library.Elements() )
++                {
++                    string local = child.Name.LocalName;
++                    if( local != "AttributeType" && local != "SystemUnitClass" && local != "RoleClass" && local != "InterfaceClass" )
++                    {
++                        continue;
++                    }
++                    string childName = (string)child.Attribute( "Name" ) ?? "";
++                    if( metaModel )
++                    {
++                        SetId( child, WebUtility.UrlEncode( libraryId + ";" + childName ) );
++                    }
++                    else if( local == "AttributeType" && childName.StartsWith( ListOf, StringComparison.Ordinal ) )
++                    {
++                        string elementName = childName.Substring( ListOf.Length );
++                        System.Xml.Linq.XElement element = library.Elements( ns + "AttributeType" )
++                            .FirstOrDefault( t => (string)t.Attribute( "Name" ) == elementName );
++                        string elementId = element != null ? (string)element.Attribute( "ID" ) : null;
++                        if( !string.IsNullOrEmpty( elementId ) )
++                        {
++                            SetId( child, WebUtility.UrlEncode( ListOf + ";" + WebUtility.UrlDecode( elementId ) ) );
++                        }
++                    }
++                }
++            }
++        }
++
++        /// <summary>AMLOpcUa patch 0023: an ID for an element that has none, after its Name.</summary>
++        private static void SetId( System.Xml.Linq.XElement element, string id )
++        {
++            if( !string.IsNullOrEmpty( (string)element.Attribute( "ID" ) ) )
++            {
++                return;
++            }
++            List<System.Xml.Linq.XAttribute> attributes = element.Attributes().ToList();
++            element.RemoveAttributes();
++            foreach( System.Xml.Linq.XAttribute attribute in attributes )
++            {
++                if( attribute.Name.LocalName == "ID" )
++                {
++                    continue;
++                }
++                element.Add( attribute );
++                if( attribute.Name.LocalName == "Name" )
++                {
++                    element.Add( new System.Xml.Linq.XAttribute( "ID", id ) );
++                }
++            }
++            if( element.Attribute( "ID" ) == null )
++            {
++                element.Add( new System.Xml.Linq.XAttribute( "ID", id ) );
++            }
++        }
++
+         private AttributeValueRequirementType BuiltInTypeConstraint()
+         {
+             AttributeValueRequirementType avrt = new AttributeValueRequirementType(new System.Xml.Linq.XElement(defaultNS + "Constraint"));
