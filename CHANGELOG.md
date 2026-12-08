@@ -664,6 +664,13 @@ What changes for you after the update, beyond the new commands:
   model (`OriginProjectTitle`); a document AMLOpcUa converts names AMLOpcUa,
   its version, `https://github.com/hsu-aut/AMLOpcUa` as `OriginID`, and its
   vendor. The time of writing is unchanged.
+- Every library and class of an import carried the version `1.0.0`,
+  whatever the release of the model. Opc2Aml patch 0022 gives the libraries
+  of a model and their classes the model's version as a semantic version
+  (AutomationML library guideline, A_V_01 to A_V_03): the NodeSet's
+  `ModelVersion` where it states one, else its `Version` without leading
+  zeros in three parts (`1.05.07` becomes `1.5.7`, `1.01` becomes `1.1.0`).
+  OpcUaLibInfo keeps the model's own `Version`, as OPC 10000-83 7.7 asks.
 - The import ended in a NullReferenceException of Opc2Aml on a NodeSet that
   has no `<Models>` element but uses other models' namespaces (UA-Nodeset's
   `Pumps/instanceexample.xml`, which uses Pumps, Machinery and DI): Opc2Aml

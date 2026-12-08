@@ -415,6 +415,8 @@ namespace MarkdownProcessor
 
             // AMLOpcUa patch 0021: who wrote the document.
             AddSourceDocumentInformation();
+            // AMLOpcUa patch 0022: the model version on the libraries and their classes.
+            SetLibraryVersions( orderedModelList );
 
             // Patch 0010: the result is a plain AML file, not an .amlx
             // container. AutomationMLContainer.AddRoot lives in Aml.Engine,
@@ -493,6 +495,115 @@ namespace MarkdownProcessor
             {
                 sdi.SetAttributeValue( "OriginProjectTitle", m_modelManager.DefaultModel.NamespaceUri );
             }
+        }
+
+        /// <summary>
+        /// AMLOpcUa patch 0022: the CAEX Version of the four libraries of each
+        /// model and of every class in them is the version of the model, as a
+        /// semantic version (<see cref="LibraryVersion"/>); Aml.Engine gave all of
+        /// them 1.0.0, whatever the model. OpcUaLibInfo keeps the model's own
+        /// Version (OPC 10000-83 7.7). OPC UA versions a type only through its
+        /// model, so a class carries the version of the model that defines it.
+        /// A model without a version that can be read as one keeps 1.0.0; the
+        /// metamodel libraries keep theirs.
+        /// </summary>
+        private void SetLibraryVersions( List<ModelInfo> models )
+        {
+            System.Xml.Linq.XElement root = m_cAEXDocument.CAEXFile.Node;
+            System.Xml.Linq.XNamespace ns = root.Name.Namespace;
+            foreach( ModelInfo modelInfo in models )
+            {
+                NodeSet.ModelTableEntry[] entries = modelInfo.NodeSet != null ? modelInfo.NodeSet.Models : null;
+                string version = LibraryVersion( entries != null && entries.Length > 0 ? entries[ 0 ] : null );
+                if( version == null )
+                {
+                    continue;
+                }
+                HashSet<string> names = new HashSet<string>( StringComparer.Ordinal )
+                {
+                    ATLPrefix + modelInfo.NamespaceUri, ICLPrefix + modelInfo.NamespaceUri,
+                    RCLPrefix + modelInfo.NamespaceUri, SUCPrefix + modelInfo.NamespaceUri,
+                };
+                foreach( System.Xml.Linq.XElement library in root.Elements() )
+                {
+                    if( !names.Contains( (string)library.Attribute( "Name" ) ?? "" ) )
+                    {
+                        continue;
+                    }
+                    SetVersion( library, version );
+                    foreach( System.Xml.Linq.XElement element in library.Descendants() )
+                    {
+                        string kind = element.Name.LocalName;
+                        if( kind == "SystemUnitClass" || kind == "RoleClass" || kind == "InterfaceClass" )
+                        {
+                            SetVersion( element, version );
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>AMLOpcUa patch 0022: the Version of a CAEX object, after its Description.</summary>
+        private static void SetVersion( System.Xml.Linq.XElement element, string version )
+        {
+            System.Xml.Linq.XNamespace ns = element.Name.Namespace;
+            System.Xml.Linq.XElement existing = element.Element( ns + "Version" );
+            if( existing != null )
+            {
+                existing.Value = version;
+                return;
+            }
+            System.Xml.Linq.XElement description = element.Element( ns + "Description" );
+            if( description != null )
+            {
+                description.AddAfterSelf( new System.Xml.Linq.XElement( ns + "Version", version ) );
+            }
+            else
+            {
+                element.AddFirst( new System.Xml.Linq.XElement( ns + "Version", version ) );
+            }
+        }
+
+        /// <summary>
+        /// AMLOpcUa patch 0022: the version of a model as a semantic version
+        /// (major.minor.patch), which the AutomationML library guideline asks of
+        /// libraries and classes (A_V_03). The ModelVersion of a NodeSet (1.05),
+        /// which is meant as one, comes first, then the Version. UA writes
+        /// versions with leading zeros and two or three parts ("1.05.07", "1.01");
+        /// up to three numbers are written without leading zeros and filled up
+        /// to three ("1.5.7", "1.1.0"). A version that is a semantic version
+        /// already is kept; anything else gives null.
+        /// </summary>
+        public static string LibraryVersion( NodeSet.ModelTableEntry model )
+        {
+            if( model == null )
+            {
+                return null;
+            }
+            return SemanticVersion( model.ModelVersion ) ?? SemanticVersion( model.Version );
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex SemVer = new System.Text.RegularExpressions.Regex(
+            @"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$" );
+
+        private static string SemanticVersion( string text )
+        {
+            if( string.IsNullOrWhiteSpace( text ) )
+            {
+                return null;
+            }
+            text = text.Trim();
+            string[] parts = text.Split( '.' );
+            if( parts.Length <= 3 && parts.All( p => p.Length > 0 && p.All( c => c >= '0' && c <= '9' ) ) )
+            {
+                List<string> numbers = parts.Select( p => p.TrimStart( '0' ) ).Select( p => p.Length == 0 ? "0" : p ).ToList();
+                while( numbers.Count < 3 )
+                {
+                    numbers.Add( "0" );
+                }
+                return string.Join( ".", numbers );
+            }
+            return SemVer.IsMatch( text ) ? text : null;
         }
 
         private AttributeValueRequirementType BuiltInTypeConstraint()

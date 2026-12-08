@@ -209,4 +209,54 @@ public class LibraryGuidelineTests(BundledDiConversion di) : IClassFixture<Bundl
         Assert.Equal(PackageVersion(), SourceDocument.Version);
         Assert.Equal(PackageVersion(), metadata.Descendants("Version").First().Value.Trim());
     }
+
+    // ── patch 0022: versions from the model (guideline A_V_01 to A_V_03) ─────
+
+    private static IEnumerable<XElement> GeneratedLibraries(CAEXDocument document, string uri) =>
+        Root(document).Elements().Where(e => LibraryKinds.Contains(e.Name.LocalName)
+            && ((string?)e.Attribute("Name"))?.Length > 4 && ((string?)e.Attribute("Name"))![4..] == uri);
+
+    private static void AllVersioned(CAEXDocument document, string uri, string version)
+    {
+        var libraries = GeneratedLibraries(document, uri).ToList();
+        Assert.NotEmpty(libraries);
+        foreach (var library in libraries)
+        {
+            Assert.Equal(version, Header(library, "Version"));
+            foreach (var cls in library.Descendants().Where(e => ClassKinds.Contains(e.Name.LocalName)))
+                Assert.True(Header(cls, "Version") == version, $"{(string?)cls.Attribute("Name")}: {Header(cls, "Version")}");
+        }
+    }
+
+    [Fact]
+    public void Libraries_and_their_classes_carry_the_model_version_as_a_semantic_version()
+    {
+        // DI 1.05.0 (ModelVersion 1.5.0), UA 1.05.07 (ModelVersion 1.5.7).
+        AllVersioned(di.Result.Document, Fixtures.DiUri, "1.5.0");
+        AllVersioned(di.Result.Document, Fixtures.UaUri, "1.5.7");
+        // OpcUaLibInfo keeps the model's own Version (OPC 10000-83 7.7).
+        var info = Library(di.Result.Document, "SUC_" + Fixtures.DiUri).Descendants().Single(e => e.Name.LocalName == "ModelVersion");
+        Assert.Equal("1.05.0", info.Value);
+    }
+
+    [Fact]
+    public void A_model_version_without_ModelVersion_is_written_without_leading_zeros_in_three_parts()
+    {
+        AllVersioned(Small.Value, TestUri, "1.1.0");
+        var info = Library(Small.Value, "SUC_" + TestUri).Descendants().Single(e => e.Name.LocalName == "ModelVersion");
+        Assert.Equal("1.01", info.Value);
+    }
+
+    [Fact]
+    public void The_ModelVersion_of_a_model_comes_before_its_Version()
+    {
+        const string uri = "urn:test:modelversion";
+        var document = Convert(uri, """Version="1.01" ModelVersion="1.1.3" """, """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:ThingType">
+              <DisplayName>ThingType</DisplayName>
+              <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+            </UAObjectType>
+            """);
+        AllVersioned(document, uri, "1.1.3");
+    }
 }
