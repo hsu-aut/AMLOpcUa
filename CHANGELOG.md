@@ -649,6 +649,9 @@ What changes for you after the update, beyond the new commands:
   text back. Opc2Aml patch 0018 writes an empty text as an empty value
   (Annex A, Table A.5 and A.3.7.2), with its locale; the export writes it as
   an empty `<Description/>`.
+- The import gave the attribute type `SByte` the data type `xs:Byte`, which
+  XML Schema does not define. Opc2Aml patch 0019 writes `xs:byte`, as Annex
+  A, Table A.2, names it (AutomationML library guideline, A_NKA_02).
 - The import ended in a NullReferenceException of Opc2Aml on a NodeSet that
   has no `<Models>` element but uses other models' namespaces (UA-Nodeset's
   `Pumps/instanceexample.xml`, which uses Pumps, Machinery and DI): Opc2Aml

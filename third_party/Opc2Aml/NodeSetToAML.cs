@@ -145,7 +145,7 @@ namespace MarkdownProcessor
         private const int ua2xslookup_xsname = 1;
         private readonly string[,] ua2xsLookup = new string[ua2xslookup_count, 2] {
             { "Boolean" , "xs:boolean"  },
-            { "SByte" , "xs:Byte"  },
+            { "SByte" , "xs:byte"  },  // AMLOpcUa patch 0019: Table A.2; "xs:Byte" is no XML Schema type
             { "Byte" , "xs:unsignedByte"  },
             { "Int16" , "xs:short"  },
             { "UInt16" , "xs:unsignedShort"  },

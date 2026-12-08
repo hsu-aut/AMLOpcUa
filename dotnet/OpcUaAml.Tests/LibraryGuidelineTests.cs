@@ -1,0 +1,153 @@
+using System.Net;
+using System.Xml.Linq;
+using Aml.Engine.CAEX;
+using OpcUaAml.Export;
+using OpcUaAml.Import;
+using OpcUaAml.NodeSets;
+
+namespace OpcUaAml.Tests;
+
+/// <summary>
+/// What the AML that Annex A yields carries for the AutomationML library
+/// guideline (AutomationML e.V., V1.4.6) where OPC 10000-83 Annex A leaves the
+/// choice open or asks the same: the XML Schema names of Table A.2, the
+/// "OPC:TypeOnly" marker of A.3.1 and A.11.2.2, a SourceDocumentInformation,
+/// versions, IDs and Descriptions in the headers. None of it may change what
+/// the inverse of Annex A reads back.
+/// </summary>
+public class LibraryGuidelineTests(BundledDiConversion di) : IClassFixture<BundledDiConversion>
+{
+    private static readonly XNamespace Ua = NodeSetExporter.UaNodeSetNamespace;
+    private static readonly XNamespace UaTypes = NodeSetExporter.UaTypesNamespace;
+    private const string TestUri = "urn:test:guideline";
+    private static readonly string[] LibraryKinds = { "AttributeTypeLib", "InterfaceClassLib", "RoleClassLib", "SystemUnitClassLib" };
+    private static readonly string[] ClassKinds = { "SystemUnitClass", "RoleClass", "InterfaceClass" };
+
+    /// <summary>
+    /// A small model with what the tests look at: descriptions in two locales and
+    /// none, a ReferenceType with an inverse name, a structure, an interface, an
+    /// instance with SByte values. Model Version 1.01, no ModelVersion.
+    /// </summary>
+    private static readonly Lazy<CAEXDocument> Small = new(() => Convert(TestUri, """Version="1.01" """, """
+        <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+          <DisplayName>PumpType</DisplayName>
+          <Description Locale="de">Eine Pumpe</Description>
+          <Description Locale="en">A pump</Description>
+          <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+        </UAObjectType>
+        <UAObjectType NodeId="ns=1;i=1001" BrowseName="1:ValveType">
+          <DisplayName>ValveType</DisplayName>
+          <Description>A valve</Description>
+          <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+        </UAObjectType>
+        <UAObjectType NodeId="ns=1;i=1002" BrowseName="1:PlainType">
+          <DisplayName>PlainType</DisplayName>
+          <References><Reference ReferenceType="i=45" IsForward="false">i=58</Reference></References>
+        </UAObjectType>
+        <UAObjectType NodeId="ns=1;i=1003" BrowseName="1:IPumpType" IsAbstract="true">
+          <DisplayName>IPumpType</DisplayName>
+          <Description>What a pump offers</Description>
+          <References><Reference ReferenceType="i=45" IsForward="false">i=17602</Reference></References>
+        </UAObjectType>
+        <UAReferenceType NodeId="ns=1;i=4000" BrowseName="1:Feeds">
+          <DisplayName>Feeds</DisplayName>
+          <Description>Material flows from the source to the target</Description>
+          <References><Reference ReferenceType="i=45" IsForward="false">i=32</Reference></References>
+          <InverseName>FedBy</InverseName>
+        </UAReferenceType>
+        <UADataType NodeId="ns=1;i=3000" BrowseName="1:FlowDataType">
+          <DisplayName>FlowDataType</DisplayName>
+          <Description>A flow rate with its unit</Description>
+          <References><Reference ReferenceType="i=45" IsForward="false">i=22</Reference></References>
+          <Definition Name="1:FlowDataType"><Field Name="Rate" DataType="i=11" /><Field Name="Unit" DataType="i=12" /></Definition>
+        </UADataType>
+        <UAObject NodeId="ns=1;i=5000" BrowseName="1:Pump1">
+          <DisplayName>Pump1</DisplayName>
+          <References>
+            <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+            <Reference ReferenceType="i=40">ns=1;i=1000</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=6000</Reference>
+            <Reference ReferenceType="i=47">ns=1;i=6001</Reference>
+          </References>
+        </UAObject>
+        <UAVariable NodeId="ns=1;i=6000" BrowseName="1:Offset" ParentNodeId="ns=1;i=5000" DataType="i=2">
+          <DisplayName>Offset</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5000</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+          </References>
+          <Value><SByte xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">-5</SByte></Value>
+        </UAVariable>
+        <UAVariable NodeId="ns=1;i=6001" BrowseName="1:Offsets" ParentNodeId="ns=1;i=5000" DataType="i=2" ValueRank="1" ArrayDimensions="2">
+          <DisplayName>Offsets</DisplayName>
+          <References>
+            <Reference ReferenceType="i=47" IsForward="false">ns=1;i=5000</Reference>
+            <Reference ReferenceType="i=40">i=63</Reference>
+          </References>
+          <Value><ListOfSByte xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><SByte>-1</SByte><SByte>7</SByte></ListOfSByte></Value>
+        </UAVariable>
+        """));
+
+    private static CAEXDocument Convert(string uri, string model, string nodes)
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-guideline-").FullName;
+        try
+        {
+            var file = Path.Combine(folder, "Test.NodeSet2.xml");
+            File.WriteAllText(file, $"""
+                <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+                  <NamespaceUris><Uri>{uri}</Uri></NamespaceUris>
+                  <Models><Model ModelUri="{uri}" {model} PublicationDate="2026-09-19T00:00:00Z">
+                    <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.02" PublicationDate="2022-11-01T00:00:00Z" /></Model></Models>
+                {nodes}
+                </UANodeSet>
+                """);
+            return NodeSetImporter.Convert(file, NodeSetCatalog.Create(Array.Empty<string>())).Document;
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static XDocument Inverse(CAEXDocument document, string uri) =>
+        NodeSetExporter.Export(document, new NodeSetExportOptions { Mode = ExportMode.AnnexAInverse, NamespaceUri = uri });
+
+    private static XElement Root(CAEXDocument document) => document.CAEXFile.Node;
+
+    private static XNamespace Caex(XElement root) => root.Name.Namespace;
+
+    private static XElement Library(CAEXDocument document, string name) =>
+        Root(document).Elements().Single(e => LibraryKinds.Contains(e.Name.LocalName) && (string?)e.Attribute("Name") == name);
+
+    private static XElement Child(XElement parent, string kind, string name) =>
+        parent.Elements(parent.Name.Namespace + kind).Single(e => (string?)e.Attribute("Name") == name);
+
+    private static string? Header(XElement e, string name) => (string?)e.Element(e.Name.Namespace + name);
+
+    private static XElement ByBrowseName(XDocument nodeSet, string browseName) =>
+        nodeSet.Root!.Elements().Single(e => (string?)e.Attribute("BrowseName") == browseName);
+
+    // ── patch 0019: SByte is xs:byte (Table A.2, guideline A_NKA_02) ─────────
+
+    [Fact]
+    public void SByte_is_the_XML_Schema_type_xs_byte_as_Table_A2_names_it()
+    {
+        var root = Root(di.Result.Document);
+        var sbyteType = Child(Library(di.Result.Document, "ATL_http://opcfoundation.org/UA/"), "AttributeType", "SByte");
+        Assert.Equal("xs:byte", (string?)sbyteType.Attribute("AttributeDataType"));
+        // "xs:Byte" is no XML Schema type; nothing in the document names it.
+        Assert.DoesNotContain(root.Descendants(), e => (string?)e.Attribute("AttributeDataType") == "xs:Byte");
+    }
+
+    [Fact]
+    public void SByte_values_come_back()
+    {
+        var nodeSet = Inverse(Small.Value, TestUri);
+        var scalar = ByBrowseName(nodeSet, "1:Offset").Element(Ua + "Value")!.Elements().Single();
+        Assert.Equal((UaTypes + "SByte", "-5"), (scalar.Name, scalar.Value));
+        var list = ByBrowseName(nodeSet, "1:Offsets").Element(Ua + "Value")!.Elements().Single();
+        Assert.Equal(UaTypes + "ListOfSByte", list.Name);
+        Assert.Equal(new[] { "-1", "7" }, list.Elements(UaTypes + "SByte").Select(v => v.Value));
+    }
+}
