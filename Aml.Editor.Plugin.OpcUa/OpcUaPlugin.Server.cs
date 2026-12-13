@@ -1277,7 +1277,12 @@ public partial class OpcUaPlugin : ISupportsSelection
         }
         var window = new WriteValueWindow(node.DisplayName, node.Address.ToString(), info,
             now.Good ? ValueEntry.ToText(info.BuiltInType, info.ValueRank, now.Value) : "", range, limits, modelUnit, rangesUnknown) { Owner = Window.GetWindow(this) };
-        if (window.ShowDialog() != true) return;
+        if ((ShowWriteValue != null ? ShowWriteValue(window) : window.ShowDialog()) != true)
+        {
+            // Cancelled: the status line said "Reading …" until something else wrote it.
+            if (!_released) SetStatus(L.T("Nothing written into '{0}'.", node.DisplayName));
+            return;
+        }
         var text = window.Input.Text;
         SetBusy(true, L.T("Writing '{0}' …", node.DisplayName));
         try
@@ -1338,6 +1343,9 @@ public partial class OpcUaPlugin : ISupportsSelection
         }
         finally { SetBusy(false, null); }
         if (_released || !Connected(client)) return;
+        // The status line says what the last call in the dialog came to, not
+        // "Reading …" (editor round of 2026-12-11).
+        string? last = null;
         var window = new CallMethodWindow(method.DisplayName, target.DisplayName, info, async inputs =>
         {
             UaCallResult answer;
@@ -1345,15 +1353,29 @@ public partial class OpcUaPlugin : ISupportsSelection
             catch (WriteOutcomeUnknownException ex)
             {
                 PluginLog.Warn($"Call {method.Address} on {target.Address}: no answer ({ex.Status}); it may have run.");
-                SetStatus(CallUnknownText(method.DisplayName, ex.Status));
+                last = CallUnknownText(method.DisplayName, ex.Status);
+                SetStatus(last);
+                throw;
+            }
+            catch (Exception ex) when (ex is not ValueEntryException)
+            {
+                last = L.T("Calling '{0}' failed: {1}", method.DisplayName, Why(ex));
                 throw;
             }
             PluginLog.Info($"Call {method.Address} on {target.Address} ({string.Join(", ", inputs)}): {answer.Status}"
                            + string.Concat(answer.Outputs.Select(o => $"; {o.Name} = {o.Value}")));
+            last = L.T("Called '{0}': {1}", method.DisplayName, answer.Status);
             return answer;
         }) { Owner = Window.GetWindow(this) };
-        window.ShowDialog();
+        await (ShowCallMethod ?? (w => { w.ShowDialog(); return Task.CompletedTask; }))(window);
+        if (!_released) SetStatus(last ?? L.T("'{0}' was not called.", method.DisplayName));
     }
+
+    /// <summary>Shows the dialog of Call method…; tests replace it.</summary>
+    internal Func<CallMethodWindow, Task>? ShowCallMethod { get; set; }
+
+    /// <summary>Shows the dialog of Write value…; tests replace it.</summary>
+    internal Func<WriteValueWindow, bool?>? ShowWriteValue { get; set; }
 
     /// <summary>
     /// Bind model…: the variables below the selected object (the whole server

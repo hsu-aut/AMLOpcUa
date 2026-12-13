@@ -267,6 +267,9 @@ What changes for you after the update, beyond the new commands:
 
 ### Fixed
 
+- **The status line said "Reading 'Open' …" after Call method…** had closed, though nothing was read any more; the
+  same after Write value… was cancelled. It now tells the server's answer to the last call ("Called 'Open': Good"),
+  that the method was not called, or that nothing was written.
 - **Column headers were cut off in the editor**, whose theme writes them in capitals: "SOURCE TIME" of the lists
   Bindings, Limits and Not current showed as "SOURCE TIMI", and in German "ZEIT DER QUELLE", "VERÖFFENTLICHT",
   "BIBLIOTHEKEN", "MODELLVERSION" and "SCHWEREGRAD" did not fit either, nor "SCHREIBEN" and "AUF DER ANLAGE" in
