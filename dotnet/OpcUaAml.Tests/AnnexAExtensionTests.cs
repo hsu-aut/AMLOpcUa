@@ -865,11 +865,12 @@ public class AnnexAExtensionTests
     private const string ValueUri = "urn:test:values";
 
     /// <summary>
-    /// The declarations of PumpType, one per kind of value the AML cannot tell
-    /// from none: an empty String, an empty list, an empty ByteString, a String
-    /// of white space only, a matrix of NodeIds; beside them a Variable without
-    /// a value whose DataType is an option set, and a Double with a value. An
-    /// instance below Objects has an empty String of its own.
+    /// The declarations of PumpType: an empty String, an empty list and an
+    /// empty ByteString, which the AML holds as empty values (an empty Value
+    /// element, Opc2Aml patch 0025), and a String of white space only and a
+    /// matrix of NodeIds, which it cannot tell from none; beside them a
+    /// Variable without a value whose DataType is an option set, and a Double
+    /// with a value. An instance below Objects has an empty String of its own.
     /// </summary>
     private static string WriteValueNodeSet(string folder)
     {
@@ -905,7 +906,7 @@ public class AnnexAExtensionTests
             {Property("6001", "Name", "i=12", "\n    <Value><uax:String /></Value>", documentation: "<Documentation>https://example.org/docs/PumpType/Name</Documentation>")}
             {Property("6002", "Tags", "i=12", "\n    <Value><uax:ListOfString /></Value>", " ValueRank=\"1\" ArrayDimensions=\"0\"")}
             {Property("6003", "Data", "i=15", "\n    <Value><uax:ByteString /></Value>")}
-            {Property("6004", "Version", "i=12", "\n    <Value>\n      <uax:String>\n      </uax:String>\n    </Value>")}
+            {Property("6004", "Version", "i=12", "\n    <Value>\n      <uax:String>\n      </uax:String>\n    </Value>", documentation: "<Documentation>https://example.org/docs/PumpType/Version</Documentation>")}
             {Property("6005", "Entries", "i=17", """
 
                 <Value>
@@ -941,8 +942,11 @@ public class AnnexAExtensionTests
         return file;
     }
 
-    /// <summary>The Variables whose value the AML holds none of; i=6006 has no value, i=6007 one the AML holds.</summary>
-    private static readonly string[] ValueNodes = { "i=6001", "i=6002", "i=6003", "i=6004", "i=6005", "i=6101" };
+    /// <summary>The Variables whose value the AML holds none of: the white space and the matrix; i=6006 has no value.</summary>
+    private static readonly string[] ValueNodes = { "i=6004", "i=6005" };
+
+    /// <summary>The empty values, which the AML holds as an empty Value element (Opc2Aml patch 0025); i=6007 holds a Double.</summary>
+    private static readonly string[] EmptyValueNodes = { "i=6001", "i=6002", "i=6003", "i=6101" };
 
     private static ConversionResult ConvertValues(AnnexAExtensions extensions)
     {
@@ -990,13 +994,16 @@ public class AnnexAExtensionTests
         // Each as the NodeSet file states it; a value naming a namespace by its index brings the file's namespace table.
         foreach (var id in ValueNodes)
             Assert.NotNull(Assert.Single(CarriedValues(extended.Document, id)).Element(Ua + "Value"));
-        Assert.Equal("ListOfString", Assert.Single(CarriedValues(extended.Document, "i=6002")).Element(Ua + "Value")!.Elements().Single().Name.LocalName);
         var matrix = Assert.Single(CarriedValues(extended.Document, "i=6005"));
         Assert.Equal(ValueUri, matrix.Element(Ua + "NamespaceUris")!.Element(Ua + "Uri")!.Value);
-        Assert.Null(Assert.Single(CarriedValues(extended.Document, "i=6001")).Element(Ua + "NamespaceUris"));
-        // No value, or one the AML holds: nothing carried.
-        Assert.Empty(CarriedValues(extended.Document, "i=6006"));
-        Assert.Empty(CarriedValues(extended.Document, "i=6007"));
+        Assert.Null(Assert.Single(CarriedValues(extended.Document, "i=6004")).Element(Ua + "NamespaceUris"));
+        // No value, one the AML holds, or an empty value the AML holds as an empty Value element: nothing carried.
+        foreach (var id in EmptyValueNodes.Append("i=6006").Append("i=6007"))
+            Assert.Empty(CarriedValues(extended.Document, id));
+        // The empty String and the String of white space only look alike in the AML; the file tells them apart.
+        var pump = (SystemUnitFamilyType)extended.Document.FindByPath($"[SUC_{ValueUri}]/[PumpType]")!;
+        foreach (var name in new[] { "Name", "Version" })
+            Assert.Equal("", Assert.Single(pump.InternalElement[name]!.Attribute["Value"]!.Node.Elements(pump.Node.Name.Namespace + "Value")).Value);
 
         var original = ValueFacts(OriginalValues());
         var back = InverseValues(extended, AnnexAExtensions.ValueStates);
@@ -1025,7 +1032,7 @@ public class AnnexAExtensionTests
         var extended = ConvertValues(AnnexAExtensions.ValueStates);
 
         Assert.DoesNotContain(plain.Document.CAEXFile.Node.Descendants(), e => e.Name.Namespace == Info);
-        // Without the switch the empty values, the white space and the matrix are lost as before.
+        // Without the switch the white space and the matrix are lost as before; the empty values the AML holds come back.
         var original = ValueFacts(OriginalValues());
         var lost = Lost(original, ValueFacts(InverseValues(extended, AnnexAExtensions.None)));
         Assert.Equal(ValueNodes.Select(id => $"node:nsu={ValueUri};{id}/@Value").OrderBy(k => k, StringComparer.Ordinal), lost);
@@ -1040,7 +1047,7 @@ public class AnnexAExtensionTests
     public void The_Documentation_and_the_value_of_a_Variable_share_one_OpcUaNodeInfo()
     {
         var both = ConvertValues(AnnexAExtensions.Documentation | AnnexAExtensions.ValueStates);
-        var info = Assert.Single(CarriedValues(both.Document, "i=6001")).Parent!;
+        var info = Assert.Single(CarriedValues(both.Document, "i=6004")).Parent!;
         Assert.Equal(new[] { "Documentation", "Value" }, info.Elements().Select(e => e.Name.LocalName));
         Assert.Single(info.Parent!.Parent!.Elements(info.Parent.Name));
     }
@@ -1052,9 +1059,9 @@ public class AnnexAExtensionTests
         var extended = ConvertValues(AnnexAExtensions.ValueStates);
 
         Assert.True(extended.Document.Validate(out var messages), string.Join("\n", messages ?? Array.Empty<string>()));
-        var before = ((SystemUnitFamilyType)plain.Document.FindByPath($"[SUC_{ValueUri}]/[PumpType]")!).InternalElement["Name"]!.AdditionalInformation.Count;
-        var name = ((SystemUnitFamilyType)extended.Document.FindByPath($"[SUC_{ValueUri}]/[PumpType]")!).InternalElement["Name"]!;
-        Assert.Equal(before + 1, name.AdditionalInformation.Count);
+        var before = ((SystemUnitFamilyType)plain.Document.FindByPath($"[SUC_{ValueUri}]/[PumpType]")!).InternalElement["Version"]!.AdditionalInformation.Count;
+        var version = ((SystemUnitFamilyType)extended.Document.FindByPath($"[SUC_{ValueUri}]/[PumpType]")!).InternalElement["Version"]!;
+        Assert.Equal(before + 1, version.AdditionalInformation.Count);
     }
 
     [Fact]
@@ -1088,8 +1095,8 @@ public class AnnexAExtensionTests
         var on = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "--twice", "--load-check", "--annex-a-extension", "value-states", "-o", Path.Combine(uaaml.Folder, "on.md"));
         Assert.Equal(0, off.Exit);
         Assert.Equal(0, on.Exit);
-        // Seven values in the original: the Double alone without the switch, all with it.
-        Assert.Contains("Values kept 1/7", off.Out);
+        // Seven values in the original: the Double and the four empty values without the switch, all with it.
+        Assert.Contains("Values kept 5/7", off.Out);
         Assert.Contains("Values kept 7/7", on.Out);
         Assert.Matches(@"Fixed point[^\n]*Values kept (\d+)/\1", on.Out);
         Assert.Contains("loadable", File.ReadAllText(Path.Combine(uaaml.Folder, "on.checks.md")));

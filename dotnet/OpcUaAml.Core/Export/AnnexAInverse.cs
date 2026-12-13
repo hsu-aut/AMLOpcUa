@@ -867,9 +867,14 @@ public static partial class AnnexAInverse
             else if (!HoldsValue(Attr(e, "Value"))) node.Elements(Ua + "Value").Remove();
         }
 
-        /// <summary>Whether a Value attribute holds a value: text not of white space only, or a value below its fields, items or locale.</summary>
+        /// <summary>
+        /// Whether a Value attribute holds a value: a Value element on it or below its fields,
+        /// items or locale. An empty one is an empty value (Opc2Aml patch 0025), which the
+        /// plain inverse writes back; a value of white space only, which Opc2Aml writes the
+        /// same way, the converter carries.
+        /// </summary>
         private bool HoldsValue(XElement? attribute) =>
-            attribute != null && (attribute.Elements(_caex + "Value").Any(v => !string.IsNullOrWhiteSpace(v.Value))
+            attribute != null && (attribute.Elements(_caex + "Value").Any()
                                   || attribute.Elements(_caex + "Attribute").Descendants(_caex + "Value").Any());
 
         /// <summary>

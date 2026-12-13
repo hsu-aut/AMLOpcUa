@@ -1,9 +1,9 @@
 diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
-index 80583fd..e8aa701 100644
+index ddbedee..e1914cc 100644
 --- a/NodeSetToAML.cs
 +++ b/NodeSetToAML.cs
 @@ -84,6 +84,12 @@ namespace MarkdownProcessor
-         /// matrix, a value Opc2Aml leaves out (E3).
+         /// Opc2Aml leaves out (E3).
          /// </summary>
          ValueStates = 8,
 +        /// <summary>
@@ -43,7 +43,7 @@ index 80583fd..e8aa701 100644
                  if( children.Count == 0 )
                  {
                      continue;
-@@ -5890,5 +5910,171 @@ namespace MarkdownProcessor
+@@ -5922,5 +5942,171 @@ namespace MarkdownProcessor
          }
  
          #endregion

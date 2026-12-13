@@ -359,17 +359,20 @@ space, which is part of the value, would be lost.
 `value-states` carries the Value of a Variable or VariableType where the AML
 cannot tell it from no value. Annex A maps the Value to the AML attribute
 Value. Opc2Aml writes that attribute without a value for a node that has none,
-and the same for an empty value (an empty String, ByteString or list), a
-String of white space only (Aml.Engine drops text of white space only when it
-reads the AML), a matrix (Annex A names arrays, `ListOf`, but no matrices)
-and a value it cannot write. So where the Value attribute of an element of a
-node holds none of the node's Value (no text other than white space, and no
-value below its fields, items or locale), the `OpcUaNodeInfo` of the element
-gets the child `Value`: the Value element as the NodeSet file states it, with
-`xml:space="preserve"` when it holds text of white space only, and the file's
-namespace table before it when the value names a namespace by index (a NodeId
-of a matrix, a QualifiedName). A node without a Value, and an element whose
-attribute holds the value, carry nothing.
+and the same for a matrix (Annex A names arrays, `ListOf`, but no matrices)
+and a value it cannot write. An empty value (an empty String, ByteString or
+LocalizedText, an empty list) it writes as an empty Value element (patch
+0025), which the AML holds; a String or text of white space only it writes the
+same way, since it reads it as empty (Aml.Engine, too, drops text of white
+space only when it reads the AML). So where the Value attribute of an element
+of a node holds none of the node's Value (no text other than white space, no
+text below its fields, items or locale, and an empty Value element only where
+the file's value has text of white space only), the `OpcUaNodeInfo` of the
+element gets the child `Value`: the Value element as the NodeSet file states
+it, with `xml:space="preserve"` when it holds text of white space only, and
+the file's namespace table before it when the value names a namespace by index
+(a NodeId of a matrix, a QualifiedName). A node without a Value, and an
+element whose attribute holds the value, carry nothing.
 
 ```xml
 <InternalElement Name="EnumDictionaryEntries" ID="nsu%3Dhttp%3A%2F%2Fopcfoundation.org%2FUA%2FPADIM%2F%3Bi%3D1161" ...>
@@ -385,9 +388,10 @@ attribute holds the value, carry nothing.
 
 The inverse writes the carried Value instead of what it read from the
 attribute, with its NodeIds and namespace indexes in its own namespace table.
-With the switch on, an attribute that holds none and no carried Value mean
-that the node has no value; the inverse then writes none, also where it would
-read the bits of an option set without values as 0. A value of a structure
+An empty Value element is an empty value, which the inverse writes back as
+without the switch. With the switch on, an attribute without a Value element
+and no carried Value mean that the node has no value; the inverse then writes
+none, also where it would read the bits of an option set without values as 0. A value of a structure
 names the encoding of the original file as its TypeId; the result has that
 encoding with `encodings` on, else the value names a node the result does not
 have.
