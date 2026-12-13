@@ -58,6 +58,19 @@ using Opc2Aml;
 
 namespace MarkdownProcessor
 {
+    /// <summary>
+    /// AMLOpcUa patch 0026: optional additions to Annex A, for what it has no
+    /// place for. Each is written only when switched on; with none, the result
+    /// is the same as without the patch.
+    /// </summary>
+    [Flags]
+    public enum AnnexAExtensions
+    {
+        None = 0,
+        /// <summary>The Documentation element of a node (E1).</summary>
+        Documentation = 1,
+    }
+
     public class NodeSetToAML
     {
         private const string ATLPrefix = "ATL_";
@@ -180,6 +193,15 @@ namespace MarkdownProcessor
 
         /// <summary>AMLOpcUa patch 0001: problems that did not stop the conversion.</summary>
         public List<string> Warnings { get; } = new List<string>();
+
+        /// <summary>AMLOpcUa patch 0026: the additions to write; none by default.</summary>
+        public AnnexAExtensions Extensions { get; set; }
+
+        /// <summary>
+        /// AMLOpcUa patch 0026: the namespace of the OpcUaNodeInfo element that
+        /// carries the additions in the AdditionalInformation of an element.
+        /// </summary>
+        public const string NodeInfoNamespace = "https://github.com/hsu-aut/AMLOpcUa/AnnexAExtensions/1.0";
 
         public NodeSetToAML(ModelManager modelManager)
         {
@@ -424,6 +446,11 @@ namespace MarkdownProcessor
             SetLibraryIds( orderedModelList );
             // AMLOpcUa patch 0024: the Description of the node in the header of its class.
             SetHeaderDescriptions();
+            // AMLOpcUa patch 0026: the additions switched on; with none, nothing changes.
+            if( Extensions != AnnexAExtensions.None )
+            {
+                AddNodeInformation();
+            }
 
             // Patch 0010: the result is a plain AML file, not an .amlx
             // container. AutomationMLContainer.AddRoot lives in Aml.Engine,
@@ -5270,6 +5297,154 @@ namespace MarkdownProcessor
                 string subPath = path + " " + attribute.Name;
                 RemoveTypeOnlyAttributes( attribute.Attribute, subPath );
             }   
+        }
+
+        #endregion
+
+        #region AMLOpcUa patch 0026: optional additions to Annex A
+
+        // What Annex A has no place for goes into the AdditionalInformation of
+        // every element Annex A derives from a node: one OpcUaNodeInfo element
+        // in a namespace of its own (NodeInfoNamespace), one child per addition.
+        // CAEX 3.0 leaves the content of AdditionalInformation open, a reader
+        // that does not know the element passes it by, and unlike an attribute
+        // it is not inherited by subclasses or instances. Opc2Aml itself already
+        // carries the model of a library this way (OpcUaLibInfo). The element of
+        // a node is found as the inverse finds it: by its ID, which Annex A
+        // derives from the NodeId, else by its NodeId attribute. So a copy of a
+        // declaration (below a subtype or an instance, with the declaration's
+        // NodeId) carries the declaration's information, and an instance node
+        // only its own. Runs last, after every copy is made.
+
+        private static readonly string[] NodeElementNames = { "InternalElement", "SystemUnitClass", "AttributeType", "InterfaceClass", "RoleClass" };
+        private static readonly string[] HeaderElementNames = { "Description", "Version", "Revision", "Copyright", "AdditionalInformation" };
+        private static readonly string[] NodeIdIdentifierNames = { "NumericId", "StringId", "GuidId", "OpaqueId" };
+
+        private void AddNodeInformation()
+        {
+            System.Xml.Linq.XNamespace ns = NodeInfoNamespace;
+            Dictionary<string, string> documentation = new Dictionary<string, string>( StringComparer.Ordinal );
+            if( ( Extensions & AnnexAExtensions.Documentation ) != 0 )
+            {
+                foreach( KeyValuePair<NodeId, UANode> pair in m_modelManager.Nodes )
+                {
+                    // An empty Documentation is one too; only a missing one is none.
+                    string uri = pair.Value.Documentation == null ? null : m_modelManager.FindModelUri( pair.Key );
+                    if( uri != null )
+                    {
+                        documentation[ NodeKey( pair.Key, uri ) ] = pair.Value.Documentation;
+                    }
+                }
+            }
+
+            foreach( System.Xml.Linq.XElement element in m_cAEXDocument.CAEXFile.Node.Descendants().ToList() )
+            {
+                if( element.Name.Namespace != defaultNS || !NodeElementNames.Contains( element.Name.LocalName ) )
+                {
+                    continue;
+                }
+                string key = ElementNodeKey( element );
+                string text;
+                if( key == null || !documentation.TryGetValue( key, out text ) )
+                {
+                    continue;
+                }
+                System.Xml.Linq.XElement info = new System.Xml.Linq.XElement( ns + "OpcUaNodeInfo",
+                    new System.Xml.Linq.XElement( ns + "Documentation", text ) );
+                System.Xml.Linq.XElement additional = new System.Xml.Linq.XElement( defaultNS + "AdditionalInformation", info );
+                // In the order of the CAEX 3.0 header: after Description, Version,
+                // Revision, Copyright and any AdditionalInformation already there.
+                System.Xml.Linq.XElement after = element.Elements()
+                    .TakeWhile( c => c.Name.Namespace == defaultNS && HeaderElementNames.Contains( c.Name.LocalName ) )
+                    .LastOrDefault();
+                if( after == null )
+                {
+                    element.AddFirst( additional );
+                }
+                else
+                {
+                    after.AddAfterSelf( additional );
+                }
+            }
+        }
+
+        /// <summary>A NodeId as Annex A writes it into IDs, decoded: "nsu=uri;i=1".</summary>
+        private static string NodeKey( NodeId nodeId, string namespaceUri )
+        {
+            return WebUtility.UrlDecode( new AmlExpandedNodeId( nodeId, namespaceUri ).Format() );
+        }
+
+        /// <summary>The NodeId of the node an element stands for, as NodeKey writes it; null for none.</summary>
+        private string ElementNodeKey( System.Xml.Linq.XElement element )
+        {
+            string id = (string)element.Attribute( "ID" );
+            if( id != null )
+            {
+                string decoded = WebUtility.UrlDecode( id );
+                foreach( string prefix in new[] { ForwardPrefix + ";", ReversePrefix + ";", RoleClassPrefix + ";" } )
+                {
+                    if( decoded.StartsWith( prefix, StringComparison.Ordinal ) )
+                    {
+                        decoded = decoded.Substring( prefix.Length );
+                        break;
+                    }
+                }
+                if( decoded.StartsWith( "nsu=", StringComparison.Ordinal ) )
+                {
+                    return decoded;
+                }
+            }
+
+            System.Xml.Linq.XElement attribute = NamedAttribute( element, "NodeId" );
+            if( attribute == null )
+            {
+                return null;
+            }
+            System.Xml.Linq.XElement root = NamedAttribute( attribute, "RootNodeId" ) ?? attribute;
+            string uri = AttributeValue( NamedAttribute( root, "NamespaceUri" ) );
+            if( uri == null )
+            {
+                return null;
+            }
+            foreach( string name in NodeIdIdentifierNames )
+            {
+                string value = AttributeValue( NamedAttribute( root, name ) );
+                if( string.IsNullOrEmpty( value ) )
+                {
+                    continue;
+                }
+                try
+                {
+                    NodeId nodeId;
+                    switch( name )
+                    {
+                        case "NumericId": nodeId = new NodeId( uint.Parse( value, System.Globalization.CultureInfo.InvariantCulture ) ); break;
+                        case "StringId": nodeId = new NodeId( value ); break;
+                        case "GuidId": nodeId = new NodeId( Guid.Parse( value ) ); break;
+                        default: nodeId = new NodeId( Convert.FromBase64String( value ) ); break;
+                    }
+                    return NodeKey( nodeId, uri );
+                }
+                catch( FormatException )
+                {
+                    return null;
+                }
+                catch( OverflowException )
+                {
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        private System.Xml.Linq.XElement NamedAttribute( System.Xml.Linq.XElement element, string name )
+        {
+            return element.Elements( defaultNS + "Attribute" ).FirstOrDefault( a => (string)a.Attribute( "Name" ) == name );
+        }
+
+        private string AttributeValue( System.Xml.Linq.XElement attribute )
+        {
+            return (string)attribute?.Element( defaultNS + "Value" );
         }
 
         #endregion
