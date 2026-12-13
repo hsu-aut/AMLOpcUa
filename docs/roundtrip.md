@@ -250,7 +250,7 @@ uaaml roundtrip <NodeSet.xml> --inverse --annex-a-extension documentation
 Off, which is the default, Opc2Aml writes what it wrote before and the inverse
 reads what it read before. The switch is repeatable and takes names separated
 by commas. Built: `documentation` (E1), `type-dictionaries` (E7),
-`encodings` (E4). Planned, refused as not built yet: `value-states`,
+`encodings` (E4), `value-states` (E3). Planned, refused as not built yet:
 `descriptions`.
 
 The carrier is CAEX `AdditionalInformation`, the one element of CAEX 3.0 whose
@@ -357,9 +357,45 @@ dictionaries so) is copied as one text node with the same value: Aml.Engine
 drops text nodes of white space only when it reads the AML, so the white
 space, which is part of the value, would be lost.
 
-The writer is Opc2Aml patches 0026 to 0028 (third_party/Opc2Aml/UPSTREAM.md);
+`value-states` carries the Value of a Variable or VariableType where the AML
+cannot tell it from no value. Annex A maps the Value to the AML attribute
+Value. Opc2Aml writes that attribute without a value for a node that has none,
+and the same for an empty value (an empty String, ByteString or list), a
+String of white space only (Aml.Engine drops text of white space only when it
+reads the AML), a matrix (Annex A names arrays, `ListOf`, but no matrices)
+and a value it cannot write. So where the Value attribute of an element of a
+node holds none of the node's Value (no text other than white space, and no
+value below its fields, items or locale), the `OpcUaNodeInfo` of the element
+gets the child `Value`: the Value element as the NodeSet file states it, with
+`xml:space="preserve"` when it holds text of white space only, and the file's
+namespace table before it when the value names a namespace by index (a NodeId
+of a matrix, a QualifiedName). A node without a Value, and an element whose
+attribute holds the value, carry nothing.
+
+```xml
+<InternalElement Name="EnumDictionaryEntries" ID="nsu%3Dhttp%3A%2F%2Fopcfoundation.org%2FUA%2FPADIM%2F%3Bi%3D1161" ...>
+  <AdditionalInformation>
+    <OpcUaNodeInfo xmlns="https://github.com/hsu-aut/AMLOpcUa/AnnexAExtensions/1.0">
+      <Value>
+        <NamespaceUris xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">...</NamespaceUris>
+        <Value xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+          <Matrix xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><Dimensions>...</Dimensions><Elements>...</Elements></Matrix>
+        </Value>
+      </Value>
+```
+
+The inverse writes the carried Value instead of what it read from the
+attribute, with its NodeIds and namespace indexes in its own namespace table.
+With the switch on, an attribute that holds none and no carried Value mean
+that the node has no value; the inverse then writes none, also where it would
+read the bits of an option set without values as 0. A value of a structure
+names the encoding of the original file as its TypeId; the result has that
+encoding with `encodings` on, else the value names a node the result does not
+have.
+
+The writer is Opc2Aml patches 0026 to 0029 (third_party/Opc2Aml/UPSTREAM.md);
 the reader is `AnnexAInverse` (`Extend` for an element of a node,
-`ExtendModel` for a model); the names are `AnnexAExtensionNames`. The
+`ExtendValue` for the Value of a Variable, `ExtendModel` for a model); the names are `AnnexAExtensionNames`. The
 conversion cache keeps a conversion with additions apart from the plain one.
 Tests: `AnnexAExtensionTests`.
 

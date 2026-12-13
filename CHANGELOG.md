@@ -28,6 +28,12 @@ minor versions.
   Together with `type-dictionaries` the descriptions keep their references
   to the encodings. Invented NodeIds now start above every NodeId an addition
   carries.
+- Addition `value-states`: where the AML attribute Value of an element holds
+  none of the node's Value (an empty value, white space only, a matrix, a value
+  Opc2Aml cannot write), the `OpcUaNodeInfo` of the element carries the Value
+  element as the NodeSet file states it (Opc2Aml patch 0029). The inverse
+  writes it instead of what it read, and with the switch on writes no value
+  where the attribute holds none and nothing is carried.
 - A type dictionary written as a CDATA section between white space
   (MTConnect) keeps that white space through the AML (patch 0027).
 

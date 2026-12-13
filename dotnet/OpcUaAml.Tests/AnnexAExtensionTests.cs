@@ -244,6 +244,8 @@ public class AnnexAExtensionTests
         Assert.NotEqual(ConversionCache.Key(info, Catalog, AnnexAExtensions.Documentation), ConversionCache.Key(info, Catalog, AnnexAExtensions.TypeDictionaries));
         Assert.NotEqual(plain, ConversionCache.Key(info, Catalog, AnnexAExtensions.Encodings));
         Assert.NotEqual(ConversionCache.Key(info, Catalog, AnnexAExtensions.TypeDictionaries), ConversionCache.Key(info, Catalog, AnnexAExtensions.Encodings));
+        Assert.NotEqual(plain, ConversionCache.Key(info, Catalog, AnnexAExtensions.ValueStates));
+        Assert.NotEqual(ConversionCache.Key(info, Catalog, AnnexAExtensions.Encodings), ConversionCache.Key(info, Catalog, AnnexAExtensions.ValueStates));
     }
 
     [Theory]
@@ -253,6 +255,8 @@ public class AnnexAExtensionTests
     [InlineData("documentation,Type-Dictionaries", AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries)]
     [InlineData("encodings", AnnexAExtensions.Encodings)]
     [InlineData("documentation,type-dictionaries,encodings", AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings)]
+    [InlineData("value-states", AnnexAExtensions.ValueStates)]
+    [InlineData("documentation,type-dictionaries,encodings,value-states", AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings | AnnexAExtensions.ValueStates)]
     public void The_names_of_the_additions_are_read_as_given_on_the_command_line(string text, AnnexAExtensions expected)
     {
         Assert.Equal(expected, AnnexAExtensionNames.Parse(new[] { text }));
@@ -260,10 +264,10 @@ public class AnnexAExtensionTests
         Assert.Equal("documentation", AnnexAExtensionNames.Format(AnnexAExtensions.Documentation));
         Assert.Equal("documentation,type-dictionaries", AnnexAExtensionNames.Format(AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries));
         Assert.Equal("documentation,type-dictionaries,encodings", AnnexAExtensionNames.Format(AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings));
+        Assert.Equal("documentation,type-dictionaries,encodings,value-states", AnnexAExtensionNames.Format(AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings | AnnexAExtensions.ValueStates));
     }
 
     [Theory]
-    [InlineData("value-states")]
     [InlineData("descriptions")]
     public void A_planned_addition_is_named_but_refused_until_it_is_built(string name)
     {
@@ -278,6 +282,7 @@ public class AnnexAExtensionTests
         Assert.Contains("documentation", error.Message);
         Assert.Contains("type-dictionaries", error.Message);
         Assert.Contains("encodings", error.Message);
+        Assert.Contains("value-states", error.Message);
     }
 
     [Fact]
@@ -300,7 +305,7 @@ public class AnnexAExtensionTests
         // The AML-UA-XSLT rules have no use for it: the switch belongs to the inverse.
         Assert.NotEqual(0, (await uaaml.RunAsync("export", In("extended.aml"), "--annex-a-extension", "documentation", "-o", In("xslt.xml"))).Exit);
 
-        var planned = await uaaml.RunAsync("convert", nodeSet, "--annex-a-extension", "value-states", "-o", In("planned.aml"));
+        var planned = await uaaml.RunAsync("convert", nodeSet, "--annex-a-extension", "descriptions", "-o", In("planned.aml"));
         Assert.NotEqual(0, planned.Exit);
         Assert.Contains("not built yet", planned.Error);
 
@@ -847,5 +852,240 @@ public class AnnexAExtensionTests
         Assert.Matches(@"Fixed point[^\n]*References kept (\d+)/\1", all.Out);
         Assert.Contains("loadable", File.ReadAllText(Path.Combine(uaaml.Folder, "on.checks.md")));
         Assert.Contains("loadable", File.ReadAllText(Path.Combine(uaaml.Folder, "all.checks.md")));
+    }
+
+    // ── E3: values the AML holds none of ────────────────────────────────────
+
+    private const string ValueUri = "urn:test:values";
+
+    /// <summary>
+    /// The declarations of PumpType, one per kind of value the AML cannot tell
+    /// from none: an empty String, an empty list, an empty ByteString, a String
+    /// of white space only, a matrix of NodeIds; beside them a Variable without
+    /// a value whose DataType is an option set, and a Double with a value. An
+    /// instance below Objects has an empty String of its own.
+    /// </summary>
+    private static string WriteValueNodeSet(string folder)
+    {
+        var file = Path.Combine(folder, "Values.NodeSet2.xml");
+        static string Property(string id, string name, string dataType, string value, string extra = "", string documentation = "") => $"""
+              <UAVariable NodeId="ns=1;i={id}" BrowseName="1:{name}" ParentNodeId="ns=1;i=1000" DataType="{dataType}"{extra}>
+                <DisplayName>{name}</DisplayName>{documentation}
+                <References>
+                  <Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference>
+                  <Reference ReferenceType="i=40">i=68</Reference>
+                  <Reference ReferenceType="i=37">i=78</Reference>
+                </References>{value}
+              </UAVariable>
+            """;
+        File.WriteAllText(file, $"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">
+              <NamespaceUris><Uri>{ValueUri}</Uri></NamespaceUris>
+              <Models><Model ModelUri="{ValueUri}" Version="1.0.0" PublicationDate="2026-12-06T00:00:00Z">
+                <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.02" PublicationDate="2022-11-01T00:00:00Z" /></Model></Models>
+              <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+                <DisplayName>PumpType</DisplayName>
+                <References>
+                  <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6001</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6002</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6003</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6004</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6005</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6006</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6007</Reference>
+                </References>
+              </UAObjectType>
+            {Property("6001", "Name", "i=12", "\n    <Value><uax:String /></Value>", documentation: "<Documentation>https://example.org/docs/PumpType/Name</Documentation>")}
+            {Property("6002", "Tags", "i=12", "\n    <Value><uax:ListOfString /></Value>", " ValueRank=\"1\" ArrayDimensions=\"0\"")}
+            {Property("6003", "Data", "i=15", "\n    <Value><uax:ByteString /></Value>")}
+            {Property("6004", "Version", "i=12", "\n    <Value>\n      <uax:String>\n      </uax:String>\n    </Value>")}
+            {Property("6005", "Entries", "i=17", """
+
+                <Value>
+                  <uax:Matrix>
+                    <uax:Dimensions><uax:Int32>2</uax:Int32><uax:Int32>1</uax:Int32></uax:Dimensions>
+                    <uax:Elements>
+                      <uax:NodeId><uax:Identifier>ns=1;i=6001</uax:Identifier></uax:NodeId>
+                      <uax:NodeId><uax:Identifier>i=85</uax:Identifier></uax:NodeId>
+                    </uax:Elements>
+                  </uax:Matrix>
+                </Value>
+            """, " ValueRank=\"2\" ArrayDimensions=\"2,1\"")}
+            {Property("6006", "Restrictions", "i=95", "")}
+            {Property("6007", "Speed", "i=11", "\n    <Value><uax:Double>1.5</uax:Double></Value>")}
+              <UAObject NodeId="ns=1;i=5100" BrowseName="1:Pump1">
+                <DisplayName>Pump1</DisplayName>
+                <References>
+                  <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+                  <Reference ReferenceType="i=40">i=58</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6101</Reference>
+                </References>
+              </UAObject>
+              <UAVariable NodeId="ns=1;i=6101" BrowseName="1:Name" ParentNodeId="ns=1;i=5100" DataType="i=12">
+                <DisplayName>Name</DisplayName>
+                <References>
+                  <Reference ReferenceType="i=46" IsForward="false">ns=1;i=5100</Reference>
+                  <Reference ReferenceType="i=40">i=68</Reference>
+                </References>
+                <Value><uax:String /></Value>
+              </UAVariable>
+            </UANodeSet>
+            """);
+        return file;
+    }
+
+    /// <summary>The Variables whose value the AML holds none of; i=6006 has no value, i=6007 one the AML holds.</summary>
+    private static readonly string[] ValueNodes = { "i=6001", "i=6002", "i=6003", "i=6004", "i=6005", "i=6101" };
+
+    private static ConversionResult ConvertValues(AnnexAExtensions extensions)
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName;
+        try
+        {
+            return NodeSetImporter.Convert(WriteValueNodeSet(folder), Catalog, extensions);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static XDocument InverseValues(ConversionResult conversion, AnnexAExtensions extensions) =>
+        NodeSetExporter.Export(conversion.Document, new NodeSetExportOptions
+        {
+            Mode = ExportMode.AnnexAInverse, NamespaceUri = ValueUri, AnnexAExtensions = extensions,
+        });
+
+    /// <summary>Read as chain C reads the original.</summary>
+    private static XDocument OriginalValues() =>
+        SafeXml.Load(WriteValueNodeSet(Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName));
+
+    /// <summary>The Value, ValueRank and ArrayDimensions facts of the test model's Variables, as chain C counts them.</summary>
+    private static Dictionary<string, string> ValueFacts(XDocument nodeSet) =>
+        new NodeSetComparer().Flatten(nodeSet)
+            .Where(f => f.Key.StartsWith($"node:nsu={ValueUri};i=6", StringComparison.Ordinal)
+                        && (f.Key.EndsWith("/@Value", StringComparison.Ordinal) || f.Key.EndsWith("/@ValueRank", StringComparison.Ordinal)
+                            || f.Key.EndsWith("/@ArrayDimensions", StringComparison.Ordinal)))
+            .ToDictionary(f => f.Key, f => f.Value);
+
+    /// <summary>The Value the OpcUaNodeInfo of the elements of a node carries.</summary>
+    private static List<XElement> CarriedValues(CAEXDocument document, string nodeIdSuffix) =>
+        document.CAEXFile.Node.Descendants()
+            .Where(e => e.Name.LocalName is "InternalElement" or "SystemUnitClass" && DecodedId(e).EndsWith($"{ValueUri};{nodeIdSuffix}", StringComparison.Ordinal))
+            .SelectMany(e => e.Elements(e.Name.Namespace + "AdditionalInformation").Elements(Info + "OpcUaNodeInfo").Elements(Info + "Value"))
+            .ToList();
+
+    [Fact]
+    public void The_values_the_AML_holds_none_of_go_into_AdditionalInformation_and_come_back()
+    {
+        var extended = ConvertValues(AnnexAExtensions.ValueStates);
+
+        // Each as the NodeSet file states it; a value naming a namespace by its index brings the file's namespace table.
+        foreach (var id in ValueNodes)
+            Assert.NotNull(Assert.Single(CarriedValues(extended.Document, id)).Element(Ua + "Value"));
+        Assert.Equal("ListOfString", Assert.Single(CarriedValues(extended.Document, "i=6002")).Element(Ua + "Value")!.Elements().Single().Name.LocalName);
+        var matrix = Assert.Single(CarriedValues(extended.Document, "i=6005"));
+        Assert.Equal(ValueUri, matrix.Element(Ua + "NamespaceUris")!.Element(Ua + "Uri")!.Value);
+        Assert.Null(Assert.Single(CarriedValues(extended.Document, "i=6001")).Element(Ua + "NamespaceUris"));
+        // No value, or one the AML holds: nothing carried.
+        Assert.Empty(CarriedValues(extended.Document, "i=6006"));
+        Assert.Empty(CarriedValues(extended.Document, "i=6007"));
+
+        var original = ValueFacts(OriginalValues());
+        var back = InverseValues(extended, AnnexAExtensions.ValueStates);
+        Assert.Equal(original.OrderBy(f => f.Key, StringComparer.Ordinal), ValueFacts(back).OrderBy(f => f.Key, StringComparer.Ordinal));
+        // The white space of the String is part of its value, through Aml.Engine as well.
+        Assert.StartsWith("String:\n", original[$"node:nsu={ValueUri};i=6004/@Value"]);
+        AssertLoads(back);
+    }
+
+    [Fact]
+    public void With_the_switch_a_Variable_without_a_value_gets_none()
+    {
+        // The plain inverse reads the option set's bits, which hold nothing, as the value 0.
+        var plain = InverseValues(ConvertValues(AnnexAExtensions.None), AnnexAExtensions.None);
+        Assert.Contains($"node:nsu={ValueUri};i=6006/@Value", ValueFacts(plain).Keys);
+
+        var back = InverseValues(ConvertValues(AnnexAExtensions.ValueStates), AnnexAExtensions.ValueStates);
+        Assert.DoesNotContain($"node:nsu={ValueUri};i=6006/@Value", ValueFacts(back).Keys);
+        Assert.Null(Node(back, "ns=1;i=6006").Element(Ua + "Value"));
+    }
+
+    [Fact]
+    public void Without_the_switch_neither_side_carries_values()
+    {
+        var plain = ConvertValues(AnnexAExtensions.None);
+        var extended = ConvertValues(AnnexAExtensions.ValueStates);
+
+        Assert.DoesNotContain(plain.Document.CAEXFile.Node.Descendants(), e => e.Name.Namespace == Info);
+        // Without the switch the empty values, the white space and the matrix are lost as before.
+        var original = ValueFacts(OriginalValues());
+        var lost = Lost(original, ValueFacts(InverseValues(extended, AnnexAExtensions.None)));
+        Assert.Equal(ValueNodes.Select(id => $"node:nsu={ValueUri};{id}/@Value").OrderBy(k => k, StringComparer.Ordinal), lost);
+        // The inverse without the switch reads the extended document as the plain one, fact by fact.
+        Assert.Empty(new NodeSetComparer().Compare(InverseValues(plain, AnnexAExtensions.None), InverseValues(extended, AnnexAExtensions.None)));
+        // The other additions do not read it.
+        Assert.Empty(new NodeSetComparer().Compare(InverseValues(plain, AnnexAExtensions.None),
+            InverseValues(extended, AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings)));
+    }
+
+    [Fact]
+    public void The_Documentation_and_the_value_of_a_Variable_share_one_OpcUaNodeInfo()
+    {
+        var both = ConvertValues(AnnexAExtensions.Documentation | AnnexAExtensions.ValueStates);
+        var info = Assert.Single(CarriedValues(both.Document, "i=6001")).Parent!;
+        Assert.Equal(new[] { "Documentation", "Value" }, info.Elements().Select(e => e.Name.LocalName));
+        Assert.Single(info.Parent!.Parent!.Elements(info.Parent.Name));
+    }
+
+    [Fact]
+    public void The_document_with_values_is_valid_CAEX_3_and_the_engine_reads_the_addition_as_AdditionalInformation()
+    {
+        var plain = ConvertValues(AnnexAExtensions.None);
+        var extended = ConvertValues(AnnexAExtensions.ValueStates);
+
+        Assert.True(extended.Document.Validate(out var messages), string.Join("\n", messages ?? Array.Empty<string>()));
+        var before = ((SystemUnitFamilyType)plain.Document.FindByPath($"[SUC_{ValueUri}]/[PumpType]")!).InternalElement["Name"]!.AdditionalInformation.Count;
+        var name = ((SystemUnitFamilyType)extended.Document.FindByPath($"[SUC_{ValueUri}]/[PumpType]")!).InternalElement["Name"]!;
+        Assert.Equal(before + 1, name.AdditionalInformation.Count);
+    }
+
+    [Fact]
+    public void The_AML_UA_XSLT_export_of_the_document_with_values_adds_only_the_AdditionalInformation_variables()
+    {
+        var plain = ConvertValues(AnnexAExtensions.None);
+        var extended = ConvertValues(AnnexAExtensions.ValueStates);
+
+        foreach (var compatible in new[] { false, true })
+        {
+            var options = new NodeSetExportOptions { PublicationDate = new DateTime(2026, 1, 1), XsltCompatibility = compatible };
+            var differences = new NodeSetComparer().Compare(NodeSetExporter.Export(plain.Document, options), NodeSetExporter.Export(extended.Document, options))
+                .Where(d => !d.Path.Contains("CAEXFile_SourceDocumentInformation", StringComparison.Ordinal)).ToList();
+
+            Assert.NotEmpty(differences);
+            Assert.All(differences, d =>
+            {
+                Assert.Equal(DifferenceKind.OnlyRight, d.Kind);
+                Assert.Contains("_AdditionalInformation", d.Path);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task The_command_line_carries_values_through_chain_C_and_its_fixed_point()
+    {
+        using var uaaml = new Uaaml();
+        var nodeSet = WriteValueNodeSet(uaaml.Folder);
+
+        var off = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "--twice", "--load-check", "-o", Path.Combine(uaaml.Folder, "off.md"));
+        var on = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "--twice", "--load-check", "--annex-a-extension", "value-states", "-o", Path.Combine(uaaml.Folder, "on.md"));
+        Assert.Equal(0, off.Exit);
+        Assert.Equal(0, on.Exit);
+        // Seven values in the original: the Double alone without the switch, all with it.
+        Assert.Contains("Values kept 1/7", off.Out);
+        Assert.Contains("Values kept 7/7", on.Out);
+        Assert.Matches(@"Fixed point[^\n]*Values kept (\d+)/\1", on.Out);
+        Assert.Contains("loadable", File.ReadAllText(Path.Combine(uaaml.Folder, "on.checks.md")));
     }
 }

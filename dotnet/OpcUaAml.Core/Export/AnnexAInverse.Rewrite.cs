@@ -119,11 +119,7 @@ public static partial class AnnexAInverse
                     switch (copy.Name.LocalName)
                     {
                         case "Value":
-                            // NodeIds in values and the namespaces of QualifiedNames follow the new table.
-                            foreach (var identifier in copy.Descendants().Where(d => d.Name.LocalName == "Identifier" && !d.HasElements))
-                                if (UaNodeAddress.TryParse(identifier.Value, table, out var inValue)) identifier.Value = Text(inValue!);
-                            foreach (var ns in copy.Descendants().Where(d => d.Name.LocalName == "NamespaceIndex" && d.Parent?.Name.LocalName == "QualifiedName"))
-                                if (int.TryParse(ns.Value.Trim(), out var index) && index < table.Count) ns.Value = IndexOf(table[index]).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            Reindex(copy, table);
                             break;
                         case "Definition":
                             if ((string?)copy.Attribute("Name") is { } definitionName) copy.SetAttributeValue("Name", Qualified(definitionName));
@@ -138,6 +134,18 @@ public static partial class AnnexAInverse
                     tail = copy;
                 }
             }
+        }
+
+        /// <summary>
+        /// A Value element of a NodeSet with the namespace table <paramref name="table"/>:
+        /// its NodeIds and the namespaces of its QualifiedNames follow this writer's table.
+        /// </summary>
+        private void Reindex(XElement value, List<string> table)
+        {
+            foreach (var identifier in value.Descendants().Where(d => d.Name.LocalName == "Identifier" && !d.HasElements))
+                if (UaNodeAddress.TryParse(identifier.Value, table, out var inValue)) identifier.Value = Text(inValue!);
+            foreach (var ns in value.Descendants().Where(d => d.Name.LocalName == "NamespaceIndex" && d.Parent?.Name.LocalName == "QualifiedName"))
+                if (int.TryParse(ns.Value.Trim(), out var index) && index < table.Count) ns.Value = IndexOf(table[index]).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 }

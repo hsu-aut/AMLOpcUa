@@ -27,6 +27,7 @@ public static partial class AnnexAInverse
             if (value != null && Referenced(e, value) is { } target)
                 node.Add(new XElement(Ua + "Value", new XElement(Types + "NodeId", new XElement(Types + "Identifier", Text(Assign(target))))));
             else if (value != null && ValueXml(value) is { } xml) node.Add(new XElement(Ua + "Value", xml));
+            ExtendValue(node, e);
         }
 
         /// <summary>

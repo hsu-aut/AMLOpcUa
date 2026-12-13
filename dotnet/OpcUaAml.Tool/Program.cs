@@ -43,7 +43,9 @@ public static class Program
                        documentation (the Documentation of a node),
                        type-dictionaries (the type dictionaries of a model),
                        encodings (the encodings of a DataType, on its
-                       AttributeType). Planned: value-states, descriptions.
+                       AttributeType), value-states (the Value of a Variable or
+                       VariableType where the AML attribute holds none of it:
+                       empty, white space only, a matrix). Planned: descriptions.
 
         uaaml types <doc.aml> [--filter <text>] [--abstract]
             The UA types (SystemUnitClasses of SUC_ libraries) in a document.

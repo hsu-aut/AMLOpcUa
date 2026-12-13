@@ -790,6 +790,39 @@ public static partial class AnnexAInverse
         }
 
         /// <summary>
+        /// E3 (value-states): where the Value attribute of an element holds none
+        /// of the node's Value (empty, white space only, a matrix, a value the
+        /// converter could not write), the converter carries the Value element as
+        /// the NodeSet file states it, in the child Value of OpcUaNodeInfo, with
+        /// the file's namespace table when the value names a namespace by index.
+        /// It replaces what was read from the attribute. With the switch on, an
+        /// attribute that holds none and no carried Value mean the node has no
+        /// value: what the attribute's bare fields or bits were read as is
+        /// dropped. Off, nothing is read.
+        /// </summary>
+        private void ExtendValue(XElement node, XElement e)
+        {
+            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.ValueStates) == 0) return;
+            var carried = e.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaNodeInfo").Elements(NodeInfo + "Value").FirstOrDefault();
+            if (carried?.Element(Ua + "Value") is { } value)
+            {
+                node.Elements(Ua + "Value").Remove();
+                var copy = new XElement(value);
+                copy.Attribute(XNamespace.Xml + "space")?.Remove();
+                var table = new List<string> { UaUri };
+                table.AddRange(carried.Element(Ua + "NamespaceUris")?.Elements(Ua + "Uri").Select(u => u.Value.Trim()) ?? Enumerable.Empty<string>());
+                Reindex(copy, table);
+                node.Add(copy);
+            }
+            else if (!HoldsValue(Attr(e, "Value"))) node.Elements(Ua + "Value").Remove();
+        }
+
+        /// <summary>Whether a Value attribute holds a value: text not of white space only, or a value below its fields, items or locale.</summary>
+        private bool HoldsValue(XElement? attribute) =>
+            attribute != null && (attribute.Elements(_caex + "Value").Any(v => !string.IsNullOrWhiteSpace(v.Value))
+                                  || attribute.Elements(_caex + "Attribute").Descendants(_caex + "Value").Any());
+
+        /// <summary>
         /// The encodings a DataType's AttributeType carries (E4): a fragment of a
         /// UANodeSet in the child Encodings of its OpcUaNodeInfo, with the
         /// encodings of the DataType as the NodeSet file states them. Their
