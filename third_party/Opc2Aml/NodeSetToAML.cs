@@ -78,6 +78,12 @@ namespace MarkdownProcessor
         /// AMLOpcUa patch 0028: the encodings of a DataType (E4).
         /// </summary>
         Encodings = 4,
+        /// <summary>
+        /// AMLOpcUa patch 0029: the Value of a Variable or VariableType where
+        /// the AML holds none of it: an empty value, white space only, a
+        /// matrix, a value Opc2Aml leaves out (E3).
+        /// </summary>
+        ValueStates = 8,
     }
 
     public class NodeSetToAML
@@ -5342,6 +5348,10 @@ namespace MarkdownProcessor
             Dictionary<string, System.Xml.Linq.XElement> encodings = ( Extensions & AnnexAExtensions.Encodings ) != 0
                 ? EncodingFragments()
                 : new Dictionary<string, System.Xml.Linq.XElement>( StringComparer.Ordinal );
+            // AMLOpcUa patch 0029: the Variables and VariableTypes that have a Value, by NodeKey.
+            Dictionary<string, KeyValuePair<NodeId, UANode>> values = ( Extensions & AnnexAExtensions.ValueStates ) != 0
+                ? ValueNodes()
+                : new Dictionary<string, KeyValuePair<NodeId, UANode>>( StringComparer.Ordinal );
             Dictionary<string, string> documentation = new Dictionary<string, string>( StringComparer.Ordinal );
             if( ( Extensions & AnnexAExtensions.Documentation ) != 0 )
             {
@@ -5378,6 +5388,16 @@ namespace MarkdownProcessor
                 if( element.Name.LocalName == "AttributeType" && encodings.TryGetValue( key, out fragment ) )
                 {
                     children.Add( new System.Xml.Linq.XElement( ns + "Encodings", new System.Xml.Linq.XElement( fragment ) ) );
+                }
+                // AMLOpcUa patch 0029: on an element whose Value attribute holds none of the node's Value.
+                KeyValuePair<NodeId, UANode> variable;
+                if( values.TryGetValue( key, out variable ) && !HoldsValue( element ) )
+                {
+                    System.Xml.Linq.XElement carried = CarriedValue( variable.Key, variable.Value );
+                    if( carried != null )
+                    {
+                        children.Add( carried );
+                    }
                 }
                 if( children.Count == 0 )
                 {
@@ -5749,6 +5769,122 @@ namespace MarkdownProcessor
                         queue.Enqueue( r.TargetId );
                     }
                 }
+            }
+            return result;
+        }
+
+        #endregion
+
+        #region AMLOpcUa patch 0029: values the AML holds none of (E3)
+
+        // Annex A maps the Value of a Variable or VariableType to the AML
+        // attribute Value. Opc2Aml writes that attribute without a value for a
+        // node that has none, and the same for an empty value (an empty String,
+        // ByteString or list), a String of white space only (Aml.Engine drops
+        // text of white space only when it reads the AML), a matrix (Annex A
+        // names arrays, ListOf, but no matrices) and a value it cannot write.
+        // A reader cannot tell these apart. So where the Value attribute of an
+        // element of a node holds none of the node's Value, the OpcUaNodeInfo
+        // of that element carries it, as the child Value: the Value element as
+        // the NodeSet file states it, and, when it names a namespace by index
+        // (a NodeId, a QualifiedName), the file's namespace table before it.
+        // White space only text is kept with xml:space="preserve". An element
+        // whose attribute holds a value, and a node without a Value, carry
+        // nothing; with this addition, no carried Value and an attribute that
+        // holds none means the node has no value.
+
+        /// <summary>The Variables and VariableTypes of the loaded models that have a Value, by NodeKey.</summary>
+        private Dictionary<string, KeyValuePair<NodeId, UANode>> ValueNodes()
+        {
+            Dictionary<string, KeyValuePair<NodeId, UANode>> result = new Dictionary<string, KeyValuePair<NodeId, UANode>>( StringComparer.Ordinal );
+            foreach( KeyValuePair<NodeId, UANode> pair in m_modelManager.Nodes )
+            {
+                UAVariable variable = pair.Value as UAVariable;
+                UAVariableType variableType = pair.Value as UAVariableType;
+                if( ( variable == null || variable.Value == null ) && ( variableType == null || variableType.Value == null ) )
+                {
+                    continue;
+                }
+                string uri = m_modelManager.FindModelUri( pair.Key );
+                if( uri != null )
+                {
+                    result[ NodeKey( pair.Key, uri ) ] = pair;
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Whether the Value attribute of an element holds a value: text that
+        /// is not white space only, or fields, items or a locale with a value
+        /// below it (the bare fields of a structure or the bits of an option
+        /// set without values hold none).
+        /// </summary>
+        private bool HoldsValue( System.Xml.Linq.XElement element )
+        {
+            System.Xml.Linq.XElement attribute = NamedAttribute( element, "Value" );
+            if( attribute == null )
+            {
+                return false;
+            }
+            return attribute.Elements( defaultNS + "Value" ).Any( v => !string.IsNullOrWhiteSpace( v.Value ) ) ||
+                   attribute.Elements( defaultNS + "Attribute" ).Descendants( defaultNS + "Value" ).Any();
+        }
+
+        /// <summary>The child Value of OpcUaNodeInfo for a node: its Value as the file states it; null when it has none.</summary>
+        private System.Xml.Linq.XElement CarriedValue( NodeId nodeId, UANode node )
+        {
+            System.Xml.Linq.XNamespace ua = UaNodeSetNamespace;
+            ModelInfo model = m_modelManager.FindModel( nodeId );
+            if( model == null || string.IsNullOrEmpty( model.NodeSetPath ) )
+            {
+                return null;
+            }
+            System.Xml.Linq.XElement source;
+            if( !NodeSetElements( model.NodeSetPath ).TryGetValue( node.NodeId ?? "", out source ) )
+            {
+                return null;
+            }
+            System.Xml.Linq.XElement value = source.Element( ua + "Value" );
+            if( value == null )
+            {
+                return null;
+            }
+            System.Xml.Linq.XElement copy = JoinText( new System.Xml.Linq.XElement( value ) );
+            if( copy.Descendants().Any( d => !d.HasElements && d.Value.Length > 0 && string.IsNullOrWhiteSpace( d.Value ) ) )
+            {
+                copy.SetAttributeValue( System.Xml.Linq.XNamespace.Xml + "space", "preserve" );
+            }
+            bool indexed = copy.Descendants().Any( d =>
+                ( d.Name.LocalName == "Identifier" && d.Value.Trim().StartsWith( "ns=", StringComparison.Ordinal ) ) ||
+                ( d.Name.LocalName == "NamespaceIndex" && d.Parent != null && d.Parent.Name.LocalName == "QualifiedName" && d.Value.Trim() != "0" ) );
+            System.Xml.Linq.XElement uris = indexed ? NodeSetFile( model.NodeSetPath ).Root.Element( ua + "NamespaceUris" ) : null;
+            return new System.Xml.Linq.XElement( (System.Xml.Linq.XNamespace)NodeInfoNamespace + "Value",
+                uris == null ? null : new System.Xml.Linq.XElement( uris ),
+                copy );
+        }
+
+        /// <summary>The nodes of a NodeSet file read again, by NodeId as the file writes it.</summary>
+        private readonly Dictionary<string, Dictionary<string, System.Xml.Linq.XElement>> m_nodeSetElements =
+            new Dictionary<string, Dictionary<string, System.Xml.Linq.XElement>>( StringComparer.OrdinalIgnoreCase );
+
+        private Dictionary<string, System.Xml.Linq.XElement> NodeSetElements( string path )
+        {
+            Dictionary<string, System.Xml.Linq.XElement> result;
+            if( !m_nodeSetElements.TryGetValue( path, out result ) )
+            {
+                System.Xml.Linq.XNamespace ua = UaNodeSetNamespace;
+                result = new Dictionary<string, System.Xml.Linq.XElement>( StringComparer.Ordinal );
+                foreach( System.Xml.Linq.XElement e in NodeSetFile( path ).Root.Elements()
+                    .Where( e => e.Name.Namespace == ua && e.Name.LocalName.StartsWith( "UA", StringComparison.Ordinal ) ) )
+                {
+                    string id = (string)e.Attribute( "NodeId" );
+                    if( id != null && !result.ContainsKey( id ) )
+                    {
+                        result[ id ] = e;
+                    }
+                }
+                m_nodeSetElements[ path ] = result;
             }
             return result;
         }
