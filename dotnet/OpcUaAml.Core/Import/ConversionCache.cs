@@ -32,12 +32,15 @@ public sealed class ConversionCache
     public static ConversionCache Default { get; } = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AMLOpcUa", "conversions"));
 
-    /// <summary>The key of a conversion: the files read and the converter's build.</summary>
-    public static string Key(NodeSetInfo nodeSet, NodeSetCatalog catalog)
+    /// <summary>The key of a conversion: the files read, the converter's build and the additions to Annex A it writes.</summary>
+    public static string Key(NodeSetInfo nodeSet, NodeSetCatalog catalog, MarkdownProcessor.AnnexAExtensions extensions = MarkdownProcessor.AnnexAExtensions.None)
     {
         using var sha = SHA256.Create();
         var text = new StringBuilder(Format).Append('\n');
         text.Append(typeof(MarkdownProcessor.NodeSetToAML).Assembly.ManifestModule.ModuleVersionId).Append('\n');
+        // The additions change the result; none leaves the key as it was.
+        if (extensions != MarkdownProcessor.AnnexAExtensions.None)
+            text.Append("extensions ").Append(AnnexAExtensionNames.Format(extensions)).Append('\n');
         // The primary file first; the others in a stable order, since the catalog's order may vary.
         text.Append(FileHash(nodeSet.FilePath)).Append('\n');
         foreach (var hash in catalog.Dependencies(nodeSet).Select(d => d.PrimaryModel.Model.ModelUri + " " + FileHash(d.FilePath)).OrderBy(s => s, StringComparer.Ordinal))

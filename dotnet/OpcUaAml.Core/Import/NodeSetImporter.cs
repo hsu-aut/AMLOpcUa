@@ -48,11 +48,15 @@ public static class NodeSetImporter
     /// of Annex A: the metamodel libraries and one ATL/ICL/RCL/SUC library per
     /// model, the model itself and everything it requires.
     /// </summary>
+    /// <param name="extensions">
+    /// Optional additions to Annex A to write (<see cref="AnnexAExtensionNames"/>);
+    /// none by default, which gives the plain Annex A result.
+    /// </param>
     /// <exception cref="ImportException">
     /// The file is not a NodeSet, a required model is missing from the catalog,
     /// or Opc2Aml failed.
     /// </exception>
-    public static ConversionResult Convert(string nodeSetPath, NodeSetCatalog catalog)
+    public static ConversionResult Convert(string nodeSetPath, NodeSetCatalog catalog, AnnexAExtensions extensions = AnnexAExtensions.None)
     {
         var fullPath = Path.GetFullPath(nodeSetPath);
         NodeSetInfo? read;
@@ -88,7 +92,7 @@ public static class NodeSetImporter
 
         var started = DateTime.UtcNow;
         var cache = Cache;
-        var key = cache == null ? null : ConversionCache.Key(info, catalog);
+        var key = cache == null ? null : ConversionCache.Key(info, catalog, extensions);
         if (cache != null && cache.Find(key!) is { } hit)
         {
             try
@@ -121,7 +125,7 @@ public static class NodeSetImporter
             // Opc2Aml names the container after the path it is given and stores
             // the root document inside under that file name.
             var baseName = Path.Combine(workDir.FullName, SafeFileName(Path.GetFileNameWithoutExtension(fullPath)));
-            var converter = new NodeSetToAML(manager);
+            var converter = new NodeSetToAML(manager) { Extensions = extensions };
             try
             {
                 lock (EngineGate)

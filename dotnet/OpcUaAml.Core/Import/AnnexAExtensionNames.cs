@@ -1,0 +1,55 @@
+// The optional additions to OPC 10000-83 Annex A by name (docs/roundtrip.md, "Additions to Annex A").
+//
+// Annex A has no place for some of what a NodeSet holds. Each addition carries
+// one such kind in the AdditionalInformation of the CAEX elements Annex A
+// derives from a node: an element OpcUaNodeInfo in a namespace of its own, one
+// child per addition. A reader that does not know an addition passes it by.
+// The converter (Opc2Aml, patch 0026 and later) writes an addition only when
+// it is switched on, and the inverse reads it only then; off, both do what
+// they did before. The names are the ones the command line takes. Planned
+// additions are named here already, so the command line can say they are not
+// built yet instead of calling them unknown.
+
+using MarkdownProcessor;
+
+namespace OpcUaAml.Import;
+
+public static class AnnexAExtensionNames
+{
+    /// <summary>The namespace of the OpcUaNodeInfo element in an AdditionalInformation.</summary>
+    public const string NodeInfoNamespace = NodeSetToAML.NodeInfoNamespace;
+
+    /// <summary>The additions that are built, by their name.</summary>
+    private static readonly (string Name, AnnexAExtensions Value)[] Built =
+    {
+        ("documentation", AnnexAExtensions.Documentation),
+    };
+
+    /// <summary>The additions that are planned, in the order they are meant to be built.</summary>
+    private static readonly string[] Planned = { "type-dictionaries", "encodings", "value-states", "descriptions" };
+
+    /// <summary>Every name the command line knows, built or planned.</summary>
+    public static IReadOnlyList<string> All { get; } = Built.Select(b => b.Name).Concat(Planned).ToList();
+
+    /// <summary>
+    /// The additions named in <paramref name="values"/>: each value one name or
+    /// several separated by commas, case and spaces ignored.
+    /// </summary>
+    /// <exception cref="ArgumentException">A name is unknown, or names an addition that is not built yet.</exception>
+    public static AnnexAExtensions Parse(IEnumerable<string> values)
+    {
+        var result = AnnexAExtensions.None;
+        foreach (var name in values.SelectMany(v => v.Split(',')).Select(n => n.Trim().ToLowerInvariant()).Where(n => n.Length > 0))
+        {
+            var built = Built.FirstOrDefault(b => b.Name == name);
+            if (built.Name != null) result |= built.Value;
+            else if (Planned.Contains(name)) throw new ArgumentException($"The addition '{name}' is planned but not built yet.");
+            else throw new ArgumentException($"Unknown addition '{name}'. Known: {string.Join(", ", All)}.");
+        }
+        return result;
+    }
+
+    /// <summary>The names of the additions in <paramref name="extensions"/>, separated by commas; "" for none.</summary>
+    public static string Format(AnnexAExtensions extensions) =>
+        string.Join(",", Built.Where(b => (extensions & b.Value) != 0).Select(b => b.Name));
+}

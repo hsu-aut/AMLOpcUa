@@ -31,11 +31,16 @@ public static class Program
             required and receives a new document.
             --keep   keep libraries the document already has instead of replacing them
 
-        uaaml convert <NodeSet.xml> [--search <dir>]... -o <out.aml>
+        uaaml convert <NodeSet.xml> [--search <dir>]... [--annex-a-extension <name>]... -o <out.aml>
             Convert the NodeSet according to OPC 10000-83 Annex A into a document
             of its own, and describe the result in <out.aml>.json (models loaded,
             warnings). The AutomationML Editor plugin converts this way, in a
             process of its own.
+            --annex-a-extension  also write an addition to Annex A, carried in the
+                       CAEX AdditionalInformation of each element of a node; not a
+                       standard. Names, repeated or separated by commas:
+                       documentation (the Documentation of a node). Planned:
+                       type-dictionaries, encodings, value-states, descriptions.
 
         uaaml types <doc.aml> [--filter <text>] [--abstract]
             The UA types (SystemUnitClasses of SUC_ libraries) in a document.
@@ -90,7 +95,7 @@ public static class Program
             AMLOPCUA_CERT_PASSWORD or is asked for twice.
 
         uaaml export <doc.aml|amlx> -o <out.xml> [--date <yyyy-mm-dd>] [--xslt-compatible]
-                     [--annex-a-inverse [--namespace <uri>]]
+                     [--annex-a-inverse [--namespace <uri>] [--annex-a-extension <name>]...]
             Convert the document (CAEX 2.15 or 3.0) into a UANodeSet by the rules
             of the AutomationML/OPC Foundation working group (AML-UA-XSLT).
             --date             PublicationDate of the generated models (default: now)
@@ -99,7 +104,9 @@ public static class Program
                                Annex A put into the document: its types, DataTypes,
                                ReferenceTypes, methods and objects as the nodes they
                                were. Not a standard. --namespace names the model when
-                               the document holds several.
+                               the document holds several. --annex-a-extension reads
+                               an addition back where the document carries it (see
+                               convert).
 
         uaaml browse <endpoint> [<nsu=...;s=...>] [--insecure] [--accept[=<sha256>]] [--user <name>]
             Children of a node of a running server (Objects when omitted).
@@ -291,7 +298,7 @@ public static class Program
 
         uaaml roundtrip <file>... [--search <dir>]... [--inverse | --null] [-o <report.md>]
                         [--extended] [--twice] [--load-check [--xsd <UANodeSet.xsd>] [--model-compiler <exe>] [--load-check-original]]
-                        [--no-bundled-encodings]
+                        [--no-bundled-encodings] [--annex-a-extension <name>]...
             Run each file through both mappings and back and report what survives:
             a NodeSet (.xml) UA -> AML (Annex A) -> UA (AML-UA-XSLT rules),
             an AML document (.aml) AML -> UA (AML-UA-XSLT rules) -> AML (Annex A).
@@ -317,6 +324,8 @@ public static class Program
                            what does not load as published is told apart
             --no-bundled-encodings  take no encodings from the bundled UA and DI
                            NodeSets (for UA and DI themselves)
+            --annex-a-extension  with --inverse: the converter writes the addition
+                           and the inverse reads it back (see convert)
 
         uaaml compare <left.aml|amlx> <right.aml|amlx> [--skeleton] [--limit <n>]
             Structural difference of the class libraries of two documents.
@@ -498,11 +507,12 @@ public static class Program
 
     private static int Convert(List<string> args)
     {
-        var options = Options.Parse(args, valued: new[] { "--search", "-o" }, flags: Array.Empty<string>());
+        var options = Options.Parse(args, valued: new[] { "--search", "-o", "--annex-a-extension" }, flags: Array.Empty<string>());
         var file = options.SinglePositional("NodeSet file");
         var output = options.One("-o") ?? throw new ArgumentException("Give -o <out.aml>.");
+        var extensions = AnnexAExtensionNames.Parse(options.All("--annex-a-extension"));
         var catalog = NodeSetCatalog.Create(options.All("--search"));
-        var result = NodeSetImporter.Convert(file, catalog);
+        var result = NodeSetImporter.Convert(file, catalog, extensions);
         ConversionTransfer.Write(result, catalog.Warnings, output);
         Console.WriteLine($"Converted {Path.GetFileName(file)} in {result.Duration.TotalSeconds:F1} s{(result.FromCache ? " (cache)" : "")}.");
         Console.WriteLine($"Written to {Path.GetFullPath(output)}");
@@ -511,7 +521,10 @@ public static class Program
 
     private static int ExportCommand(List<string> args)
     {
-        var options = Options.Parse(args, valued: new[] { "-o", "--date", "--namespace" }, flags: new[] { "--xslt-compatible", "--annex-a-inverse" });
+        var options = Options.Parse(args, valued: new[] { "-o", "--date", "--namespace", "--annex-a-extension" }, flags: new[] { "--xslt-compatible", "--annex-a-inverse" });
+        var extensions = AnnexAExtensionNames.Parse(options.All("--annex-a-extension"));
+        if (extensions != MarkdownProcessor.AnnexAExtensions.None && !options.Has("--annex-a-inverse"))
+            throw new ArgumentException("--annex-a-extension belongs to --annex-a-inverse; the AML-UA-XSLT rules read no additions.");
         var file = options.SinglePositional("document");
         var output = options.One("-o") ?? throw new ArgumentException("Give -o <out.xml>.");
         if (!File.Exists(file)) throw new ImportException($"'{file}' does not exist.");
@@ -529,6 +542,7 @@ public static class Program
             XsltCompatibility = options.Has("--xslt-compatible"),
             Mode = options.Has("--annex-a-inverse") ? ExportMode.AnnexAInverse : ExportMode.AmlUaXslt,
             NamespaceUri = options.One("--namespace"),
+            AnnexAExtensions = extensions,
         });
         NodeSetExporter.Save(nodeSet, output);
         foreach (var note in NodeSetExporter.NotesOf(nodeSet)) Console.Error.WriteLine("note: " + note);
@@ -1749,7 +1763,7 @@ public static class Program
 
     private static int RoundtripCommand(List<string> args)
     {
-        var o = Options.Parse(args, valued: new[] { "--search", "-o", "--xsd", "--model-compiler" },
+        var o = Options.Parse(args, valued: new[] { "--search", "-o", "--xsd", "--model-compiler", "--annex-a-extension" },
             flags: new[] { "--inverse", "--null", "--extended", "--twice", "--load-check", "--load-check-original", "--no-bundled-encodings" });
         if (o.Positional.Count == 0) throw new ArgumentException("roundtrip needs at least one file.");
         if (o.Has("--inverse") && o.Has("--null")) throw new ArgumentException("--inverse and --null are two chains; give one.");
@@ -1762,7 +1776,10 @@ public static class Program
             ModelCompilerLog = o.One("-o") is { } log && o.One("--model-compiler") != null
                 ? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(log))!, Path.GetFileNameWithoutExtension(log) + ".modelcompiler")
                 : null,
+            Extensions = AnnexAExtensionNames.Parse(o.All("--annex-a-extension")),
         };
+        if (measure.Extensions != MarkdownProcessor.AnnexAExtensions.None && !o.Has("--inverse"))
+            throw new ArgumentException("--annex-a-extension belongs to --inverse: chain C converts with the addition and reads it back.");
         if (measure.ModelCompiler != null && !measure.LoadCheck) throw new ArgumentException("--model-compiler belongs to --load-check.");
         if (measure.LoadCheckOriginal && !measure.LoadCheck) throw new ArgumentException("--load-check-original belongs to --load-check.");
         if (measure.ModelCompiler != null && !File.Exists(measure.ModelCompiler)) throw new ArgumentException($"--model-compiler: '{measure.ModelCompiler}' does not exist.");

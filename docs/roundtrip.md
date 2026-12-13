@@ -87,7 +87,7 @@ neither end, the Value attribute is empty (Opc2Aml writes it so for no value,
 an empty one and a matrix alike), a VariableType has no Value attribute (its
 DataType is the attribute's type), the element has no Description or the
 DataType no field definitions, or only the description of a field is missing.
-Documentation is never carried. The rest are losses of the inverse itself,
+Documentation is never carried (unless the addition `documentation` is on, below). The rest are losses of the inverse itself,
 given in brackets.
 
 | Criterion | DI | Safety | FX Data | FX AC | FX CM |
@@ -233,6 +233,58 @@ criteria and the other checks of that NodeSet stay.
   For measuring UA and DI themselves, where the bundled file is the original.
   The encodings OPC 10000-6 fixes for Argument (i=297) and EnumValueType
   (i=7616) are written either way; they come from no file.
+
+#### Additions to Annex A
+
+Some of what a NodeSet holds has no place in Annex A. An addition carries one
+such kind into AML so that a reader that does not know it reads the document as
+before. None is a standard. Each is switched on by name, for the converter and
+for the inverse alone:
+
+```
+uaaml convert <NodeSet.xml> --annex-a-extension documentation -o <out.aml>
+uaaml export <out.aml> --annex-a-inverse --annex-a-extension documentation -o <back.xml>
+uaaml roundtrip <NodeSet.xml> --inverse --annex-a-extension documentation
+```
+
+Off, which is the default, Opc2Aml writes what it wrote before and the inverse
+reads what it read before. The switch is repeatable and takes names separated
+by commas. Built: `documentation` (E1). Planned, refused as not built yet:
+`type-dictionaries`, `encodings`, `value-states`, `descriptions`.
+
+The carrier is CAEX `AdditionalInformation`, the one element of CAEX 3.0 whose
+content the schema leaves open (it has no type, so any content is valid). Every
+element Annex A derives from a node gets one, found as the inverse finds a node:
+by its ID, which Annex A derives from the NodeId, else by its NodeId attribute.
+It holds one element `OpcUaNodeInfo` in the namespace
+`https://github.com/hsu-aut/AMLOpcUa/AnnexAExtensions/1.0`, with one child per
+addition:
+
+```xml
+<SystemUnitClass Name="PumpType" ID="nsu%3Durn%3Atest%3Adocumented%3Bi%3D1000" ...>
+  <AdditionalInformation>
+    <OpcUaNodeInfo xmlns="https://github.com/hsu-aut/AMLOpcUa/AnnexAExtensions/1.0">
+      <Documentation>https://example.org/docs/PumpType</Documentation>
+    </OpcUaNodeInfo>
+  </AdditionalInformation>
+  <Attribute Name="NodeId" ...>
+```
+
+Why not an attribute typed from a library of its own: an attribute is model
+content in AML. A subclass inherits it, the AML-UA-XSLT rules turn it into a
+Variable, and the inverse would have to know to leave it out. An
+`AdditionalInformation` is not inherited: Aml.Engine lists it as untyped content
+of the element and leaves it out when it makes an instance of a class; the
+declarations it copies into the instance keep theirs, as they keep the NodeId
+attribute of the declaration. Opc2Aml already carries the model of a library
+this way (`OpcUaLibInfo`). The AML-UA-XSLT rules carry every
+`AdditionalInformation` as a String Variable of its element, so their export of
+an extended document has these Variables in addition and is otherwise the same.
+
+The writer is Opc2Aml patch 0026 (third_party/Opc2Aml/UPSTREAM.md); the reader
+is `AnnexAInverse` (`Extend`); the names are `AnnexAExtensionNames`. The
+conversion cache keeps a conversion with additions apart from the plain one.
+Tests: `AnnexAExtensionTests`.
 
 #### Corpus of NodeSets
 

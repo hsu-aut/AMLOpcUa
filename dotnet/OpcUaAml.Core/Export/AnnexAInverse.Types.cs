@@ -18,6 +18,7 @@ public static partial class AnnexAInverse
         {
             var id = Assign(rt);
             var node = Node("UAReferenceType", id, Name(rt), BrowseNamespace(rt));
+            Extend(node, rt);
             if (Value(rt, "IsAbstract") == "true" || Value(rt.Elements(_caex + "InterfaceClass").FirstOrDefault(), "IsAbstract") == "true")
                 node.Add(new XAttribute("IsAbstract", "true"));
             var connectsTo = Value(rt, "RefClassConnectsToPath");
@@ -39,6 +40,7 @@ public static partial class AnnexAInverse
             var superId = super == null ? null : NodeIdOf(super);
             if (superId != null) Reference(node, UaId(45), superId, forward: false);
             Describe(node, dt);
+            Extend(node, dt);
 
             var definition = new XElement(Ua + "Definition", new XAttribute("Name", (string)node.Attribute("BrowseName")!));
             var enumFields = Attr(dt, "EnumFieldDefinition");
@@ -157,6 +159,7 @@ public static partial class AnnexAInverse
             if (Resolve((string?)type.Attribute("RefBaseClassPath")) is { } super && NodeIdOf(super) is { } superId)
                 Reference(node, UaId(45), superId, forward: false);
             Describe(node, type);
+            Extend(node, type);
             ListedReferences(type, id);
             Interfaces(id, type);
             if (isVariable) VariableAttributes(node, type);
@@ -266,6 +269,7 @@ public static partial class AnnexAInverse
             if (type != null && NodeIdOf(type) is { } typeId) Reference(node, UaId(40), typeId);
             if (rule != null && ModellingRules.TryGetValue(rule, out var ruleId)) Reference(node, UaId(37), UaId(ruleId));
             Describe(node, e);
+            Extend(node, e);
             if (nodeClass == "UAVariable") VariableAttributes(node, e);
 
             foreach (var child in e.Elements(_caex + "InternalElement")) Declaration(child, node, id, type, renewed);

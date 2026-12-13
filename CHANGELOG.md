@@ -7,6 +7,16 @@ minor versions.
 
 ## [Unreleased]
 
+### Added
+
+- `--annex-a-extension <name>` for `uaaml convert`, `uaaml export --annex-a-inverse`
+  and `uaaml roundtrip --inverse`: optional additions to Annex A for what it has
+  no place for, carried in the CAEX `AdditionalInformation` of each element of a
+  node, so that a reader that does not know them reads the document as before.
+  Off by default; off, the conversion is the same as before. First addition:
+  `documentation`, the Documentation of a node, written by Opc2Aml patch 0026 and
+  read back by the inverse (docs/roundtrip.md, "Additions to Annex A").
+
 ## [0.6.0] - 2026-12-04
 
 ### Upgrading from 0.5.3

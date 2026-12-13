@@ -43,6 +43,9 @@ public sealed record RoundtripOptions
     /// <summary>See <see cref="AnnexAInverseOptions.UseBundledEncodings"/>.</summary>
     public bool UseBundledEncodings { get; init; } = true;
 
+    /// <summary>Optional additions to Annex A, written by the converter and read back by the inverse (chain C only).</summary>
+    public MarkdownProcessor.AnnexAExtensions Extensions { get; init; }
+
     public bool Any => Extended || Twice || LoadCheck;
 }
 
@@ -73,7 +76,7 @@ public static class RoundtripRunner
             var modelUri = info.PrimaryModel.Model.ModelUri;
 
             step = "Annex A import (Opc2Aml)";
-            var conversion = NodeSetImporter.Convert(nodeSetPath, catalog);
+            var conversion = NodeSetImporter.Convert(nodeSetPath, catalog, options.Extensions);
             notes.AddRange(conversion.Warnings.Select(w => "Import: " + w));
 
             step = "export (inverse of Annex A)";
@@ -164,6 +167,7 @@ public static class RoundtripRunner
         NodeSetExporter.Export(document, new NodeSetExportOptions
         {
             Mode = ExportMode.AnnexAInverse, NamespaceUri = modelUri, UseBundledEncodings = options.UseBundledEncodings,
+            AnnexAExtensions = options.Extensions,
         });
 
     /// <summary>
@@ -178,7 +182,7 @@ public static class RoundtripRunner
         {
             var file = Path.Combine(work.FullName, Path.GetFileName(info.FilePath));
             first.Save(file);
-            var conversion = NodeSetImporter.Convert(file, catalog);
+            var conversion = NodeSetImporter.Convert(file, catalog, options.Extensions);
             var second = Inverse(conversion.Document, modelUri, options);
             var aml = conversion.Document.CAEXFile.Node;
             var criteria = InverseAnalysis.Analyze(first, aml, second, modelUri).ToList();

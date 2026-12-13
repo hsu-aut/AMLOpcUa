@@ -60,6 +60,9 @@ public sealed class NodeSetExportOptions
 
     /// <summary>For <see cref="ExportMode.AnnexAInverse"/>: see <see cref="AnnexAInverseOptions.UseBundledEncodings"/>.</summary>
     public bool UseBundledEncodings { get; init; } = true;
+
+    /// <summary>For <see cref="ExportMode.AnnexAInverse"/>: see <see cref="AnnexAInverseOptions.Extensions"/>.</summary>
+    public MarkdownProcessor.AnnexAExtensions AnnexAExtensions { get; init; }
 }
 
 public static class NodeSetExporter
@@ -82,6 +85,7 @@ public static class NodeSetExporter
                 NamespaceUri = options.NamespaceUri ?? AnnexAInverse.SingleNamespace(root),
                 PublicationDate = options.PublicationDate,
                 UseBundledEncodings = options.UseBundledEncodings,
+                Extensions = options.AnnexAExtensions,
             }),
             _ => throw new NotSupportedException($"Export mode {options.Mode} is not implemented."),
         };

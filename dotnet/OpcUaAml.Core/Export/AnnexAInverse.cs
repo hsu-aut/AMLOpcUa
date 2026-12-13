@@ -51,12 +51,20 @@ public sealed class AnnexAInverseOptions
     /// themselves, where the bundled file is the original.
     /// </summary>
     public bool UseBundledEncodings { get; init; } = true;
+
+    /// <summary>
+    /// The optional additions to Annex A to read back (OpcUaAml.Import.AnnexAExtensionNames),
+    /// where the document carries them; none by default, which reads the
+    /// document as plain Annex A.
+    /// </summary>
+    public MarkdownProcessor.AnnexAExtensions Extensions { get; init; }
 }
 
 public static partial class AnnexAInverse
 {
     private static readonly XNamespace Ua = NodeSetExporter.UaNodeSetNamespace;
     private static readonly XNamespace Types = NodeSetExporter.UaTypesNamespace;
+    private static readonly XNamespace NodeInfo = OpcUaAml.Import.AnnexAExtensionNames.NodeInfoNamespace;
     private const string UaUri = "http://opcfoundation.org/UA/";
     private const string MethodClass = "SUC_OpcAmlMetaModel/UaMethodNodeClass";
 
@@ -755,6 +763,22 @@ public static partial class AnnexAInverse
             // writes it as an empty value, where it wrote "(null)" before.
             if (LocalizedTexts(e, "Description") is { Count: > 0 } description)
                 node.Elements(Ua + "DisplayName").Last().AddAfterSelf(LocalizedElements(Ua + "Description", description));
+        }
+
+        /// <summary>
+        /// The additions to Annex A switched on (OpcUaAml.Import.AnnexAExtensionNames),
+        /// read from the OpcUaNodeInfo in the element's AdditionalInformation where
+        /// the converter wrote one. Off, or where there is none, nothing is read.
+        /// </summary>
+        private void Extend(XElement node, XElement e)
+        {
+            if (_options.Extensions == MarkdownProcessor.AnnexAExtensions.None) return;
+            var info = e.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaNodeInfo").FirstOrDefault();
+            if (info == null) return;
+            // E1: the Documentation, before the References as UANodeSet.xsd orders a node's elements.
+            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Documentation) != 0
+                && info.Element(NodeInfo + "Documentation") is { } documentation && node.Element(Ua + "Documentation") == null)
+                node.Element(Ua + "References")!.AddBeforeSelf(new XElement(Ua + "Documentation", documentation.Value));
         }
 
         private XElement? Attr(XElement? e, string name) =>
