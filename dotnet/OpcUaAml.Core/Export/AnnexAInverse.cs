@@ -782,12 +782,62 @@ public static partial class AnnexAInverse
         {
             if (_options.Extensions == MarkdownProcessor.AnnexAExtensions.None) return;
             var info = e.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaNodeInfo").FirstOrDefault();
+            ExtendDescriptions(node, e, info);
             if (info == null) return;
             // E1: the Documentation, before the References as UANodeSet.xsd orders a node's elements.
             if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Documentation) != 0
                 && info.Element(NodeInfo + "Documentation") is { } documentation && node.Element(Ua + "Documentation") == null)
                 node.Element(Ua + "References")!.AddBeforeSelf(new XElement(Ua + "Documentation", documentation.Value));
         }
+
+        /// <summary>
+        /// E5 (descriptions): where the Description an element holds is not the
+        /// node's (a DataType or ReferenceType, for which Annex A as implemented
+        /// writes none; one the element took from its class), the converter
+        /// carries the node's Description elements as the NodeSet file states
+        /// them, with their locales, in the child
+        /// Descriptions of OpcUaNodeInfo; none for a node without one. They
+        /// replace what was read from the attribute. With the switch on, a
+        /// DataType's Description comes from the carrier only: a child attribute
+        /// of its AttributeType is a field. Off, nothing is read.
+        /// </summary>
+        private void ExtendDescriptions(XElement node, XElement e, XElement? info)
+        {
+            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Descriptions) == 0) return;
+            var carried = info?.Element(NodeInfo + "Descriptions");
+            if (carried == null && e.Name.LocalName != "AttributeType") return;
+            node.Elements(Ua + "Description").Remove();
+            if (carried != null) node.Element(Ua + "DisplayName")!.AddAfterSelf(CarriedDescriptions(carried));
+        }
+
+        /// <summary>
+        /// E5 (descriptions): the descriptions of the fields of a DataType that
+        /// its AttributeType carries (the bits of an option set, which Annex A has
+        /// no place for), in place of what was read for those fields.
+        /// </summary>
+        private void ExtendFields(XElement definition, XElement dt)
+        {
+            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Descriptions) == 0) return;
+            var carried = dt.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaNodeInfo").Elements(NodeInfo + "Descriptions").FirstOrDefault();
+            foreach (var f in carried?.Elements(NodeInfo + "Field") ?? Enumerable.Empty<XElement>())
+            {
+                var field = definition.Elements(Ua + "Field").FirstOrDefault(x => (string?)x.Attribute("Name") == (string?)f.Attribute("Name"));
+                if (field == null) continue;
+                field.Elements(Ua + "Description").Remove();
+                // UANodeSet.xsd orders a field's DisplayName before its Description.
+                if (field.Elements(Ua + "DisplayName").LastOrDefault() is { } display) display.AddAfterSelf(CarriedDescriptions(f));
+                else field.AddFirst(CarriedDescriptions(f));
+            }
+        }
+
+        /// <summary>The Description elements of a carrier as the NodeSet file stated them.</summary>
+        private static IEnumerable<XElement> CarriedDescriptions(XElement carried) =>
+            carried.Elements(Ua + "Description").Select(d =>
+            {
+                var copy = new XElement(d);
+                copy.Attribute(XNamespace.Xml + "space")?.Remove();
+                return copy;
+            }).ToList();
 
         /// <summary>
         /// E3 (value-states): where the Value attribute of an element holds none

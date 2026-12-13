@@ -4,7 +4,8 @@
 // one such kind in the AdditionalInformation of the CAEX elements Annex A
 // derives from a node: an element OpcUaNodeInfo in a namespace of its own, one
 // child per addition (the Documentation of a node, the encodings of a DataType
-// on its AttributeType, the Value of a Variable where the AML holds none of it). What no element stands for (the type dictionaries) goes
+// on its AttributeType, the Value of a Variable where the AML holds none of it,
+// the Descriptions of a node where the AML does not hold them). What no element stands for (the type dictionaries) goes
 // into the AdditionalInformation of the model's library the same way, in an
 // element OpcUaModelInfo. A reader that does not know an addition passes it by.
 // The converter (Opc2Aml, patch 0026 and later) writes an addition only when
@@ -29,10 +30,11 @@ public static class AnnexAExtensionNames
         ("type-dictionaries", AnnexAExtensions.TypeDictionaries),
         ("encodings", AnnexAExtensions.Encodings),
         ("value-states", AnnexAExtensions.ValueStates),
+        ("descriptions", AnnexAExtensions.Descriptions),
     };
 
     /// <summary>The additions that are planned, in the order they are meant to be built.</summary>
-    private static readonly string[] Planned = { "descriptions" };
+    private static readonly string[] Planned = Array.Empty<string>();
 
     /// <summary>Every name the command line knows, built or planned.</summary>
     public static IReadOnlyList<string> All { get; } = Built.Select(b => b.Name).Concat(Planned).ToList();

@@ -257,6 +257,8 @@ public class AnnexAExtensionTests
     [InlineData("documentation,type-dictionaries,encodings", AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings)]
     [InlineData("value-states", AnnexAExtensions.ValueStates)]
     [InlineData("documentation,type-dictionaries,encodings,value-states", AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings | AnnexAExtensions.ValueStates)]
+    [InlineData("descriptions", AnnexAExtensions.Descriptions)]
+    [InlineData("documentation,type-dictionaries,encodings,value-states,descriptions", AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings | AnnexAExtensions.ValueStates | AnnexAExtensions.Descriptions)]
     public void The_names_of_the_additions_are_read_as_given_on_the_command_line(string text, AnnexAExtensions expected)
     {
         Assert.Equal(expected, AnnexAExtensionNames.Parse(new[] { text }));
@@ -265,14 +267,17 @@ public class AnnexAExtensionTests
         Assert.Equal("documentation,type-dictionaries", AnnexAExtensionNames.Format(AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries));
         Assert.Equal("documentation,type-dictionaries,encodings", AnnexAExtensionNames.Format(AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings));
         Assert.Equal("documentation,type-dictionaries,encodings,value-states", AnnexAExtensionNames.Format(AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings | AnnexAExtensions.ValueStates));
+        Assert.Equal("documentation,type-dictionaries,encodings,value-states,descriptions",
+            AnnexAExtensionNames.Format(AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings | AnnexAExtensions.ValueStates | AnnexAExtensions.Descriptions));
     }
 
-    [Theory]
-    [InlineData("descriptions")]
-    public void A_planned_addition_is_named_but_refused_until_it_is_built(string name)
+    [Fact]
+    public void Every_named_addition_is_built()
     {
-        var error = Assert.Throws<ArgumentException>(() => AnnexAExtensionNames.Parse(new[] { name }));
-        Assert.Contains("not built yet", error.Message);
+        // The last planned addition, descriptions (E5), is built; the command line refuses none of the names it knows.
+        Assert.Equal(new[] { "documentation", "type-dictionaries", "encodings", "value-states", "descriptions" }, AnnexAExtensionNames.All);
+        foreach (var name in AnnexAExtensionNames.All)
+            Assert.NotEqual(AnnexAExtensions.None, AnnexAExtensionNames.Parse(new[] { name }));
     }
 
     [Fact]
@@ -283,6 +288,7 @@ public class AnnexAExtensionTests
         Assert.Contains("type-dictionaries", error.Message);
         Assert.Contains("encodings", error.Message);
         Assert.Contains("value-states", error.Message);
+        Assert.Contains("descriptions", error.Message);
     }
 
     [Fact]
@@ -305,9 +311,9 @@ public class AnnexAExtensionTests
         // The AML-UA-XSLT rules have no use for it: the switch belongs to the inverse.
         Assert.NotEqual(0, (await uaaml.RunAsync("export", In("extended.aml"), "--annex-a-extension", "documentation", "-o", In("xslt.xml"))).Exit);
 
-        var planned = await uaaml.RunAsync("convert", nodeSet, "--annex-a-extension", "descriptions", "-o", In("planned.aml"));
-        Assert.NotEqual(0, planned.Exit);
-        Assert.Contains("not built yet", planned.Error);
+        var unknown = await uaaml.RunAsync("convert", nodeSet, "--annex-a-extension", "descriptoins", "-o", In("unknown.aml"));
+        Assert.NotEqual(0, unknown.Exit);
+        Assert.Contains("Unknown addition", unknown.Error);
 
         var round = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "--twice", "--annex-a-extension", "documentation", "-o", In("round.md"));
         Assert.Equal(0, round.Exit);
@@ -1086,6 +1092,277 @@ public class AnnexAExtensionTests
         Assert.Contains("Values kept 1/7", off.Out);
         Assert.Contains("Values kept 7/7", on.Out);
         Assert.Matches(@"Fixed point[^\n]*Values kept (\d+)/\1", on.Out);
+        Assert.Contains("loadable", File.ReadAllText(Path.Combine(uaaml.Folder, "on.checks.md")));
+    }
+
+    // ── E5: descriptions the AML does not hold ──────────────────────────────
+
+    private const string DescriptionUri = "urn:test:descriptions";
+
+    /// <summary>
+    /// One node per way the AML loses a Description: a ReferenceType and two
+    /// DataTypes (Annex A writes no Description for them; one is a structure with
+    /// a field named Description, one an option set whose bits have descriptions
+    /// and which has two locales), and an instance and its child without one,
+    /// which get the Description of their class. Beside them what the AML holds:
+    /// PumpType with a locale, Speed, the fields of the structure and of an
+    /// enumeration, and a declaration with an empty Description (Opc2Aml patch
+    /// 0018 writes it as an empty value; before it the AML held "(null)").
+    /// </summary>
+    private static string WriteDescriptionNodeSet(string folder)
+    {
+        var file = Path.Combine(folder, "Descriptions.NodeSet2.xml");
+        static string Property(string id, string name, string parent, string dataType, string description, string rule = """<Reference ReferenceType="i=37">i=78</Reference>""") => $"""
+              <UAVariable NodeId="ns=1;i={id}" BrowseName="1:{name}" ParentNodeId="ns=1;i={parent}" DataType="{dataType}">
+                <DisplayName>{name}</DisplayName>{description}
+                <References>
+                  <Reference ReferenceType="i=46" IsForward="false">ns=1;i={parent}</Reference>
+                  <Reference ReferenceType="i=40">i=68</Reference>
+                  {rule}
+                </References>
+              </UAVariable>
+            """;
+        File.WriteAllText(file, $"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">
+              <NamespaceUris><Uri>{DescriptionUri}</Uri></NamespaceUris>
+              <Models><Model ModelUri="{DescriptionUri}" Version="1.0.0" PublicationDate="2026-12-07T00:00:00Z">
+                <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.02" PublicationDate="2022-11-01T00:00:00Z" /></Model></Models>
+              <UAReferenceType NodeId="ns=1;i=4001" BrowseName="1:Feeds">
+                <DisplayName>Feeds</DisplayName>
+                <Description Locale="en">The source feeds the target.</Description>
+                <References><Reference ReferenceType="i=45" IsForward="false">i=32</Reference></References>
+                <InverseName>FedBy</InverseName>
+              </UAReferenceType>
+              <UADataType NodeId="ns=1;i=3001" BrowseName="1:Setting">
+                <DisplayName>Setting</DisplayName>
+                <Description>A setting of a pump.</Description>
+                <References><Reference ReferenceType="i=45" IsForward="false">i=22</Reference></References>
+                <Definition Name="1:Setting">
+                  <Field Name="Description" DataType="i=12"><Description Locale="en">What the setting is for.</Description></Field>
+                  <Field Name="Speed" DataType="i=11"><Description>The speed in rpm.</Description></Field>
+                </Definition>
+              </UADataType>
+              <UADataType NodeId="ns=1;i=3002" BrowseName="1:PumpOptions">
+                <DisplayName>PumpOptions</DisplayName>
+                <Description Locale="en">Options of a pump.</Description>
+                <Description Locale="de">Optionen einer Pumpe.</Description>
+                <References><Reference ReferenceType="i=45" IsForward="false">i=7</Reference></References>
+                <Definition Name="1:PumpOptions" IsOptionSet="true">
+                  <Field Name="Heated" Value="0"><Description Locale="en">The pump is heated.</Description></Field>
+                  <Field Name="Sealed" Value="1"><Description>The pump is sealed.</Description></Field>
+                </Definition>
+              </UADataType>
+              <UADataType NodeId="ns=1;i=3003" BrowseName="1:PumpState">
+                <DisplayName>PumpState</DisplayName>
+                <References><Reference ReferenceType="i=45" IsForward="false">i=29</Reference></References>
+                <Definition Name="1:PumpState">
+                  <Field Name="Off" Value="0"><Description Locale="en">The pump is off.</Description></Field>
+                  <Field Name="On" Value="1"><Description>The pump runs.</Description></Field>
+                </Definition>
+              </UADataType>
+              <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+                <DisplayName>PumpType</DisplayName>
+                <Description Locale="en">A pump.</Description>
+                <References>
+                  <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6001</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6002</Reference>
+                </References>
+              </UAObjectType>
+            {Property("6001", "Name", "1000", "i=12", "\n    <Description />")}
+            {Property("6002", "Speed", "1000", "i=11", "\n    <Description>The speed of the pump.</Description>")}
+              <UAObject NodeId="ns=1;i=5100" BrowseName="1:Pump1">
+                <DisplayName>Pump1</DisplayName>
+                <References>
+                  <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+                  <Reference ReferenceType="i=40">ns=1;i=1000</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6102</Reference>
+                </References>
+              </UAObject>
+            {Property("6102", "Speed", "5100", "i=11", "", "")}
+            </UANodeSet>
+            """);
+        return file;
+    }
+
+    /// <summary>The nodes whose Description the AML does not hold, by the element kind that carries it.</summary>
+    private static readonly (string Id, string Kind)[] DescribedNodes =
+    {
+        ("i=4001", "InterfaceClass"), ("i=3001", "AttributeType"), ("i=3002", "AttributeType"),
+        ("i=5100", "InternalElement"), ("i=6102", "InternalElement"),
+    };
+
+    private static ConversionResult ConvertDescriptions(AnnexAExtensions extensions)
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName;
+        try
+        {
+            return NodeSetImporter.Convert(WriteDescriptionNodeSet(folder), Catalog, extensions);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static XDocument InverseDescriptions(ConversionResult conversion, AnnexAExtensions extensions) =>
+        NodeSetExporter.Export(conversion.Document, new NodeSetExportOptions
+        {
+            Mode = ExportMode.AnnexAInverse, NamespaceUri = DescriptionUri, AnnexAExtensions = extensions,
+        });
+
+    private static XDocument OriginalDescriptions() =>
+        SafeXml.Load(WriteDescriptionNodeSet(Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName));
+
+    /// <summary>The Description and definition facts of the test model, as chain C counts them.</summary>
+    private static Dictionary<string, string> DescriptionFacts(XDocument nodeSet) =>
+        new NodeSetComparer().Flatten(nodeSet)
+            .Where(f => f.Key.StartsWith($"node:nsu={DescriptionUri};", StringComparison.Ordinal)
+                        && (f.Key.EndsWith("/@Description", StringComparison.Ordinal) || f.Key.Contains("/definition", StringComparison.Ordinal)))
+            .ToDictionary(f => f.Key, f => f.Value);
+
+    /// <summary>Each node's Descriptions and those of its fields with their locales, which no criterion counts.</summary>
+    private static Dictionary<string, string> Locales(XDocument nodeSet) =>
+        nodeSet.Root!.Elements().Where(n => n.Attribute("NodeId") != null)
+            .ToDictionary(n => (string)n.Attribute("NodeId")!, n => string.Join(" | ",
+                n.Elements(Ua + "Description").Select(d => $"{(string?)d.Attribute("Locale")}:{d.Value}")
+                    .Concat(n.Elements(Ua + "Definition").Elements(Ua + "Field")
+                        .SelectMany(f => f.Elements(Ua + "Description").Select(d => $"{(string?)f.Attribute("Name")}/{(string?)d.Attribute("Locale")}:{d.Value}")))));
+
+    /// <summary>The Descriptions the OpcUaNodeInfo of the elements of a node carries, with the kind of element.</summary>
+    private static List<(string Kind, XElement Carried)> CarriedDescriptions(CAEXDocument document, string nodeIdSuffix) =>
+        document.CAEXFile.Node.Descendants()
+            .Where(e => e.Name.LocalName is "InternalElement" or "SystemUnitClass" or "AttributeType" or "InterfaceClass" or "RoleClass"
+                        && DecodedId(e).EndsWith($"{DescriptionUri};{nodeIdSuffix}", StringComparison.Ordinal))
+            .SelectMany(e => e.Elements(e.Name.Namespace + "AdditionalInformation").Elements(Info + "OpcUaNodeInfo").Elements(Info + "Descriptions")
+                .Select(d => (e.Name.LocalName, d)))
+            .ToList();
+
+    [Fact]
+    public void The_descriptions_the_AML_does_not_hold_go_into_AdditionalInformation_and_come_back()
+    {
+        var extended = ConvertDescriptions(AnnexAExtensions.Descriptions);
+
+        // On the element the inverse reads the node from: not on the inverse InterfaceClass of a ReferenceType.
+        foreach (var (id, kind) in DescribedNodes)
+            Assert.Equal(kind, Assert.Single(CarriedDescriptions(extended.Document, id)).Kind);
+        // As the NodeSet file states them, with their locales; none for a node without one.
+        string Carried(string id) => string.Join(" | ", Assert.Single(CarriedDescriptions(extended.Document, id)).Carried
+            .Elements(Ua + "Description").Select(d => $"{(string?)d.Attribute("Locale")}:{d.Value}"));
+        Assert.Equal("en:The source feeds the target.", Carried("i=4001"));
+        Assert.Equal("en:Options of a pump. | de:Optionen einer Pumpe.", Carried("i=3002"));
+        Assert.Equal("", Carried("i=5100"));
+        Assert.Equal("", Carried("i=6102"));
+        // The bits of the option set, which Annex A has no place for; the fields of the structure are held.
+        Assert.Equal(new[] { "Heated", "Sealed" }, Assert.Single(CarriedDescriptions(extended.Document, "i=3002")).Carried
+            .Elements(Info + "Field").Select(f => (string?)f.Attribute("Name")));
+        Assert.Empty(Assert.Single(CarriedDescriptions(extended.Document, "i=3001")).Carried.Elements(Info + "Field"));
+        // What the AML holds is not carried: the locale of PumpType, Speed, the enumeration's fields, the empty one.
+        foreach (var id in new[] { "i=1000", "i=6002", "i=3003", "i=6001" })
+            Assert.Empty(CarriedDescriptions(extended.Document, id));
+
+        var original = OriginalDescriptions();
+        var back = InverseDescriptions(extended, AnnexAExtensions.Descriptions);
+        Assert.Equal(DescriptionFacts(original).OrderBy(f => f.Key, StringComparer.Ordinal), DescriptionFacts(back).OrderBy(f => f.Key, StringComparer.Ordinal));
+        // The carried ones come back with their locales, the option bits' too.
+        var locales = Locales(original);
+        var backLocales = Locales(back);
+        foreach (var id in new[] { "ns=1;i=4001", "ns=1;i=3002", "ns=1;i=6001", "ns=1;i=5100" })
+            Assert.Equal(locales[id], backLocales[id]);
+        // A held field keeps its text and its locale, which the AML holds and the inverse writes back (not carried).
+        Assert.StartsWith(":A setting of a pump. | Description/en:What the setting is for.", backLocales["ns=1;i=3001"]);
+        AssertLoads(back);
+    }
+
+    [Fact]
+    public void With_the_switch_a_node_without_a_Description_gets_none()
+    {
+        // The plain inverse gives the instance and its child the Description of their class.
+        var plain = DescriptionFacts(InverseDescriptions(ConvertDescriptions(AnnexAExtensions.None), AnnexAExtensions.None));
+        Assert.Equal("A pump.", plain[$"node:nsu={DescriptionUri};i=5100/@Description"]);
+        Assert.Contains($"node:nsu={DescriptionUri};i=6102/@Description", plain.Keys);
+
+        var back = InverseDescriptions(ConvertDescriptions(AnnexAExtensions.Descriptions), AnnexAExtensions.Descriptions);
+        Assert.Null(Node(back, "ns=1;i=5100").Element(Ua + "Description"));
+        Assert.Null(Node(back, "ns=1;i=6102").Element(Ua + "Description"));
+    }
+
+    [Fact]
+    public void Without_the_switch_neither_side_carries_descriptions()
+    {
+        var plain = ConvertDescriptions(AnnexAExtensions.None);
+        var extended = ConvertDescriptions(AnnexAExtensions.Descriptions);
+
+        Assert.DoesNotContain(plain.Document.CAEXFile.Node.Descendants(), e => e.Name.Namespace == Info);
+        // Without the switch the descriptions of the ReferenceType, the DataTypes and the option bits are lost as before (the empty one the AML holds since Opc2Aml patch 0018).
+        var lost = Lost(DescriptionFacts(OriginalDescriptions()), DescriptionFacts(InverseDescriptions(extended, AnnexAExtensions.None)));
+        Assert.Equal(new[] { "i=3001/@Description", "i=3002/@Description", "i=3002/definition/field[0]", "i=3002/definition/field[0]/locale", "i=3002/definition/field[1]", "i=4001/@Description" }
+            .Select(k => $"node:nsu={DescriptionUri};{k}").OrderBy(k => k, StringComparer.Ordinal), lost);
+        // The inverse without the switch reads the extended document as the plain one, fact by fact.
+        Assert.Empty(new NodeSetComparer().Compare(InverseDescriptions(plain, AnnexAExtensions.None), InverseDescriptions(extended, AnnexAExtensions.None)));
+        // The other additions do not read it.
+        Assert.Empty(new NodeSetComparer().Compare(InverseDescriptions(plain, AnnexAExtensions.None),
+            InverseDescriptions(extended, AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries | AnnexAExtensions.Encodings | AnnexAExtensions.ValueStates)));
+    }
+
+    [Fact]
+    public void The_Value_and_the_descriptions_of_a_Variable_share_one_OpcUaNodeInfo()
+    {
+        var both = ConvertDescriptions(AnnexAExtensions.Documentation | AnnexAExtensions.ValueStates | AnnexAExtensions.Descriptions);
+        var info = Assert.Single(CarriedDescriptions(both.Document, "i=6102")).Carried.Parent!;
+        Assert.Equal("Descriptions", info.Elements().Last().Name.LocalName);
+        Assert.Single(info.Parent!.Parent!.Elements(info.Parent.Name));
+    }
+
+    [Fact]
+    public void The_document_with_descriptions_is_valid_CAEX_3_and_the_engine_reads_the_addition_as_AdditionalInformation()
+    {
+        var plain = ConvertDescriptions(AnnexAExtensions.None);
+        var extended = ConvertDescriptions(AnnexAExtensions.Descriptions);
+
+        Assert.True(extended.Document.Validate(out var messages), string.Join("\n", messages ?? Array.Empty<string>()));
+        var before = ((AttributeFamilyType)plain.Document.FindByPath($"[ATL_{DescriptionUri}]/[PumpOptions]")!).AdditionalInformation.Count;
+        var options = (AttributeFamilyType)extended.Document.FindByPath($"[ATL_{DescriptionUri}]/[PumpOptions]")!;
+        Assert.Equal(before + 1, options.AdditionalInformation.Count);
+    }
+
+    [Fact]
+    public void The_AML_UA_XSLT_export_of_the_document_with_descriptions_adds_only_the_AdditionalInformation_variables()
+    {
+        var plain = ConvertDescriptions(AnnexAExtensions.None);
+        var extended = ConvertDescriptions(AnnexAExtensions.Descriptions);
+
+        foreach (var compatible in new[] { false, true })
+        {
+            var options = new NodeSetExportOptions { PublicationDate = new DateTime(2026, 1, 1), XsltCompatibility = compatible };
+            var differences = new NodeSetComparer().Compare(NodeSetExporter.Export(plain.Document, options), NodeSetExporter.Export(extended.Document, options))
+                .Where(d => !d.Path.Contains("CAEXFile_SourceDocumentInformation", StringComparison.Ordinal)).ToList();
+
+            Assert.NotEmpty(differences);
+            Assert.All(differences, d =>
+            {
+                Assert.Equal(DifferenceKind.OnlyRight, d.Kind);
+                Assert.Contains("_AdditionalInformation", d.Path);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task The_command_line_carries_descriptions_through_chain_C_and_its_fixed_point()
+    {
+        using var uaaml = new Uaaml();
+        var nodeSet = WriteDescriptionNodeSet(uaaml.Folder);
+
+        var off = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "--twice", "--load-check", "-o", Path.Combine(uaaml.Folder, "off.md"));
+        var on = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "--twice", "--load-check", "--annex-a-extension", "descriptions", "-o", Path.Combine(uaaml.Folder, "on.md"));
+        Assert.Equal(0, off.Exit);
+        Assert.Equal(0, on.Exit);
+        // Nine Description facts in the original, six texts and three locales (the comparison counts a locale as a
+        // fact since 0.6.0): PumpType's text and locale, Speed's and the empty one alone without the switch, all with it.
+        Assert.Contains("Description kept 4/9", off.Out);
+        Assert.Contains("Description kept 9/9", on.Out);
+        Assert.Matches(@"Fixed point[^\n]*Description kept (\d+)/\1", on.Out);
+        Assert.Matches(@"DataType definitions kept \(per field\) (\d+)/\1", on.Out);
         Assert.Contains("loadable", File.ReadAllText(Path.Combine(uaaml.Folder, "on.checks.md")));
     }
 }

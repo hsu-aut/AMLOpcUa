@@ -73,6 +73,7 @@ public static partial class AnnexAInverse
                     definition.Add(field);
                 }
             }
+            ExtendFields(definition, dt);
             node.Add(definition);
 
             // The properties that name enumeration values and option bits.

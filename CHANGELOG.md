@@ -34,6 +34,15 @@ minor versions.
   element as the NodeSet file states it (Opc2Aml patch 0029). The inverse
   writes it instead of what it read, and with the switch on writes no value
   where the attribute holds none and nothing is carried.
+- Addition `descriptions`: where the Description an element holds is not the
+  node's (a DataType or ReferenceType, for which Opc2Aml writes none; one the
+  element of an instance took from its class), the `OpcUaNodeInfo` of the
+  element carries the node's
+  Description elements as the NodeSet file states them, with their locales,
+  and on the AttributeType of a DataType the descriptions of the fields the
+  AML does not hold, such as option set bits (Opc2Aml patch 0030). The inverse
+  writes them instead of what it read; with the switch on, a DataType's
+  Description comes from the carrier only. No addition is planned any more.
 - A type dictionary written as a CDATA section between white space
   (MTConnect) keeps that white space through the AML (patch 0027).
 

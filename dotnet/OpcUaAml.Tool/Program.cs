@@ -45,7 +45,10 @@ public static class Program
                        encodings (the encodings of a DataType, on its
                        AttributeType), value-states (the Value of a Variable or
                        VariableType where the AML attribute holds none of it:
-                       empty, white space only, a matrix). Planned: descriptions.
+                       empty, white space only, a matrix), descriptions (the
+                       Descriptions of a node where the AML does not hold them:
+                       a DataType, a ReferenceType, an empty one, one taken from
+                       the class; the descriptions of option set bits).
 
         uaaml types <doc.aml> [--filter <text>] [--abstract]
             The UA types (SystemUnitClasses of SUC_ libraries) in a document.

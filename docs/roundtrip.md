@@ -250,8 +250,7 @@ uaaml roundtrip <NodeSet.xml> --inverse --annex-a-extension documentation
 Off, which is the default, Opc2Aml writes what it wrote before and the inverse
 reads what it read before. The switch is repeatable and takes names separated
 by commas. Built: `documentation` (E1), `type-dictionaries` (E7),
-`encodings` (E4), `value-states` (E3). Planned, refused as not built yet:
-`descriptions`.
+`encodings` (E4), `value-states` (E3), `descriptions` (E5).
 
 The carrier is CAEX `AdditionalInformation`, the one element of CAEX 3.0 whose
 content the schema leaves open (it has no type, so any content is valid). Every
@@ -393,9 +392,47 @@ names the encoding of the original file as its TypeId; the result has that
 encoding with `encodings` on, else the value names a node the result does not
 have.
 
-The writer is Opc2Aml patches 0026 to 0029 (third_party/Opc2Aml/UPSTREAM.md);
+`descriptions` carries the Descriptions of a node where the AML does not
+hold them. Annex A maps the Description to the LocalizedText attribute
+Description, a locale as a sub-attribute of it. Opc2Aml writes none for a
+DataType (a child attribute of its AttributeType is a field, and a structure
+may have a field named Description) or a ReferenceType, and leaves on the
+element of an instance the Description it copied from the class when the node
+has none of its own. An empty Description, which it wrote as `(null)`, it
+writes empty since patch 0018, so the element holds it. Annex A has no
+place for the descriptions of option set bits (A.3.6). So where the
+Description an element holds, read with its locales, is not the node's, the
+`OpcUaNodeInfo` of the element gets the child `Descriptions`: the node's
+Description elements as the NodeSet file states them, with their locales,
+none for a node without one. On the AttributeType of a DataType it also holds
+a `Field` with the Description elements of each field whose description the
+AML does not hold. It is written on the element whose attributes stand for
+the node, not on the RoleClass of an interface or the inverse InterfaceClass
+of a ReferenceType. An element that holds the node's Descriptions carries
+nothing; a locale the AML holds is not carried, and the inverse writes it
+back from the AML.
+
+```xml
+<AttributeType Name="PumpOptions" ID="nsu%3Durn%3Atest%3Adescriptions%3Bi%3D3002" ...>
+  <AdditionalInformation>
+    <OpcUaNodeInfo xmlns="https://github.com/hsu-aut/AMLOpcUa/AnnexAExtensions/1.0">
+      <Descriptions>
+        <Description Locale="en" xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">Options of a pump.</Description>
+        <Description Locale="de" xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">Optionen einer Pumpe.</Description>
+        <Field Name="Heated"><Description Locale="en" xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">The pump is heated.</Description></Field>
+      </Descriptions>
+```
+
+The inverse writes the carried Descriptions instead of what it read from the
+attribute, and the carried descriptions of fields instead of those it read for
+them. With the switch on, a DataType's Description comes from the carrier
+only, and an element without one holds the node's: a carrier without
+Description elements means the node has none.
+
+The writer is Opc2Aml patches 0026 to 0030 (third_party/Opc2Aml/UPSTREAM.md);
 the reader is `AnnexAInverse` (`Extend` for an element of a node,
-`ExtendValue` for the Value of a Variable, `ExtendModel` for a model); the names are `AnnexAExtensionNames`. The
+`ExtendValue` for the Value of a Variable, `ExtendDescriptions` and
+`ExtendFields` for the Descriptions, `ExtendModel` for a model); the names are `AnnexAExtensionNames`. The
 conversion cache keeps a conversion with additions apart from the plain one.
 Tests: `AnnexAExtensionTests`.
 
