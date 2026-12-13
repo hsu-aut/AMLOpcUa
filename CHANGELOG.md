@@ -16,6 +16,11 @@ minor versions.
   Off by default; off, the conversion is the same as before. First addition:
   `documentation`, the Documentation of a node, written by Opc2Aml patch 0026 and
   read back by the inverse (docs/roundtrip.md, "Additions to Annex A").
+- Addition `type-dictionaries`: the type dictionaries of a model, which Annex A
+  leaves out with the Types folder, go into the `AdditionalInformation` of the
+  model's library as a fragment of a UANodeSet (Opc2Aml patch 0027), and the
+  inverse writes them back, without the references to encodings, which the
+  result does not have.
 
 ## [0.6.0] - 2026-12-04
 

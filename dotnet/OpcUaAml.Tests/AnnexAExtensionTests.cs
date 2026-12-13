@@ -240,20 +240,24 @@ public class AnnexAExtensionTests
         var plain = ConversionCache.Key(info, Catalog);
         Assert.Equal(plain, ConversionCache.Key(info, Catalog, AnnexAExtensions.None));
         Assert.NotEqual(plain, ConversionCache.Key(info, Catalog, AnnexAExtensions.Documentation));
+        Assert.NotEqual(plain, ConversionCache.Key(info, Catalog, AnnexAExtensions.TypeDictionaries));
+        Assert.NotEqual(ConversionCache.Key(info, Catalog, AnnexAExtensions.Documentation), ConversionCache.Key(info, Catalog, AnnexAExtensions.TypeDictionaries));
     }
 
     [Theory]
     [InlineData("documentation", AnnexAExtensions.Documentation)]
     [InlineData("Documentation ,documentation", AnnexAExtensions.Documentation)]
+    [InlineData("type-dictionaries", AnnexAExtensions.TypeDictionaries)]
+    [InlineData("documentation,Type-Dictionaries", AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries)]
     public void The_names_of_the_additions_are_read_as_given_on_the_command_line(string text, AnnexAExtensions expected)
     {
         Assert.Equal(expected, AnnexAExtensionNames.Parse(new[] { text }));
         Assert.Equal(AnnexAExtensions.None, AnnexAExtensionNames.Parse(Array.Empty<string>()));
         Assert.Equal("documentation", AnnexAExtensionNames.Format(AnnexAExtensions.Documentation));
+        Assert.Equal("documentation,type-dictionaries", AnnexAExtensionNames.Format(AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries));
     }
 
     [Theory]
-    [InlineData("type-dictionaries")]
     [InlineData("encodings")]
     [InlineData("value-states")]
     [InlineData("descriptions")]
@@ -269,6 +273,7 @@ public class AnnexAExtensionTests
         var error = Assert.Throws<ArgumentException>(() => AnnexAExtensionNames.Parse(new[] { "documentaton" }));
         Assert.Contains("documentation", error.Message);
         Assert.Contains("type-dictionaries", error.Message);
+        Assert.Contains("encodings", error.Message);
     }
 
     [Fact]
@@ -303,5 +308,223 @@ public class AnnexAExtensionTests
         // Chain A and the null round trip neither convert by Annex A nor read it back by the inverse.
         Assert.NotEqual(0, (await uaaml.RunAsync("roundtrip", nodeSet, "--annex-a-extension", "documentation")).Exit);
         Assert.NotEqual(0, (await uaaml.RunAsync("roundtrip", nodeSet, "--null", "--annex-a-extension", "documentation")).Exit);
+    }
+
+    // ── E7: type dictionaries ───────────────────────────────────────────────
+
+    private const string DictionaryUri = "urn:test:dictionaries";
+
+    /// <summary>
+    /// A model with one structure, its binary encoding, and the type dictionary
+    /// that describes it: the dictionary, the description of the structure and
+    /// the dictionary's NamespaceUri, written with aliases as published NodeSets
+    /// are. Annex A has no element for any of the last three.
+    /// </summary>
+    private static string WriteDictionaryNodeSet(string folder)
+    {
+        var file = Path.Combine(folder, "Dictionaries.NodeSet2.xml");
+        File.WriteAllText(file, $"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">
+              <NamespaceUris><Uri>{DictionaryUri}</Uri></NamespaceUris>
+              <Models><Model ModelUri="{DictionaryUri}" Version="1.0.0" PublicationDate="2026-12-05T00:00:00Z">
+                <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.02" PublicationDate="2022-11-01T00:00:00Z" /></Model></Models>
+              <Aliases>
+                <Alias Alias="Boolean">i=1</Alias>
+                <Alias Alias="String">i=12</Alias>
+                <Alias Alias="ByteString">i=15</Alias>
+                <Alias Alias="HasEncoding">i=38</Alias>
+                <Alias Alias="HasDescription">i=39</Alias>
+                <Alias Alias="HasTypeDefinition">i=40</Alias>
+                <Alias Alias="HasSubtype">i=45</Alias>
+                <Alias Alias="HasProperty">i=46</Alias>
+                <Alias Alias="HasComponent">i=47</Alias>
+              </Aliases>
+              <UADataType NodeId="ns=1;i=3001" BrowseName="1:Setting">
+                <DisplayName>Setting</DisplayName>
+                <References>
+                  <Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference>
+                  <Reference ReferenceType="HasEncoding">ns=1;i=5001</Reference>
+                </References>
+                <Definition Name="1:Setting"><Field Name="Speed" DataType="i=11" /></Definition>
+              </UADataType>
+              <UAObject NodeId="ns=1;i=5001" BrowseName="Default Binary" SymbolicName="DefaultBinary">
+                <DisplayName>Default Binary</DisplayName>
+                <References>
+                  <Reference ReferenceType="HasEncoding" IsForward="false">ns=1;i=3001</Reference>
+                  <Reference ReferenceType="HasDescription">ns=1;i=6002</Reference>
+                  <Reference ReferenceType="HasTypeDefinition">i=76</Reference>
+                </References>
+              </UAObject>
+              <UAVariable NodeId="ns=1;i=6001" BrowseName="1:TestDictionary" DataType="ByteString">
+                <DisplayName>TestDictionary</DisplayName>
+                <Description>The binary schema of the test model</Description>
+                <References>
+                  <Reference ReferenceType="HasProperty">ns=1;i=6003</Reference>
+                  <Reference ReferenceType="HasComponent">ns=1;i=6002</Reference>
+                  <Reference ReferenceType="HasComponent" IsForward="false">i=93</Reference>
+                  <Reference ReferenceType="HasTypeDefinition">i=72</Reference>
+                </References>
+                <Value><uax:ByteString>PG9wYzpUeXBlRGljdGlvbmFyeSAvPg==</uax:ByteString></Value>
+              </UAVariable>
+              <UAVariable NodeId="ns=1;i=6002" BrowseName="1:Setting" ParentNodeId="ns=1;i=6001" DataType="String">
+                <DisplayName>Setting</DisplayName>
+                <References>
+                  <Reference ReferenceType="HasDescription" IsForward="false">ns=1;i=5001</Reference>
+                  <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=6001</Reference>
+                  <Reference ReferenceType="HasTypeDefinition">i=69</Reference>
+                </References>
+                <Value><uax:String>Setting</uax:String></Value>
+              </UAVariable>
+              <UAVariable NodeId="ns=1;i=6003" BrowseName="NamespaceUri" ParentNodeId="ns=1;i=6001" DataType="String">
+                <DisplayName>NamespaceUri</DisplayName>
+                <References>
+                  <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=6001</Reference>
+                  <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+                </References>
+                <Value><uax:String>{DictionaryUri}</uax:String></Value>
+              </UAVariable>
+            </UANodeSet>
+            """);
+        return file;
+    }
+
+    private static readonly string[] DictionaryNodes = { "i=6001", "i=6002", "i=6003" };
+
+    private static ConversionResult ConvertDictionaries(AnnexAExtensions extensions)
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName;
+        try
+        {
+            return NodeSetImporter.Convert(WriteDictionaryNodeSet(folder), Catalog, extensions);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static XDocument InverseDictionaries(ConversionResult conversion, AnnexAExtensions extensions) =>
+        NodeSetExporter.Export(conversion.Document, new NodeSetExportOptions
+        {
+            Mode = ExportMode.AnnexAInverse, NamespaceUri = DictionaryUri, AnnexAExtensions = extensions,
+        });
+
+    /// <summary>The OpcUaModelInfo elements in the AdditionalInformation of the libraries of a model.</summary>
+    private static List<XElement> ModelInfoOf(CAEXDocument document, string uri) =>
+        document.CAEXFile.Node.Elements()
+            .Where(l => ((string?)l.Attribute("Name"))?.EndsWith("_" + uri, StringComparison.Ordinal) == true)
+            .SelectMany(l => l.Elements(l.Name.Namespace + "AdditionalInformation").Elements(Info + "OpcUaModelInfo"))
+            .ToList();
+
+    /// <summary>The facts of the dictionary nodes of a NodeSet, as the comparison of chain C counts them.</summary>
+    private static Dictionary<string, string> DictionaryFacts(XDocument nodeSet) =>
+        new NodeSetComparer().Flatten(nodeSet)
+            .Where(f => DictionaryNodes.Any(n => f.Key.StartsWith($"node:nsu={DictionaryUri};{n}", StringComparison.Ordinal)))
+            .ToDictionary(f => f.Key, f => f.Value);
+
+    [Fact]
+    public void The_type_dictionaries_go_into_the_library_of_their_model_and_come_back()
+    {
+        var extended = ConvertDictionaries(AnnexAExtensions.TypeDictionaries);
+
+        // On the model's AttributeTypeLib, as a fragment of a UANodeSet with the nodes as the file states them.
+        var info = Assert.Single(ModelInfoOf(extended.Document, DictionaryUri));
+        Assert.Equal("ATL_" + DictionaryUri, (string?)info.Parent!.Parent!.Attribute("Name"));
+        var fragment = info.Element(Info + "TypeDictionaries")!.Element(Ua + "UANodeSet")!;
+        Assert.Equal(new[] { "ns=1;i=6001", "ns=1;i=6002", "ns=1;i=6003" },
+            fragment.Elements(Ua + "UAVariable").Select(v => (string?)v.Attribute("NodeId")));
+        Assert.Equal(DictionaryUri, fragment.Element(Ua + "NamespaceUris")!.Element(Ua + "Uri")!.Value);
+        // The aliases the nodes use come along, the others do not.
+        Assert.Contains("ByteString", fragment.Element(Ua + "Aliases")!.Elements(Ua + "Alias").Select(a => (string?)a.Attribute("Alias")));
+        Assert.DoesNotContain("Boolean", fragment.Element(Ua + "Aliases")!.Elements(Ua + "Alias").Select(a => (string?)a.Attribute("Alias")));
+        // The UA base model's dictionaries go into its own library the same way.
+        Assert.Contains(Assert.Single(ModelInfoOf(extended.Document, "http://opcfoundation.org/UA/")).Descendants(Ua + "UAVariable"),
+            v => (string?)v.Attribute("NodeId") == "i=7617");
+
+        var original = XDocument.Load(WriteDictionaryNodeSet(Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName));
+        var back = InverseDictionaries(extended, AnnexAExtensions.TypeDictionaries);
+        var expected = DictionaryFacts(original);
+        var actual = DictionaryFacts(back);
+        // Every fact comes back except the reference to the encoding, which Annex A does not carry:
+        // the result has no such node, and a reference to it would not load.
+        Assert.Equal(new[] { $"node:nsu={DictionaryUri};i=6002/ref:i=39<nsu={DictionaryUri};i=5001" },
+            expected.Where(f => !actual.TryGetValue(f.Key, out var v) || v != f.Value).Select(f => f.Key));
+        Assert.Equal(expected.Count - 1, actual.Count);
+
+        var schemas = new XmlSchemaSet();
+        schemas.Add(NodeSetExporter.UaNodeSetNamespace, Path.Combine(AppContext.BaseDirectory, "UANodeSet.xsd"));
+        var errors = new List<string>();
+        back.Validate(schemas, (_, e) => errors.Add(e.Message));
+        Assert.Empty(errors);
+        Assert.Equal("loadable", OpcUaAml.Roundtrip.LoadCheck.Check(back, Array.Empty<string>(), Catalog).Kind);
+    }
+
+    [Fact]
+    public void Without_the_switch_neither_side_carries_type_dictionaries()
+    {
+        var plain = ConvertDictionaries(AnnexAExtensions.None);
+        var extended = ConvertDictionaries(AnnexAExtensions.TypeDictionaries);
+
+        Assert.DoesNotContain(plain.Document.CAEXFile.Node.Descendants(), e => e.Name.Namespace == Info);
+        Assert.Empty(DictionaryFacts(InverseDictionaries(plain, AnnexAExtensions.TypeDictionaries)));
+        // E1 alone does not read them either.
+        Assert.Empty(DictionaryFacts(InverseDictionaries(extended, AnnexAExtensions.Documentation)));
+        // The inverse without the switch reads the extended document as the plain one, fact by fact.
+        Assert.Empty(new NodeSetComparer().Compare(InverseDictionaries(plain, AnnexAExtensions.None), InverseDictionaries(extended, AnnexAExtensions.None)));
+    }
+
+    [Fact]
+    public void The_document_with_type_dictionaries_is_valid_CAEX_3_and_the_engine_reads_the_addition_as_AdditionalInformation_of_the_library()
+    {
+        var plain = ConvertDictionaries(AnnexAExtensions.None);
+        var extended = ConvertDictionaries(AnnexAExtensions.TypeDictionaries);
+
+        Assert.True(extended.Document.Validate(out var messages), string.Join("\n", messages ?? Array.Empty<string>()));
+        var before = plain.Document.CAEXFile.AttributeTypeLib["ATL_" + DictionaryUri]!.AdditionalInformation.Count;
+        var library = extended.Document.CAEXFile.AttributeTypeLib["ATL_" + DictionaryUri]!;
+        Assert.Equal(before + 1, library.AdditionalInformation.Count);
+        // After the AdditionalInformation already there, so their order and names stay.
+        Assert.Equal(Info + "OpcUaModelInfo", library.Node.Elements(library.Node.Name.Namespace + "AdditionalInformation").Last().Elements().Single().Name);
+    }
+
+    [Fact]
+    public void The_AML_UA_XSLT_export_of_the_document_with_type_dictionaries_adds_only_the_AdditionalInformation_variables()
+    {
+        var plain = ConvertDictionaries(AnnexAExtensions.None);
+        var extended = ConvertDictionaries(AnnexAExtensions.TypeDictionaries);
+
+        foreach (var compatible in new[] { false, true })
+        {
+            var options = new NodeSetExportOptions { PublicationDate = new DateTime(2026, 1, 1), XsltCompatibility = compatible };
+            var differences = new NodeSetComparer().Compare(NodeSetExporter.Export(plain.Document, options), NodeSetExporter.Export(extended.Document, options))
+                .Where(d => !d.Path.Contains("CAEXFile_SourceDocumentInformation", StringComparison.Ordinal)).ToList();
+
+            Assert.NotEmpty(differences);
+            Assert.All(differences, d =>
+            {
+                Assert.Equal(DifferenceKind.OnlyRight, d.Kind);
+                Assert.Contains("_AdditionalInformation", d.Path);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task The_command_line_carries_type_dictionaries_through_chain_C_and_its_fixed_point()
+    {
+        using var uaaml = new Uaaml();
+        var nodeSet = WriteDictionaryNodeSet(uaaml.Folder);
+
+        var off = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "--twice", "--load-check", "-o", Path.Combine(uaaml.Folder, "off.md"));
+        var on = await uaaml.RunAsync("roundtrip", nodeSet, "--inverse", "--twice", "--load-check", "--annex-a-extension", "type-dictionaries", "-o", Path.Combine(uaaml.Folder, "on.md"));
+        Assert.Equal(0, off.Exit);
+        Assert.Equal(0, on.Exit);
+        // The DataType alone without; the dictionary, its description and its NamespaceUri with. The encoding stays lost.
+        Assert.Contains("Nodes present, with their node class 1/5", off.Out);
+        Assert.Contains("Nodes present, with their node class 4/5", on.Out);
+        // The fixed point converts the result with the addition again: every node of the result stays (with the
+        // encodings the inverse writes for the structure anew).
+        Assert.Matches(@"Fixed point[^\n]*Nodes present, with their node class (\d+)/\1,", on.Out);
+        Assert.Matches(@"Fixed point[^\n]*References kept (\d+)/\1", on.Out);
+        Assert.Contains("loadable", File.ReadAllText(Path.Combine(uaaml.Folder, "on.checks.md")));
     }
 }

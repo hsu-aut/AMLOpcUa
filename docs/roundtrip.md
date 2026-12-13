@@ -249,8 +249,8 @@ uaaml roundtrip <NodeSet.xml> --inverse --annex-a-extension documentation
 
 Off, which is the default, Opc2Aml writes what it wrote before and the inverse
 reads what it read before. The switch is repeatable and takes names separated
-by commas. Built: `documentation` (E1). Planned, refused as not built yet:
-`type-dictionaries`, `encodings`, `value-states`, `descriptions`.
+by commas. Built: `documentation` (E1), `type-dictionaries` (E7). Planned,
+refused as not built yet: `encodings`, `value-states`, `descriptions`.
 
 The carrier is CAEX `AdditionalInformation`, the one element of CAEX 3.0 whose
 content the schema leaves open (it has no type, so any content is valid). Every
@@ -281,8 +281,45 @@ this way (`OpcUaLibInfo`). The AML-UA-XSLT rules carry every
 `AdditionalInformation` as a String Variable of its element, so their export of
 an extended document has these Variables in addition and is otherwise the same.
 
-The writer is Opc2Aml patch 0026 (third_party/Opc2Aml/UPSTREAM.md); the reader
-is `AnnexAInverse` (`Extend`); the names are `AnnexAExtensionNames`. The
+`type-dictionaries` carries what no element stands for: the type dictionaries
+of a model (OPC 10000-5, DataTypeSystem), that is the Variables of
+DataTypeDictionaryType and DataTypeDescriptionType and what they hold through
+HasComponent and HasProperty (NamespaceUri, Deprecated). They lie below the
+Types folder, which Annex A leaves out (A.9), so Opc2Aml writes nothing for
+them and no element could carry an `OpcUaNodeInfo`. The library of the model
+does instead: its AttributeTypeLib, which holds the DataTypes they describe
+(another library of the model when it has none), gets one more
+`AdditionalInformation` after those it has, with an element `OpcUaModelInfo`
+in the same namespace and one child per addition. The child
+`TypeDictionaries` holds a fragment of a UANodeSet: the nodes as the NodeSet
+file states them, its namespace table and the aliases they use.
+
+```xml
+<AttributeTypeLib Name="ATL_http://opcfoundation.org/UA/AdditiveManufacturing/">
+  ...
+  <AdditionalInformation>
+    <OpcUaModelInfo xmlns="https://github.com/hsu-aut/AMLOpcUa/AnnexAExtensions/1.0">
+      <TypeDictionaries>
+        <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+          <NamespaceUris><Uri>http://opcfoundation.org/UA/AdditiveManufacturing/</Uri>...</NamespaceUris>
+          <Aliases>...</Aliases>
+          <UAVariable NodeId="ns=1;i=6071" BrowseName="1:RunInfoDataType" ParentNodeId="ns=1;i=6002" DataType="String">...</UAVariable>
+          <UAVariable NodeId="ns=1;i=6002" BrowseName="1:TypeDictionary" SymbolicName="TypeDictionary_BinarySchema" DataType="ByteString">...</UAVariable>
+          ...
+```
+
+The inverse writes these nodes after the nodes it reads from AML, with its
+own namespace table, and keeps a node it already has as it is. It leaves out
+a reference to a node of the model that the result does not have: the
+HasDescription from a description to its encoding (Annex A carries no
+encodings) and, in the base model, the HasComponent from the folders OPC
+Binary and XML Schema. With them the result would not load. Since OPC UA 1.04
+the DataTypeDefinition carries what a dictionary describes, so the
+measurement counts these nodes as serialization artefacts (`--extended`).
+
+The writer is Opc2Aml patches 0026 and 0027 (third_party/Opc2Aml/UPSTREAM.md);
+the reader is `AnnexAInverse` (`Extend` for an element of a node,
+`ExtendModel` for a model); the names are `AnnexAExtensionNames`. The
 conversion cache keeps a conversion with additions apart from the plain one.
 Tests: `AnnexAExtensionTests`.
 

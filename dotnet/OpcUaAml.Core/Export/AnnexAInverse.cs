@@ -604,6 +604,7 @@ public static partial class AnnexAInverse
                 if (_nodes.TryGetValue(from.ToString(), out var fromNode)) Reference(fromNode, type, to, forward);
                 if (_nodes.TryGetValue(to.ToString(), out var toNode)) Reference(toNode, type, from, !forward);
             }
+            ExtendModel();
 
             ParentNodeIds();
 
@@ -779,6 +780,29 @@ public static partial class AnnexAInverse
             if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Documentation) != 0
                 && info.Element(NodeInfo + "Documentation") is { } documentation && node.Element(Ua + "Documentation") == null)
                 node.Element(Ua + "References")!.AddBeforeSelf(new XElement(Ua + "Documentation", documentation.Value));
+        }
+
+        /// <summary>
+        /// The additions to Annex A that no element of a node carries, read from
+        /// the OpcUaModelInfo the converter wrote into the AdditionalInformation of
+        /// a library of the namespace (AttributeTypeLib first). E7: the type
+        /// dictionaries, a fragment of a UANodeSet, written as it states them
+        /// after the nodes read from AML; a node the export already has stays as
+        /// it is. A reference to a node of the namespace that the result does not
+        /// have (an encoding, which Annex A does not carry, or a Types folder of the
+        /// base model) is left out: the result would not load with it.
+        /// </summary>
+        private void ExtendModel()
+        {
+            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.TypeDictionaries) == 0) return;
+            var fragment = new[] { "ATL_", "SUC_", "ICL_", "RCL_" }
+                .SelectMany(prefix => _root.Elements().Where(l => Name(l) == prefix + _ns))
+                .SelectMany(l => l.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaModelInfo")
+                    .Elements(NodeInfo + "TypeDictionaries").Elements(Ua + "UANodeSet"))
+                .FirstOrDefault();
+            if (fragment == null) return;
+            CopyNodes(fragment, id => id.NamespaceUri == _ns && !_nodes.ContainsKey(id.ToString()),
+                (target, taken) => target.NamespaceUri != _ns || _nodes.ContainsKey(target.ToString()) || taken.Contains(target.ToString()));
         }
 
         private XElement? Attr(XElement? e, string name) =>

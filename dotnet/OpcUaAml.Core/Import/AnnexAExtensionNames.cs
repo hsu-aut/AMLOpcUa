@@ -3,7 +3,9 @@
 // Annex A has no place for some of what a NodeSet holds. Each addition carries
 // one such kind in the AdditionalInformation of the CAEX elements Annex A
 // derives from a node: an element OpcUaNodeInfo in a namespace of its own, one
-// child per addition. A reader that does not know an addition passes it by.
+// child per addition. What no element stands for (the type dictionaries) goes
+// into the AdditionalInformation of the model's library the same way, in an
+// element OpcUaModelInfo. A reader that does not know an addition passes it by.
 // The converter (Opc2Aml, patch 0026 and later) writes an addition only when
 // it is switched on, and the inverse reads it only then; off, both do what
 // they did before. The names are the ones the command line takes. Planned
@@ -16,17 +18,18 @@ namespace OpcUaAml.Import;
 
 public static class AnnexAExtensionNames
 {
-    /// <summary>The namespace of the OpcUaNodeInfo element in an AdditionalInformation.</summary>
+    /// <summary>The namespace of the OpcUaNodeInfo and OpcUaModelInfo elements in an AdditionalInformation.</summary>
     public const string NodeInfoNamespace = NodeSetToAML.NodeInfoNamespace;
 
     /// <summary>The additions that are built, by their name.</summary>
     private static readonly (string Name, AnnexAExtensions Value)[] Built =
     {
         ("documentation", AnnexAExtensions.Documentation),
+        ("type-dictionaries", AnnexAExtensions.TypeDictionaries),
     };
 
     /// <summary>The additions that are planned, in the order they are meant to be built.</summary>
-    private static readonly string[] Planned = { "type-dictionaries", "encodings", "value-states", "descriptions" };
+    private static readonly string[] Planned = { "encodings", "value-states", "descriptions" };
 
     /// <summary>Every name the command line knows, built or planned.</summary>
     public static IReadOnlyList<string> All { get; } = Built.Select(b => b.Name).Concat(Planned).ToList();

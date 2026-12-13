@@ -37,10 +37,12 @@ public static class Program
             warnings). The AutomationML Editor plugin converts this way, in a
             process of its own.
             --annex-a-extension  also write an addition to Annex A, carried in the
-                       CAEX AdditionalInformation of each element of a node; not a
+                       CAEX AdditionalInformation of each element of a node (of the
+                       model's library for what no element stands for); not a
                        standard. Names, repeated or separated by commas:
-                       documentation (the Documentation of a node). Planned:
-                       type-dictionaries, encodings, value-states, descriptions.
+                       documentation (the Documentation of a node),
+                       type-dictionaries (the type dictionaries of a model).
+                       Planned: encodings, value-states, descriptions.
 
         uaaml types <doc.aml> [--filter <text>] [--abstract]
             The UA types (SystemUnitClasses of SUC_ libraries) in a document.
