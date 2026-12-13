@@ -203,6 +203,26 @@ public static partial class AnnexAInverse
         return result;
     }
 
+    /// <summary>
+    /// The nodes whose Value attribute holds an empty value only: an empty Value
+    /// element (patch 0025) and no text in it or below it. Opc2Aml writes a value
+    /// of white space alone so as well, since it reads it as empty.
+    /// </summary>
+    public static IReadOnlySet<string> NodesWithEmptyValuesOnly(XElement caexRoot)
+    {
+        var caex = caexRoot.Name.Namespace;
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in caexRoot.Descendants(caex + "Attribute").Where(a => (string?)a.Attribute("Name") == "Value"))
+        {
+            if (value.Parent == null || value.Parent.Name.LocalName is "Attribute") continue;
+            if (!value.Elements(caex + "Value").Any()) continue;
+            if (value.Elements(caex + "Value").Any(v => v.Value.Length > 0) || value.Elements(caex + "Attribute").Descendants(caex + "Value").Any(v => v.Value.Length > 0)) continue;
+            if (Writer.NodeIdOf(value.Parent) is { } id)
+                result.Add(id.NamespaceUri == UaUri ? id.ToString()[(UaUri.Length + 5)..] : id.ToString());
+        }
+        return result;
+    }
+
     /// <summary>The nodes that have a Value attribute at all; a VariableType without one has no DataType in AML.</summary>
     public static IReadOnlySet<string> NodesWithValueAttributes(XElement caexRoot) => NodesWithAttribute(caexRoot, "Value");
 

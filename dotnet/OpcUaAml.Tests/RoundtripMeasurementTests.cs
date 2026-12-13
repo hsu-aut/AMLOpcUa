@@ -493,6 +493,11 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
                     <DisplayName>ListType</DisplayName>
                     <References><Reference ReferenceType="i=45" IsForward="false">i=63</Reference></References>
                   </UAVariableType>
+                  <UAVariableType NodeId="ns=1;i=2001" BrowseName="1:BlankType" DataType="i=12">
+                    <DisplayName>BlankType</DisplayName>
+                    <References><Reference ReferenceType="i=45" IsForward="false">i=63</Reference></References>
+                    <Value><String xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">   </String></Value>
+                  </UAVariableType>
                   <UADataType NodeId="ns=1;i=3000" BrowseName="1:DeleteItem" IsAbstract="true">
                     <DisplayName>DeleteItem</DisplayName>
                     <References><Reference ReferenceType="i=45" IsForward="false">i=22</Reference></References>
@@ -509,7 +514,7 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
             foreach (var a in aml.Descendants(aml.Name.Namespace + "Attribute").Where(a => (string?)a.Attribute("Name") is "ValueRank" or "IsAbstract").ToList())
                 if (a.Parent?.Name.LocalName is "SystemUnitClass" or "AttributeType" or "InterfaceClass" or "RoleClass") a.Remove();
             var exported = NodeSetExporter.Export(conversion.Document, new NodeSetExportOptions { Mode = ExportMode.AnnexAInverse, NamespaceUri = NoiseUri });
-            var original = XDocument.Load(file);
+            var original = OpcUaAml.SafeXml.Load(file);   // as chain C reads it: white space alone stays
 
             var criteria = InverseAnalysis.Analyze(original, aml, exported, NoiseUri);
             var comparer = new OpcUaAml.Compare.NodeSetComparer();
@@ -534,6 +539,9 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
             Assert.Equal("no-valuerank-attribute", reasons[$"nsu={NoiseUri};i=2000/@ValueRank"]);
             Assert.Equal("no-isabstract-attribute", reasons[$"nsu={NoiseUri};i=3000/@IsAbstract"]);
             Assert.Equal("field-left-out", reasons[$"nsu={NoiseUri};i=3000/definition/field[0]"]);
+            // Opc2Aml reads a value of white space alone as empty and writes <Value/> since patch 0025:
+            // the AML holds an empty value, so the loss happened on the way into AML, not in the inverse.
+            Assert.Equal("value-attribute-empty", reasons[$"nsu={NoiseUri};i=2001/@Value"]);
         }
         finally
         {

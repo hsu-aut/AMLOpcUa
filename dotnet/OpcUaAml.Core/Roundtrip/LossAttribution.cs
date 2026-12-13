@@ -14,6 +14,7 @@ public sealed class LossAttribution
     private readonly IReadOnlySet<string> _inAml;
     private readonly IReadOnlySet<string> _carried;
     private readonly IReadOnlySet<string> _withValues;
+    private readonly IReadOnlySet<string> _emptyValuesOnly;
     private readonly IReadOnlySet<string> _withValueAttributes;
     private readonly IReadOnlySet<string> _withDescriptions;
     private readonly HashSet<string> _withDefinitions;
@@ -30,6 +31,7 @@ public sealed class LossAttribution
         _inAml = AnnexAInverse.NodeIdsIn(aml);
         _carried = AnnexAInverse.CarriedReferences(aml);
         _withValues = AnnexAInverse.NodesWithValues(aml);
+        _emptyValuesOnly = AnnexAInverse.NodesWithEmptyValuesOnly(aml);
         _withValueAttributes = AnnexAInverse.NodesWithValueAttributes(aml);
         _withDescriptions = AnnexAInverse.NodesWithAttribute(aml, "Description");
         _withDisplayName = AnnexAInverse.NodesWithAttribute(aml, "DisplayName");
@@ -72,6 +74,10 @@ public sealed class LossAttribution
     /// <paramref name="node"/> and <paramref name="kindKey"/> as <see cref="InverseAnalysis.Classify"/>
     /// gives them; <paramref name="roundtripValue"/> null when the round trip has no such fact.
     /// </summary>
+    /// <summary>A value of the comparison that holds nothing: "String:;", an empty list, no value.</summary>
+    private static bool EmptyValue(string value) =>
+        Regex.IsMatch(value, @"^(\w+:;)?$") || Regex.IsMatch(value, @"^(ListOf\w+):<\1></>;$");
+
     public string? IntoAml(string node, string kindKey, string value, string? roundtripValue)
     {
         if (!_attribute) return null;
@@ -85,6 +91,9 @@ public sealed class LossAttribution
         // Opc2Aml writes an empty Value attribute for no value, a matrix and white space alike (an empty
         // value and an empty array as an empty Value element since patch 0025).
         if (kindKey is "/@Value" or "/@Value/locale" && !_withValues.Contains(node)) return "value-attribute-empty";
+        // The AML holds an empty value where the original has another (white space alone, which Opc2Aml reads
+        // as empty): lost on the way into AML as well.
+        if (kindKey is "/@Value" or "/@Value/locale" && _emptyValuesOnly.Contains(node) && !EmptyValue(value)) return "value-attribute-empty";
         // The DataType of a VariableType is the type of its Value attribute; without one it is lost.
         if (kindKey == "/@DataType" && !_withValueAttributes.Contains(node)) return "no-value-attribute";
         // Annex A writes no Description, or no field definitions, for some DataTypes.
