@@ -320,7 +320,7 @@ public class AnnexAExtensionTests
     /// the dictionary's NamespaceUri, written with aliases as published NodeSets
     /// are. Annex A has no element for any of the last three.
     /// </summary>
-    private static string WriteDictionaryNodeSet(string folder)
+    private static string WriteDictionaryNodeSet(string folder, string dictionaryValue = "<uax:ByteString>PG9wYzpUeXBlRGljdGlvbmFyeSAvPg==</uax:ByteString>")
     {
         var file = Path.Combine(folder, "Dictionaries.NodeSet2.xml");
         File.WriteAllText(file, $"""
@@ -364,7 +364,7 @@ public class AnnexAExtensionTests
                   <Reference ReferenceType="HasComponent" IsForward="false">i=93</Reference>
                   <Reference ReferenceType="HasTypeDefinition">i=72</Reference>
                 </References>
-                <Value><uax:ByteString>PG9wYzpUeXBlRGljdGlvbmFyeSAvPg==</uax:ByteString></Value>
+                <Value>{dictionaryValue}</Value>
               </UAVariable>
               <UAVariable NodeId="ns=1;i=6002" BrowseName="1:Setting" ParentNodeId="ns=1;i=6001" DataType="String">
                 <DisplayName>Setting</DisplayName>
@@ -390,12 +390,12 @@ public class AnnexAExtensionTests
 
     private static readonly string[] DictionaryNodes = { "i=6001", "i=6002", "i=6003" };
 
-    private static ConversionResult ConvertDictionaries(AnnexAExtensions extensions)
+    private static ConversionResult ConvertDictionaries(AnnexAExtensions extensions, string? dictionaryValue = null)
     {
         var folder = Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName;
         try
         {
-            return NodeSetImporter.Convert(WriteDictionaryNodeSet(folder), Catalog, extensions);
+            return NodeSetImporter.Convert(dictionaryValue == null ? WriteDictionaryNodeSet(folder) : WriteDictionaryNodeSet(folder, dictionaryValue), Catalog, extensions);
         }
         finally
         {
@@ -457,6 +457,21 @@ public class AnnexAExtensionTests
         back.Validate(schemas, (_, e) => errors.Add(e.Message));
         Assert.Empty(errors);
         Assert.Equal("loadable", OpcUaAml.Roundtrip.LoadCheck.Check(back, Array.Empty<string>(), Catalog).Kind);
+    }
+
+    [Fact]
+    public void A_dictionary_written_as_CDATA_between_white_space_comes_back_with_its_white_space()
+    {
+        // As MTConnect writes its dictionaries: the ByteString's text is a CDATA section on a line of its own.
+        const string value = "<uax:ByteString>\n          <![CDATA[PG9wYzpUeXBlRGljdGlvbmFyeSAv\nPg==]]>\n        </uax:ByteString>";
+        var extended = ConvertDictionaries(AnnexAExtensions.TypeDictionaries, value);
+
+        // Read as chain C reads the original: the white space around the CDATA section is part of the value.
+        var original = SafeXml.Load(WriteDictionaryNodeSet(Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName, value));
+        var back = InverseDictionaries(extended, AnnexAExtensions.TypeDictionaries);
+        var key = $"node:nsu={DictionaryUri};i=6001/@Value";
+        Assert.StartsWith("ByteString:\n", DictionaryFacts(original)[key]);
+        Assert.Equal(DictionaryFacts(original)[key], DictionaryFacts(back)[key]);
     }
 
     [Fact]

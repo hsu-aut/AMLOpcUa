@@ -5597,7 +5597,26 @@ namespace MarkdownProcessor
             return new System.Xml.Linq.XElement( ua + "UANodeSet",
                 uris == null ? null : new System.Xml.Linq.XElement( uris ),
                 aliases.Count == 0 ? null : new System.Xml.Linq.XElement( ua + "Aliases", aliases.Select( a => new System.Xml.Linq.XElement( a ) ) ),
-                elements.Select( e => new System.Xml.Linq.XElement( e ) ) );
+                elements.Select( e => JoinText( new System.Xml.Linq.XElement( e ) ) ) );
+        }
+
+        /// <summary>
+        /// A value written as a CDATA section between white space (MTConnect
+        /// writes its dictionaries so) is three text nodes, and the white
+        /// space is part of the value. The file is read with it, but a reader
+        /// that drops text nodes of white space only, as Aml.Engine does when it
+        /// reads the AML, loses it. So an element with text only that holds a
+        /// CDATA section is written as one text node with the same value.
+        /// Every other element stays as it is.
+        /// </summary>
+        private static System.Xml.Linq.XElement JoinText( System.Xml.Linq.XElement node )
+        {
+            foreach( System.Xml.Linq.XElement e in node.DescendantsAndSelf()
+                .Where( d => !d.HasElements && d.Nodes().OfType<System.Xml.Linq.XCData>().Any() ).ToList() )
+            {
+                e.ReplaceNodes( new System.Xml.Linq.XText( e.Value ) );
+            }
+            return node;
         }
 
         /// <summary>
