@@ -184,7 +184,8 @@ public static partial class AnnexAInverse
     /// <summary>
     /// The nodes whose Value an Annex A document carries with content: a value,
     /// or fields, items or a locale below it. Opc2Aml writes an empty Value
-    /// attribute for no value, an empty one, and a matrix alike.
+    /// attribute for no value and a matrix alike; an empty value it writes as an
+    /// empty Value element (patch 0025), which counts as carried.
     /// </summary>
     public static IReadOnlySet<string> NodesWithValues(XElement caexRoot)
     {
@@ -195,7 +196,7 @@ public static partial class AnnexAInverse
             if (value.Parent == null || value.Parent.Name.LocalName is "Attribute") continue;
             // Fields, items or a locale count when a value is below them; the bare fields
             // Opc2Aml writes for a structure variable without a value carry none.
-            if (!value.Elements(caex + "Value").Any(v => v.Value.Length > 0) && !value.Elements(caex + "Attribute").Descendants(caex + "Value").Any()) continue;
+            if (!value.Elements(caex + "Value").Any() && !value.Elements(caex + "Attribute").Descendants(caex + "Value").Any()) continue;
             if (Writer.NodeIdOf(value.Parent) is { } id)
                 result.Add(id.NamespaceUri == UaUri ? id.ToString()[(UaUri.Length + 5)..] : id.ToString());
         }

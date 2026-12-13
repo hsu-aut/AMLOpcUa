@@ -679,6 +679,17 @@ What changes for you after the update, beyond the new commands:
   patch 0023 gives them IDs derived from the namespace and the name, as the
   other IDs are derived from NodeIds, so a second conversion gives the same
   IDs (AutomationML library guideline, A_AE_ME_07).
+- An empty value of a variable, an empty String, ByteString or
+  LocalizedText and an empty array, was imported like no value: the
+  attribute had no Value element, and the export by Annex A wrote the node
+  without a value. Opc2Aml patch 0025 writes an empty value as an empty
+  Value element and an empty array as its ListOf attribute with an empty
+  Value and no items (Table A.7: only a value that is not present is
+  NULL); the export reads them back. An array with items of an empty text
+  (IOLink's EnumStrings, 246 of 255 entries) came back without any entry;
+  now it comes back whole. A value of white space alone is still lost:
+  Opc2Aml drops it when it reads the NodeSet, and Aml.Engine when it loads
+  a document.
 - No class, attribute type or interface class of an import carried a
   Description in its header. Opc2Aml patch 0024 writes the node's
   Description there (the English text, else the first), for types, the

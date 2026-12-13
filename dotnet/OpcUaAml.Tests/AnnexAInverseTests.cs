@@ -1636,4 +1636,107 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Equal(("en", ""), ((string?)localizedBack.Attribute("Locale"), localizedBack.Value));
         Assert.Empty(ByBrowseName(nodeSet, "1:NoneType").Elements(Ua + "Description"));
     }
+
+    [Fact]
+    public void Empty_values_are_written_as_an_empty_Value_and_come_back_empty_not_as_no_value()
+    {
+        // Patch 0025 (Paper2 review round 3, M2): Opc2Aml wrote an empty String, ByteString,
+        // LocalizedText and an empty array like no value at all, an attribute without a Value
+        // element, since Aml.Engine leaves out a Value set to "". Table A.7 makes only an
+        // absent value NULL: an empty value is written as <Value/> (as patch 0018 does for an
+        // empty Description), an empty array as its ListOf attribute with <Value/> and no
+        // items. A list whose items have an empty text (IOLink EnumStrings: 246 of 255) was
+        // written with items without Value, and the inverse dropped the whole list.
+        string? text = null, bytes = null, localized = null, localizedLocale = null, none = null;
+        XElement? emptyList = null, noList = null;
+        var nodeSet = Back("urn:test:emptyvalues", """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:HolderType">
+              <DisplayName>HolderType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6001</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6002</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6003</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6004</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6005</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6006</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6007</Reference>
+              </References>
+            </UAObjectType>
+            <UAVariable NodeId="ns=1;i=6001" BrowseName="1:Text" ParentNodeId="ns=1;i=1000" DataType="i=12">
+              <DisplayName>Text</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference><Reference ReferenceType="i=37">i=78</Reference><Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference></References>
+              <Value><String xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"></String></Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6002" BrowseName="1:Bytes" ParentNodeId="ns=1;i=1000" DataType="i=15">
+              <DisplayName>Bytes</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference><Reference ReferenceType="i=37">i=78</Reference><Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference></References>
+              <Value><ByteString xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"></ByteString></Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6003" BrowseName="1:Label" ParentNodeId="ns=1;i=1000" DataType="i=21">
+              <DisplayName>Label</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference><Reference ReferenceType="i=37">i=78</Reference><Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference></References>
+              <Value><LocalizedText xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><Locale>en</Locale><Text></Text></LocalizedText></Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6004" BrowseName="1:Counts" ParentNodeId="ns=1;i=1000" DataType="i=7" ValueRank="1" ArrayDimensions="0">
+              <DisplayName>Counts</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference><Reference ReferenceType="i=37">i=78</Reference><Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference></References>
+              <Value><ListOfUInt32 xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd" /></Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6005" BrowseName="1:Names" ParentNodeId="ns=1;i=1000" DataType="i=21" ValueRank="1" ArrayDimensions="0">
+              <DisplayName>Names</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference><Reference ReferenceType="i=37">i=78</Reference><Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference></References>
+              <Value><ListOfLocalizedText xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+                <LocalizedText><Locale>en</Locale><Text>NO_DEVICE</Text></LocalizedText>
+                <LocalizedText><Locale>en</Locale><Text /></LocalizedText>
+                <LocalizedText><Locale>en</Locale><Text>OPERATE</Text></LocalizedText>
+              </ListOfLocalizedText></Value>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6006" BrowseName="1:Nothing" ParentNodeId="ns=1;i=1000" DataType="i=12">
+              <DisplayName>Nothing</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference><Reference ReferenceType="i=37">i=78</Reference><Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference></References>
+            </UAVariable>
+            <UAVariable NodeId="ns=1;i=6007" BrowseName="1:NoCounts" ParentNodeId="ns=1;i=1000" DataType="i=7" ValueRank="1" ArrayDimensions="0">
+              <DisplayName>NoCounts</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference><Reference ReferenceType="i=37">i=78</Reference><Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference></References>
+            </UAVariable>
+            """,
+            document =>
+            {
+                var holder = (SystemUnitClassType)document.FindByPath("[SUC_urn:test:emptyvalues]/[HolderType]")!;
+                AttributeType? V(string child) => holder.InternalElement[child]?.Attribute["Value"];
+                text = V("Text")?.Value;
+                bytes = V("Bytes")?.Value;
+                localized = V("Label")?.Value;
+                localizedLocale = V("Label")?.Attribute["en"]?.Value;
+                none = V("Nothing")?.Value;
+                emptyList = V("Counts")?.Node;
+                noList = V("NoCounts")?.Node;
+            });
+
+        Assert.Equal("", text);
+        Assert.Equal("", bytes);
+        Assert.Equal("", localized);
+        Assert.Equal("", localizedLocale);
+        Assert.Null(none);
+        XNamespace caex = emptyList!.Name.Namespace;
+        Assert.NotNull(emptyList.Element(caex + "Value"));
+        Assert.Empty(emptyList.Elements(caex + "Attribute"));
+        Assert.Null(noList?.Element(caex + "Value"));
+
+        XElement? ValueOf(string browseName) => ByBrowseName(nodeSet, browseName).Element(Ua + "Value")?.Elements().SingleOrDefault();
+        Assert.Equal(("String", ""), (ValueOf("1:Text")?.Name.LocalName, ValueOf("1:Text")?.Value));
+        Assert.Equal(("ByteString", ""), (ValueOf("1:Bytes")?.Name.LocalName, ValueOf("1:Bytes")?.Value));
+        var label = ValueOf("1:Label");
+        Assert.Equal("LocalizedText", label?.Name.LocalName);
+        Assert.Equal(("en", ""), (label?.Element(UaTypes + "Locale")?.Value, label?.Element(UaTypes + "Text")?.Value));
+        var counts = ValueOf("1:Counts");
+        Assert.Equal("ListOfUInt32", counts?.Name.LocalName);
+        Assert.Empty(counts!.Elements());
+        var names = ValueOf("1:Names");
+        Assert.Equal("ListOfLocalizedText", names?.Name.LocalName);
+        Assert.Equal(new[] { "NO_DEVICE", "", "OPERATE" }, names!.Elements().Select(n => n.Element(UaTypes + "Text")?.Value).ToArray());
+        Assert.Null(ValueOf("1:Nothing"));
+        Assert.Null(ValueOf("1:NoCounts"));
+    }
 }

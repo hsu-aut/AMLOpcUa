@@ -82,7 +82,8 @@ public sealed class LossAttribution
         if (!_inAml.Contains(node)) return "node-not-in-aml";
         // A reference whose type appears on neither end in the AML was not carried either.
         if (refType != null && !_carried.Contains($"{node}|{refType}") && !_carried.Contains($"{target}|{refType}")) return "reftype-on-neither-end";
-        // Annex A writes an empty Value attribute for no value, an empty one and a matrix alike.
+        // Opc2Aml writes an empty Value attribute for no value, a matrix and white space alike (an empty
+        // value and an empty array as an empty Value element since patch 0025).
         if (kindKey is "/@Value" or "/@Value/locale" && !_withValues.Contains(node)) return "value-attribute-empty";
         // The DataType of a VariableType is the type of its Value attribute; without one it is lost.
         if (kindKey == "/@DataType" && !_withValueAttributes.Contains(node)) return "no-value-attribute";

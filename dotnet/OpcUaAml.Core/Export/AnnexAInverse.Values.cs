@@ -73,6 +73,9 @@ public static partial class AnnexAInverse
             var isList = typeName.StartsWith("ListOf", StringComparison.Ordinal);
             var element = isList ? typeName[6..] : typeName;
             var items = isList ? value.Elements(_caex + "Attribute").ToList() : new List<XElement> { value };
+            // Opc2Aml patch 0025: an empty array is its ListOf attribute with an empty
+            // Value and no items; without the Value element it is no value.
+            var emptyList = isList && items.Count == 0 && value.Element(_caex + "Value") != null;
             // A list of BaseDataType whose items carry their own types: the list a
             // NodeSet gives a Variable of scalar BaseDataType (AML Libraries: a
             // ListOfExtensionObject of Arguments), written as a list since Opc2Aml
@@ -87,6 +90,7 @@ public static partial class AnnexAInverse
             }
             if (element == "Argument")
             {
+                if (emptyList) return new XElement(Types + "ListOfExtensionObject");
                 if (!isList || items.Count == 0) return null;
                 return new XElement(Types + "ListOfExtensionObject", items.Select(Argument));
             }
@@ -96,15 +100,18 @@ public static partial class AnnexAInverse
             if (elementType != null && builtIn != null && OptionBits(elementType) is { } bits)
             {
                 var numbers = items.Select(i => new XElement(Types + Base(builtIn), OptionSetNumber(i, bits))).ToList();
+                if (emptyList) return new XElement(Types + $"ListOf{Base(builtIn)}");
                 return numbers.Count == 0 ? null : isList ? new XElement(Types + $"ListOf{Base(builtIn)}", numbers) : numbers[0];
             }
             if (builtIn == null)
             {
                 if (elementType == null || !IsStructure(elementType)) return null;
+                if (emptyList) return new XElement(Types + "ListOfExtensionObject");
                 var objects = items.Select(i => StructureObject(i, elementType)).ToList();
                 if (objects.Count == 0 || objects.Any(o => o == null)) return null;
                 return isList ? new XElement(Types + "ListOfExtensionObject", objects) : objects[0];
             }
+            if (emptyList) return new XElement(Types + $"ListOf{Base(builtIn)}");
             var encoded = items.Select(i => enumValues != null ? EnumScalar(i, enumValues) : Scalar(builtIn, i)).ToList();
             if (encoded.Any(x => x == null) || encoded.Count == 0) return null;
             return isList ? new XElement(Types + $"ListOf{Base(builtIn)}", encoded) : encoded[0];

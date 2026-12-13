@@ -1,0 +1,67 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index adb87ee..dc832d3 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -1272,6 +1272,15 @@ namespace MarkdownProcessor
+                             }
+                         }
+                     }
++
++                    // AMLOpcUa patch 0025: an empty array is a value (Table A.7 makes only an
++                    // absent value NULL), written as its ListOf attribute with an empty Value
++                    // element and no items; no value stays an attribute without Value.
++                    Array array = val.Value as Array;
++                    if( array != null && array.Length == 0 )
++                    {
++                        WriteText( desiredAttribute, string.Empty );
++                    }
+                 }
+                 else
+                 {
+@@ -1299,6 +1308,12 @@ namespace MarkdownProcessor
+                         case BuiltInType.Enumeration:
+                             {
+                                 desiredAttribute.AttributeValue = val;
++                                // AMLOpcUa patch 0025: an empty String is a value, written as
++                                // <Value/> (WriteText), since Aml.Engine leaves out a Value set to "".
++                                if( val.TypeInfo.BuiltInType == BuiltInType.String && ( val.Value as string ) == string.Empty )
++                                {
++                                    WriteText( desiredAttribute, string.Empty );
++                                }
+                                 break;
+                             }
+ 
+@@ -1309,6 +1324,11 @@ namespace MarkdownProcessor
+                                 {
+                                     string encoded = Convert.ToBase64String( bytes, 0, bytes.Length );
+                                     desiredAttribute.AttributeValue = new Variant( encoded.ToString() );
++                                    // AMLOpcUa patch 0025: an empty ByteString is a value, <Value/>.
++                                    if( bytes.Length == 0 )
++                                    {
++                                        WriteText( desiredAttribute, string.Empty );
++                                    }
+                                 }
+ 
+                                 break;
+@@ -1435,6 +1455,12 @@ namespace MarkdownProcessor
+                                 if( localizedText != null && localizedText.Text != null )
+                                 {
+                                     desiredAttribute.AttributeValue = localizedText.Text;
++                                    // AMLOpcUa patch 0025: an empty text is a value, <Value/>, here and
++                                    // in its locale (an item of an array as well: IOLink EnumStrings).
++                                    if( localizedText.Text.Length == 0 )
++                                    {
++                                        WriteText( desiredAttribute, string.Empty );
++                                    }
+                                     if ( !string.IsNullOrEmpty( localizedText.Locale ) )
+                                     {
+                                         CAEXObject findObject = m_cAEXDocument.FindByPath(
+@@ -1443,7 +1469,7 @@ namespace MarkdownProcessor
+                                             findObject as AttributeFamilyType;
+                                         AttributeType textAttribute = desiredAttribute.Attribute.Append( localizedText.Locale );
+                                         textAttribute.RecreateAttributeInstance( localizedAttributeFamilyType );
+-                                        textAttribute.Value = localizedText.Text;
++                                        WriteText( textAttribute, localizedText.Text ); // AMLOpcUa patch 0025
+                                     }
+                                 }
+ 
