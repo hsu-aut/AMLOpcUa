@@ -1,0 +1,190 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index 04710a4..b2d704b 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -74,6 +74,10 @@ namespace MarkdownProcessor
+         /// hold (E7).
+         /// </summary>
+         TypeDictionaries = 2,
++        /// <summary>
++        /// AMLOpcUa patch 0028: the encodings of a DataType (E4).
++        /// </summary>
++        Encodings = 4,
+     }
+ 
+     public class NodeSetToAML
+@@ -5334,6 +5338,10 @@ namespace MarkdownProcessor
+             }
+ 
+             System.Xml.Linq.XNamespace ns = NodeInfoNamespace;
++            // AMLOpcUa patch 0028: the encodings of each DataType, by its NodeId as NodeKey writes it.
++            Dictionary<string, System.Xml.Linq.XElement> encodings = ( Extensions & AnnexAExtensions.Encodings ) != 0
++                ? EncodingFragments()
++                : new Dictionary<string, System.Xml.Linq.XElement>( StringComparer.Ordinal );
+             Dictionary<string, string> documentation = new Dictionary<string, string>( StringComparer.Ordinal );
+             if( ( Extensions & AnnexAExtensions.Documentation ) != 0 )
+             {
+@@ -5355,13 +5363,27 @@ namespace MarkdownProcessor
+                     continue;
+                 }
+                 string key = ElementNodeKey( element );
++                if( key == null )
++                {
++                    continue;
++                }
++                List<System.Xml.Linq.XElement> children = new List<System.Xml.Linq.XElement>();
+                 string text;
+-                if( key == null || !documentation.TryGetValue( key, out text ) )
++                if( documentation.TryGetValue( key, out text ) )
++                {
++                    children.Add( new System.Xml.Linq.XElement( ns + "Documentation", text ) );
++                }
++                // AMLOpcUa patch 0028: on the AttributeType, the element Annex A derives from a DataType.
++                System.Xml.Linq.XElement fragment;
++                if( element.Name.LocalName == "AttributeType" && encodings.TryGetValue( key, out fragment ) )
++                {
++                    children.Add( new System.Xml.Linq.XElement( ns + "Encodings", new System.Xml.Linq.XElement( fragment ) ) );
++                }
++                if( children.Count == 0 )
+                 {
+                     continue;
+                 }
+-                System.Xml.Linq.XElement info = new System.Xml.Linq.XElement( ns + "OpcUaNodeInfo",
+-                    new System.Xml.Linq.XElement( ns + "Documentation", text ) );
++                System.Xml.Linq.XElement info = new System.Xml.Linq.XElement( ns + "OpcUaNodeInfo", children );
+                 // In the order of the CAEX 3.0 header (patch 0027 made this a method of its own).
+                 AddAfterHeader( element, new System.Xml.Linq.XElement( defaultNS + "AdditionalInformation", info ) );
+             }
+@@ -5470,7 +5492,6 @@ namespace MarkdownProcessor
+         private void AddTypeDictionaries()
+         {
+             System.Xml.Linq.XNamespace ns = NodeInfoNamespace;
+-            Dictionary<string, System.Xml.Linq.XDocument> files = new Dictionary<string, System.Xml.Linq.XDocument>( StringComparer.OrdinalIgnoreCase );
+             foreach( ModelInfo model in m_modelManager.Models.Values )
+             {
+                 List<NodeId> nodes = TypeDictionaryNodes( model );
+@@ -5484,12 +5505,7 @@ namespace MarkdownProcessor
+                     Warnings.Add( "Type dictionaries of " + model.NamespaceUri + " not carried: the document has no library of the model." );
+                     continue;
+                 }
+-                System.Xml.Linq.XDocument file;
+-                if( !files.TryGetValue( model.NodeSetPath, out file ) )
+-                {
+-                    files[ model.NodeSetPath ] = file = LoadNodeSetFile( model.NodeSetPath );
+-                }
+-                System.Xml.Linq.XElement fragment = NodeSetFragment( file, nodes );
++                System.Xml.Linq.XElement fragment = NodeSetFragment( NodeSetFile( model.NodeSetPath ), nodes );
+                 if( fragment == null )
+                 {
+                     continue;
+@@ -5553,6 +5569,19 @@ namespace MarkdownProcessor
+             return null;
+         }
+ 
++        /// <summary>The NodeSet files read again, by path (patch 0028 made this a cache for E7 and E4).</summary>
++        private readonly Dictionary<string, System.Xml.Linq.XDocument> m_nodeSetFiles = new Dictionary<string, System.Xml.Linq.XDocument>( StringComparer.OrdinalIgnoreCase );
++
++        private System.Xml.Linq.XDocument NodeSetFile( string path )
++        {
++            System.Xml.Linq.XDocument file;
++            if( !m_nodeSetFiles.TryGetValue( path, out file ) )
++            {
++                m_nodeSetFiles[ path ] = file = LoadNodeSetFile( path );
++            }
++            return file;
++        }
++
+         private static System.Xml.Linq.XDocument LoadNodeSetFile( string path )
+         {
+             XmlReaderSettings settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+@@ -5640,5 +5669,90 @@ namespace MarkdownProcessor
+         }
+ 
+         #endregion
++
++        #region AMLOpcUa patch 0028: encodings (E4)
++
++        // The encodings of a DataType (OPC 10000-3, 5.8.4; OPC 10000-5,
++        // DataTypeEncodingType): the Objects "Default Binary", "Default XML" and
++        // "Default JSON" a HasEncoding of the DataType points to, and what they
++        // hold through HasComponent and HasProperty. Annex A keeps no encodings,
++        // but each belongs to one DataType, and the DataType has an element:
++        // the AttributeType Annex A derives from it. So they go into the
++        // OpcUaNodeInfo of that AttributeType, as the child Encodings: a
++        // fragment of a UANodeSet with the nodes as the NodeSet file states
++        // them, its namespace table and the aliases they use (as patch 0027
++        // writes the type dictionaries). The nodes of a type dictionary are
++        // left to patch 0027. An encoding no DataType of its model points to
++        // encodes nothing and has no element to go to; it is left out.
++
++        /// <summary>The encodings of every DataType of the loaded models that has some, by NodeKey of the DataType.</summary>
++        private Dictionary<string, System.Xml.Linq.XElement> EncodingFragments()
++        {
++            Dictionary<string, System.Xml.Linq.XElement> result = new Dictionary<string, System.Xml.Linq.XElement>( StringComparer.Ordinal );
++            foreach( ModelInfo model in m_modelManager.Models.Values )
++            {
++                if( string.IsNullOrEmpty( model.NodeSetPath ) )
++                {
++                    continue;
++                }
++                HashSet<NodeId> dictionaries = null;
++                foreach( KeyValuePair<NodeId, UANode> pair in m_modelManager.Nodes )
++                {
++                    if( pair.Key.NamespaceIndex != model.NamespaceIndex || !( pair.Value is UADataType ) )
++                    {
++                        continue;
++                    }
++                    if( dictionaries == null )
++                    {
++                        dictionaries = new HashSet<NodeId>( TypeDictionaryNodes( model ) );
++                    }
++                    List<NodeId> nodes = EncodingNodes( pair.Key, model, dictionaries );
++                    if( nodes.Count == 0 )
++                    {
++                        continue;
++                    }
++                    System.Xml.Linq.XElement fragment = NodeSetFragment( NodeSetFile( model.NodeSetPath ), nodes );
++                    if( fragment != null )
++                    {
++                        result[ NodeKey( pair.Key, model.NamespaceUri ) ] = fragment;
++                    }
++                }
++            }
++            return result;
++        }
++
++        /// <summary>The encodings of a DataType of the model and what they hold, without nodes of a type dictionary.</summary>
++        private List<NodeId> EncodingNodes( NodeId dataType, ModelInfo model, HashSet<NodeId> dictionaries )
++        {
++            List<NodeId> result = new List<NodeId>();
++            HashSet<NodeId> seen = new HashSet<NodeId>();
++            Queue<NodeId> queue = new Queue<NodeId>();
++            List<ReferenceInfo> references = m_modelManager.FindReferences( dataType );
++            foreach( ReferenceInfo r in references ?? new List<ReferenceInfo>() )
++            {
++                if( r.IsForward && r.ReferenceTypeId == ReferenceTypeIds.HasEncoding && r.TargetId.NamespaceIndex == model.NamespaceIndex &&
++                    m_modelManager.Nodes.ContainsKey( r.TargetId ) && !dictionaries.Contains( r.TargetId ) && seen.Add( r.TargetId ) )
++                {
++                    result.Add( r.TargetId );
++                    queue.Enqueue( r.TargetId );
++                }
++            }
++            while( queue.Count > 0 )
++            {
++                foreach( ReferenceInfo r in m_modelManager.FindReferences( queue.Dequeue() ) ?? new List<ReferenceInfo>() )
++                {
++                    if( r.IsForward && ( r.ReferenceTypeId == ReferenceTypeIds.HasComponent || r.ReferenceTypeId == ReferenceTypeIds.HasProperty ) &&
++                        r.TargetId.NamespaceIndex == model.NamespaceIndex && m_modelManager.Nodes.ContainsKey( r.TargetId ) &&
++                        !dictionaries.Contains( r.TargetId ) && seen.Add( r.TargetId ) )
++                    {
++                        result.Add( r.TargetId );
++                        queue.Enqueue( r.TargetId );
++                    }
++                }
++            }
++            return result;
++        }
++
++        #endregion
+     }
+ }
