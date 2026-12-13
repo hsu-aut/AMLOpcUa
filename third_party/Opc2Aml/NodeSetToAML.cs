@@ -84,6 +84,12 @@ namespace MarkdownProcessor
         /// matrix, a value Opc2Aml leaves out (E3).
         /// </summary>
         ValueStates = 8,
+        /// <summary>
+        /// AMLOpcUa patch 0030: the Descriptions of a node where the AML does
+        /// not hold them (a DataType, a ReferenceType, one an element takes
+        /// from its class), and the descriptions of option set bits (E5).
+        /// </summary>
+        Descriptions = 16,
     }
 
     public class NodeSetToAML
@@ -5352,6 +5358,10 @@ namespace MarkdownProcessor
             Dictionary<string, KeyValuePair<NodeId, UANode>> values = ( Extensions & AnnexAExtensions.ValueStates ) != 0
                 ? ValueNodes()
                 : new Dictionary<string, KeyValuePair<NodeId, UANode>>( StringComparer.Ordinal );
+            // AMLOpcUa patch 0030: every node of the loaded models, by NodeKey; one without a Description counts too.
+            Dictionary<string, KeyValuePair<NodeId, UANode>> described = ( Extensions & AnnexAExtensions.Descriptions ) != 0
+                ? DescribedNodes()
+                : new Dictionary<string, KeyValuePair<NodeId, UANode>>( StringComparer.Ordinal );
             Dictionary<string, string> documentation = new Dictionary<string, string>( StringComparer.Ordinal );
             if( ( Extensions & AnnexAExtensions.Documentation ) != 0 )
             {
@@ -5394,6 +5404,16 @@ namespace MarkdownProcessor
                 if( values.TryGetValue( key, out variable ) && !HoldsValue( element ) )
                 {
                     System.Xml.Linq.XElement carried = CarriedValue( variable.Key, variable.Value );
+                    if( carried != null )
+                    {
+                        children.Add( carried );
+                    }
+                }
+                // AMLOpcUa patch 0030: on an element whose Description, or the description of a field, is not the node's.
+                KeyValuePair<NodeId, UANode> describedNode;
+                if( described.TryGetValue( key, out describedNode ) )
+                {
+                    System.Xml.Linq.XElement carried = CarriedDescriptions( element, describedNode.Key, describedNode.Value );
                     if( carried != null )
                     {
                         children.Add( carried );
@@ -5887,6 +5907,172 @@ namespace MarkdownProcessor
                 m_nodeSetElements[ path ] = result;
             }
             return result;
+        }
+
+        #endregion
+
+        #region AMLOpcUa patch 0030: descriptions the AML does not hold (E5)
+
+        // Annex A maps the Description of a node to the LocalizedText attribute
+        // Description, a locale as a sub-attribute. Opc2Aml writes none for a
+        // DataType (on its AttributeType a child attribute is a field, and a
+        // field may be named Description) or a ReferenceType, and leaves on an
+        // element the Description it copied from the class when the node has
+        // none. An empty one, which it wrote as "(null)", it writes empty since
+        // patch 0018, so the element holds it. Annex A has no place for the
+        // descriptions of option set bits. So where the Description an element
+        // holds is not the node's, the OpcUaNodeInfo of that element carries
+        // the node's, as the child Descriptions: the node's Description
+        // elements as the NodeSet file states them, with their locales, none
+        // for a node without one; on the AttributeType of a DataType also a
+        // Field with the Description elements of each field whose description
+        // the AML does not hold. Written on the element the node's attributes
+        // are on: not on the RoleClass of an interface or the inverse
+        // InterfaceClass of a ReferenceType. With this addition, no carried
+        // Descriptions means the element holds the node's.
+
+        /// <summary>Every node of the loaded models, by NodeKey.</summary>
+        private Dictionary<string, KeyValuePair<NodeId, UANode>> DescribedNodes()
+        {
+            Dictionary<string, KeyValuePair<NodeId, UANode>> result = new Dictionary<string, KeyValuePair<NodeId, UANode>>( StringComparer.Ordinal );
+            foreach( KeyValuePair<NodeId, UANode> pair in m_modelManager.Nodes )
+            {
+                string uri = m_modelManager.FindModelUri( pair.Key );
+                if( uri != null )
+                {
+                    result[ NodeKey( pair.Key, uri ) ] = pair;
+                }
+            }
+            return result;
+        }
+
+        /// <summary>The child Descriptions of OpcUaNodeInfo for an element of a node; null where the element holds the node's.</summary>
+        private System.Xml.Linq.XElement CarriedDescriptions( System.Xml.Linq.XElement element, NodeId nodeId, UANode node )
+        {
+            if( element.Name.LocalName == "RoleClass" ||
+                WebUtility.UrlDecode( (string)element.Attribute( "ID" ) ?? "" ).StartsWith( ReversePrefix + ";", StringComparison.Ordinal ) )
+            {
+                return null;
+            }
+            // An AttributeType holds no Description of its DataType: a child attribute of it is a field.
+            bool attributeType = element.Name.LocalName == "AttributeType";
+            bool carryNode = !SameTexts( Texts( node.Description ),
+                attributeType ? new List<KeyValuePair<string, string>>() : LocalizedTexts( NamedAttribute( element, "Description" ) ) );
+            List<string> fields = new List<string>();
+            UADataType dataType = node as UADataType;
+            if( attributeType && dataType != null && dataType.Definition != null && dataType.Definition.Field != null )
+            {
+                foreach( DataTypeField field in dataType.Definition.Field )
+                {
+                    List<KeyValuePair<string, string>> own = Texts( field.Description );
+                    if( own.Count > 0 && !SameTexts( own, ListOfLocalizedTexts( FieldDescription( element, field.Name ) ) ) )
+                    {
+                        fields.Add( field.Name );
+                    }
+                }
+            }
+            if( !carryNode && fields.Count == 0 )
+            {
+                return null;
+            }
+
+            System.Xml.Linq.XNamespace ua = UaNodeSetNamespace;
+            System.Xml.Linq.XNamespace ns = NodeInfoNamespace;
+            ModelInfo model = m_modelManager.FindModel( nodeId );
+            System.Xml.Linq.XElement source;
+            if( model == null || string.IsNullOrEmpty( model.NodeSetPath ) ||
+                !NodeSetElements( model.NodeSetPath ).TryGetValue( node.NodeId ?? "", out source ) )
+            {
+                return null;
+            }
+            System.Xml.Linq.XElement result = new System.Xml.Linq.XElement( ns + "Descriptions",
+                source.Elements( ua + "Description" ).Select( CopyDescription ) );
+            System.Xml.Linq.XElement definition = source.Element( ua + "Definition" );
+            foreach( string name in fields )
+            {
+                System.Xml.Linq.XElement field = definition == null ? null :
+                    definition.Elements( ua + "Field" ).FirstOrDefault( f => (string)f.Attribute( "Name" ) == name );
+                if( field != null )
+                {
+                    result.Add( new System.Xml.Linq.XElement( ns + "Field", new System.Xml.Linq.XAttribute( "Name", name ),
+                        field.Elements( ua + "Description" ).Select( CopyDescription ) ) );
+                }
+            }
+            return result;
+        }
+
+        /// <summary>A Description element as the file states it; white space only text kept with xml:space="preserve".</summary>
+        private static System.Xml.Linq.XElement CopyDescription( System.Xml.Linq.XElement description )
+        {
+            System.Xml.Linq.XElement copy = JoinText( new System.Xml.Linq.XElement( description ) );
+            if( copy.Value.Length > 0 && string.IsNullOrWhiteSpace( copy.Value ) )
+            {
+                copy.SetAttributeValue( System.Xml.Linq.XNamespace.Xml + "space", "preserve" );
+            }
+            return copy;
+        }
+
+        /// <summary>The (locale, text) pairs of the LocalizedTexts of a node or field.</summary>
+        private static List<KeyValuePair<string, string>> Texts( NodeSet.LocalizedText[] texts )
+        {
+            return texts == null
+                ? new List<KeyValuePair<string, string>>()
+                : texts.Select( t => new KeyValuePair<string, string>( t.Locale ?? "", t.Value ?? "" ) ).ToList();
+        }
+
+        /// <summary>
+        /// The (locale, text) pairs a LocalizedText attribute holds as Opc2Aml
+        /// writes it: one per locale sub-attribute, else its value without a
+        /// locale; none for no attribute or one without a value.
+        /// </summary>
+        private List<KeyValuePair<string, string>> LocalizedTexts( System.Xml.Linq.XElement attribute )
+        {
+            List<KeyValuePair<string, string>> result = new List<KeyValuePair<string, string>>();
+            if( attribute == null )
+            {
+                return result;
+            }
+            List<System.Xml.Linq.XElement> locales = attribute.Elements( defaultNS + "Attribute" ).ToList();
+            if( locales.Count > 0 )
+            {
+                result.AddRange( locales.Select( l => new KeyValuePair<string, string>( (string)l.Attribute( "Name" ) ?? "", AttributeValue( l ) ?? "" ) ) );
+            }
+            else if( AttributeValue( attribute ) is string value )
+            {
+                result.Add( new KeyValuePair<string, string>( "", value ) );
+            }
+            return result;
+        }
+
+        /// <summary>The (locale, text) pairs of a list of LocalizedTexts (a field's Description): its items in order.</summary>
+        private List<KeyValuePair<string, string>> ListOfLocalizedTexts( System.Xml.Linq.XElement attribute )
+        {
+            return attribute == null
+                ? new List<KeyValuePair<string, string>>()
+                : attribute.Elements( defaultNS + "Attribute" ).SelectMany( LocalizedTexts ).ToList();
+        }
+
+        /// <summary>The Description attribute of a field of the DataType an AttributeType stands for; null for none.</summary>
+        private System.Xml.Linq.XElement FieldDescription( System.Xml.Linq.XElement attributeType, string name )
+        {
+            foreach( string list in new[] { "OptionSetFieldDefinition", "EnumFieldDefinition" } )
+            {
+                System.Xml.Linq.XElement fields = NamedAttribute( attributeType, list );
+                if( fields != null )
+                {
+                    System.Xml.Linq.XElement field = NamedAttribute( fields, name );
+                    return field == null ? null : NamedAttribute( field, "Description" );
+                }
+            }
+            System.Xml.Linq.XElement structureField = NamedAttribute( attributeType, name );
+            System.Xml.Linq.XElement definition = structureField == null ? null : NamedAttribute( structureField, "StructureFieldDefinition" );
+            return definition == null ? null : NamedAttribute( definition, "Description" );
+        }
+
+        private static bool SameTexts( List<KeyValuePair<string, string>> left, List<KeyValuePair<string, string>> right )
+        {
+            return left.Count == right.Count &&
+                   left.Zip( right, ( a, b ) => string.Equals( a.Key, b.Key, StringComparison.Ordinal ) && string.Equals( a.Value, b.Value, StringComparison.Ordinal ) ).All( x => x );
         }
 
         #endregion
