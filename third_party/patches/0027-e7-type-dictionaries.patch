@@ -1,0 +1,232 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index f194a0d..2e6ac18 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -69,6 +69,11 @@ namespace MarkdownProcessor
+         None = 0,
+         /// <summary>The Documentation element of a node (E1).</summary>
+         Documentation = 1,
++        /// <summary>
++        /// AMLOpcUa patch 0027: the type dictionaries of a model and what they
++        /// hold (E7).
++        /// </summary>
++        TypeDictionaries = 2,
+     }
+ 
+     public class NodeSetToAML
+@@ -5322,6 +5327,12 @@ namespace MarkdownProcessor
+ 
+         private void AddNodeInformation()
+         {
++            // AMLOpcUa patch 0027: what has no element of a node goes to the model's library.
++            if( ( Extensions & AnnexAExtensions.TypeDictionaries ) != 0 )
++            {
++                AddTypeDictionaries();
++            }
++
+             System.Xml.Linq.XNamespace ns = NodeInfoNamespace;
+             Dictionary<string, string> documentation = new Dictionary<string, string>( StringComparer.Ordinal );
+             if( ( Extensions & AnnexAExtensions.Documentation ) != 0 )
+@@ -5351,20 +5362,8 @@ namespace MarkdownProcessor
+                 }
+                 System.Xml.Linq.XElement info = new System.Xml.Linq.XElement( ns + "OpcUaNodeInfo",
+                     new System.Xml.Linq.XElement( ns + "Documentation", text ) );
+-                System.Xml.Linq.XElement additional = new System.Xml.Linq.XElement( defaultNS + "AdditionalInformation", info );
+-                // In the order of the CAEX 3.0 header: after Description, Version,
+-                // Revision, Copyright and any AdditionalInformation already there.
+-                System.Xml.Linq.XElement after = element.Elements()
+-                    .TakeWhile( c => c.Name.Namespace == defaultNS && HeaderElementNames.Contains( c.Name.LocalName ) )
+-                    .LastOrDefault();
+-                if( after == null )
+-                {
+-                    element.AddFirst( additional );
+-                }
+-                else
+-                {
+-                    after.AddAfterSelf( additional );
+-                }
++                // In the order of the CAEX 3.0 header (patch 0027 made this a method of its own).
++                AddAfterHeader( element, new System.Xml.Linq.XElement( defaultNS + "AdditionalInformation", info ) );
+             }
+         }
+ 
+@@ -5448,5 +5447,179 @@ namespace MarkdownProcessor
+         }
+ 
+         #endregion
++
++        #region AMLOpcUa patch 0027: type dictionaries (E7)
++
++        // The type dictionaries of a model (OPC 10000-5, DataTypeSystem): the
++        // dictionary Variables (DataTypeDictionaryType), their descriptions
++        // (DataTypeDescriptionType) and what they hold through HasComponent and
++        // HasProperty (NamespaceUri, Deprecated, ...), the nodes the measurement
++        // counts as type dictionaries. They sit below the Types folder, which
++        // Annex A leaves out (A.9), so no element stands for any of them and
++        // there is no element to carry an OpcUaNodeInfo. They go into the
++        // AdditionalInformation of the model's library instead, AttributeTypeLib
++        // first since it holds the DataTypes they describe: an OpcUaModelInfo
++        // element in NodeInfoNamespace with one child per addition, here
++        // TypeDictionaries. It holds a fragment of a UANodeSet: the nodes as the
++        // NodeSet file states them, with its namespace table and the aliases
++        // they use, so any reader of NodeSets can read it.
++
++        /// <summary>The UANodeSet namespace of the fragment.</summary>
++        private const string UaNodeSetNamespace = "http://opcfoundation.org/UA/2011/03/UANodeSet.xsd";
++
++        private void AddTypeDictionaries()
++        {
++            System.Xml.Linq.XNamespace ns = NodeInfoNamespace;
++            Dictionary<string, System.Xml.Linq.XDocument> files = new Dictionary<string, System.Xml.Linq.XDocument>( StringComparer.OrdinalIgnoreCase );
++            foreach( ModelInfo model in m_modelManager.Models.Values )
++            {
++                List<NodeId> nodes = TypeDictionaryNodes( model );
++                if( nodes.Count == 0 || string.IsNullOrEmpty( model.NodeSetPath ) )
++                {
++                    continue;
++                }
++                System.Xml.Linq.XElement library = ModelLibrary( model.NamespaceUri );
++                if( library == null )
++                {
++                    Warnings.Add( "Type dictionaries of " + model.NamespaceUri + " not carried: the document has no library of the model." );
++                    continue;
++                }
++                System.Xml.Linq.XDocument file;
++                if( !files.TryGetValue( model.NodeSetPath, out file ) )
++                {
++                    files[ model.NodeSetPath ] = file = LoadNodeSetFile( model.NodeSetPath );
++                }
++                System.Xml.Linq.XElement fragment = NodeSetFragment( file, nodes );
++                if( fragment == null )
++                {
++                    continue;
++                }
++                AddAfterHeader( library, new System.Xml.Linq.XElement( defaultNS + "AdditionalInformation",
++                    new System.Xml.Linq.XElement( ns + "OpcUaModelInfo",
++                        new System.Xml.Linq.XElement( ns + "TypeDictionaries", fragment ) ) ) );
++            }
++        }
++
++        /// <summary>The type dictionary nodes of a model, as above.</summary>
++        private List<NodeId> TypeDictionaryNodes( ModelInfo model )
++        {
++            HashSet<NodeId> result = new HashSet<NodeId>();
++            Queue<NodeId> queue = new Queue<NodeId>();
++            foreach( NodeId id in m_modelManager.Nodes.Keys )
++            {
++                if( id.NamespaceIndex != model.NamespaceIndex )
++                {
++                    continue;
++                }
++                List<ReferenceInfo> references = m_modelManager.FindReferences( id );
++                if( references != null && references.Any( r => r.IsForward && r.ReferenceTypeId == ReferenceTypeIds.HasTypeDefinition &&
++                        ( r.TargetId == VariableTypeIds.DataTypeDictionaryType || r.TargetId == VariableTypeIds.DataTypeDescriptionType ) ) &&
++                    result.Add( id ) )
++                {
++                    queue.Enqueue( id );
++                }
++            }
++            while( queue.Count > 0 )
++            {
++                List<ReferenceInfo> references = m_modelManager.FindReferences( queue.Dequeue() );
++                if( references == null )
++                {
++                    continue;
++                }
++                foreach( ReferenceInfo r in references )
++                {
++                    if( r.IsForward && ( r.ReferenceTypeId == ReferenceTypeIds.HasComponent || r.ReferenceTypeId == ReferenceTypeIds.HasProperty ) &&
++                        r.TargetId.NamespaceIndex == model.NamespaceIndex && m_modelManager.Nodes.ContainsKey( r.TargetId ) && result.Add( r.TargetId ) )
++                    {
++                        queue.Enqueue( r.TargetId );
++                    }
++                }
++            }
++            return result.ToList();
++        }
++
++        /// <summary>The library of a model to carry its additions: AttributeTypeLib, else another; null for none.</summary>
++        private System.Xml.Linq.XElement ModelLibrary( string namespaceUri )
++        {
++            foreach( string prefix in new[] { ATLPrefix, SUCPrefix, ICLPrefix, RCLPrefix } )
++            {
++                System.Xml.Linq.XElement library = m_cAEXDocument.CAEXFile.Node.Elements()
++                    .FirstOrDefault( l => l.Name.Namespace == defaultNS && (string)l.Attribute( "Name" ) == prefix + namespaceUri );
++                if( library != null )
++                {
++                    return library;
++                }
++            }
++            return null;
++        }
++
++        private static System.Xml.Linq.XDocument LoadNodeSetFile( string path )
++        {
++            XmlReaderSettings settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
++            using( XmlReader reader = XmlReader.Create( path, settings ) )
++            {
++                return System.Xml.Linq.XDocument.Load( reader );
++            }
++        }
++
++        /// <summary>
++        /// A UANodeSet with the nodes as the file states them, in its order, its
++        /// namespace table and the aliases they use; null when the file has none of them.
++        /// </summary>
++        private System.Xml.Linq.XElement NodeSetFragment( System.Xml.Linq.XDocument file, List<NodeId> nodes )
++        {
++            System.Xml.Linq.XNamespace ua = UaNodeSetNamespace;
++            HashSet<string> wanted = new HashSet<string>( nodes.Select( id => m_modelManager.Nodes[ id ].NodeId ), StringComparer.Ordinal );
++            List<System.Xml.Linq.XElement> elements = file.Root.Elements()
++                .Where( e => e.Name.Namespace == ua && e.Name.LocalName.StartsWith( "UA", StringComparison.Ordinal ) &&
++                             wanted.Contains( (string)e.Attribute( "NodeId" ) ?? "" ) )
++                .ToList();
++            if( elements.Count == 0 )
++            {
++                return null;
++            }
++            HashSet<string> used = new HashSet<string>( StringComparer.Ordinal );
++            foreach( System.Xml.Linq.XElement e in elements )
++            {
++                foreach( System.Xml.Linq.XAttribute a in e.Attributes() )
++                {
++                    used.Add( a.Value.Trim() );
++                }
++                foreach( System.Xml.Linq.XElement r in e.Elements( ua + "References" ).Elements( ua + "Reference" ) )
++                {
++                    used.Add( ( (string)r.Attribute( "ReferenceType" ) ?? "" ).Trim() );
++                    used.Add( r.Value.Trim() );
++                }
++            }
++            System.Xml.Linq.XElement uris = file.Root.Element( ua + "NamespaceUris" );
++            List<System.Xml.Linq.XElement> aliases = file.Root.Elements( ua + "Aliases" ).Elements( ua + "Alias" )
++                .Where( a => used.Contains( ( (string)a.Attribute( "Alias" ) ?? "" ).Trim() ) ).ToList();
++            return new System.Xml.Linq.XElement( ua + "UANodeSet",
++                uris == null ? null : new System.Xml.Linq.XElement( uris ),
++                aliases.Count == 0 ? null : new System.Xml.Linq.XElement( ua + "Aliases", aliases.Select( a => new System.Xml.Linq.XElement( a ) ) ),
++                elements.Select( e => new System.Xml.Linq.XElement( e ) ) );
++        }
++
++        /// <summary>
++        /// An AdditionalInformation in the order of the CAEX 3.0 header: after
++        /// Description, Version, Revision, Copyright and any AdditionalInformation
++        /// already there, so their order and what readers number by it stay.
++        /// </summary>
++        private void AddAfterHeader( System.Xml.Linq.XElement element, System.Xml.Linq.XElement additional )
++        {
++            System.Xml.Linq.XElement after = element.Elements()
++                .TakeWhile( c => c.Name.Namespace == defaultNS && HeaderElementNames.Contains( c.Name.LocalName ) )
++                .LastOrDefault();
++            if( after == null )
++            {
++                element.AddFirst( additional );
++            }
++            else
++            {
++                after.AddAfterSelf( additional );
++            }
++        }
++
++        #endregion
+     }
+ }
