@@ -21,6 +21,15 @@ minor versions.
   model's library as a fragment of a UANodeSet (Opc2Aml patch 0027), and the
   inverse writes them back, without the references to encodings, which the
   result does not have.
+- Addition `encodings`: the encodings of a DataType (Default Binary, XML,
+  JSON) go into the `OpcUaNodeInfo` of its AttributeType as a fragment of a
+  UANodeSet (Opc2Aml patch 0028). The inverse writes them back instead of
+  inventing encodings for the structure, and invents only what they lack.
+  Together with `type-dictionaries` the descriptions keep their references
+  to the encodings. Invented NodeIds now start above every NodeId an addition
+  carries.
+- A type dictionary written as a CDATA section between white space
+  (MTConnect) keeps that white space through the AML (patch 0027).
 
 ## [0.6.0] - 2026-12-04
 

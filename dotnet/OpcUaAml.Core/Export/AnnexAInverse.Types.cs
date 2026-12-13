@@ -115,7 +115,9 @@ public static partial class AnnexAInverse
             // Structures need their encodings to be encodable; Annex A keeps
             // none, so they get new NodeIds. An abstract structure is never
             // encoded and gets none (OPC 10000-3: it is no source of HasEncoding).
-            if (IsStructure(dt) && !IsAbstract(dt)) Encodings(node, id);
+            // The addition "encodings" carries a DataType's own (E4): those are
+            // taken, of any DataType, and only what they lack is invented.
+            Encodings(node, id, CarriedEncodings(dt), invent: IsStructure(dt) && !IsAbstract(dt));
         }
 
         private bool IsStructure(XElement dt)
@@ -130,13 +132,22 @@ public static partial class AnnexAInverse
             string.Equals((string?)dt.Attribute("IsAbstract"), "true", StringComparison.OrdinalIgnoreCase)
             || string.Equals(Value(dt, "IsAbstract"), "true", StringComparison.OrdinalIgnoreCase);
 
-        private void Encodings(XElement dataType, UaNodeAddress id)
+        private void Encodings(XElement dataType, UaNodeAddress id, List<(UaNodeAddress Id, string Name)> carried, bool invent)
         {
+            // The carried encodings, written with the other carried nodes at the
+            // end (ExtendModel); the DataType points to each, as to invented ones.
+            foreach (var (encodingId, name) in carried)
+            {
+                Reference(dataType, UaId(38), encodingId);
+                if (name == "Default XML") _xmlEncoding.TryAdd(id.ToString(), encodingId);
+            }
+            if (!invent) return;
             // Binary and XML are the encodings OPC 10000-3 names for a
             // structure; JSON is younger and a model that had none should not
             // be given one here.
             foreach (var name in new[] { "Default Binary", "Default XML" })
             {
+                if (carried.Any(c => c.Name == name)) continue;
                 if (_next == 0) _next = FirstFree();
                 var encodingId = new UaNodeAddress(_ns, UaIdType.Numeric, (_next++).ToString(CultureInfo.InvariantCulture));
                 var encoding = Node("UAObject", encodingId, name, UaUri);

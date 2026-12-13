@@ -249,8 +249,9 @@ uaaml roundtrip <NodeSet.xml> --inverse --annex-a-extension documentation
 
 Off, which is the default, Opc2Aml writes what it wrote before and the inverse
 reads what it read before. The switch is repeatable and takes names separated
-by commas. Built: `documentation` (E1), `type-dictionaries` (E7). Planned,
-refused as not built yet: `encodings`, `value-states`, `descriptions`.
+by commas. Built: `documentation` (E1), `type-dictionaries` (E7),
+`encodings` (E4). Planned, refused as not built yet: `value-states`,
+`descriptions`.
 
 The carrier is CAEX `AdditionalInformation`, the one element of CAEX 3.0 whose
 content the schema leaves open (it has no type, so any content is valid). Every
@@ -308,16 +309,55 @@ file states them, its namespace table and the aliases they use.
           ...
 ```
 
-The inverse writes these nodes after the nodes it reads from AML, with its
-own namespace table, and keeps a node it already has as it is. It leaves out
-a reference to a node of the model that the result does not have: the
-HasDescription from a description to its encoding (Annex A carries no
-encodings) and, in the base model, the HasComponent from the folders OPC
-Binary and XML Schema. With them the result would not load. Since OPC UA 1.04
-the DataTypeDefinition carries what a dictionary describes, so the
-measurement counts these nodes as serialization artefacts (`--extended`).
+`encodings` carries the encodings of a DataType: the Objects Default Binary,
+Default XML and Default JSON (DataTypeEncodingType) that a HasEncoding of the
+DataType points to, and what they hold through HasComponent and HasProperty.
+Annex A keeps no encodings, so the inverse has so far invented two for every
+structure, with new NodeIds. Unlike the dictionaries, an encoding belongs to
+one node that has an element: its DataType, which Annex A maps to an
+AttributeType. So the encodings go into the `OpcUaNodeInfo` of that
+AttributeType, as the child `Encodings`, in the same form as the
+dictionaries: a fragment of a UANodeSet with the nodes as the file states
+them. They travel with the AttributeType when it is copied into another
+document, and the inverse finds them where it writes the DataType. An
+encoding that no DataType of its model points to has no element to go to and
+is left out (five in the corpus, in two PlasticsRubber models).
 
-The writer is Opc2Aml patches 0026 and 0027 (third_party/Opc2Aml/UPSTREAM.md);
+```xml
+<AttributeType Name="Range" ID="..." RefAttributeType="[ATL_http://opcfoundation.org/UA/]/[Structure]">
+  <AdditionalInformation>
+    <OpcUaNodeInfo xmlns="https://github.com/hsu-aut/AMLOpcUa/AnnexAExtensions/1.0">
+      <Documentation>...</Documentation>
+      <Encodings>
+        <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+          <Aliases>...</Aliases>
+          <UAObject NodeId="i=886" BrowseName="Default Binary" SymbolicName="DefaultBinary">...</UAObject>
+          ...
+```
+
+The inverse writes these nodes after the nodes it reads from AML, with its
+own namespace table, and keeps a node it already has as it is. A DataType
+with carried encodings points to them by HasEncoding and gets no invented
+ones; a structure invents only the Default Binary or Default XML it lacks,
+and the values of a structure name its carried Default XML. Invented NodeIds
+start above every NodeId an addition switched on carries, so they never take
+one of an encoding or a dictionary node (the corpus has encodings at i=105061).
+The inverse leaves out a reference to a node of the model that the result
+does not have. With `type-dictionaries` alone, that is the HasDescription from
+a description to its encoding; with `encodings` alone, the HasDescription
+from an encoding to its description; with both, they stay. In the base model
+it also leaves out the HasComponent from the folders OPC Binary and XML
+Schema. With them the result would not load. Since OPC UA 1.04 the
+DataTypeDefinition carries what a dictionary describes, and an encoding is a
+node of the serialization, so the measurement counts these nodes as
+serialization artefacts (`--extended`).
+
+A value written as a CDATA section between white space (MTConnect writes its
+dictionaries so) is copied as one text node with the same value: Aml.Engine
+drops text nodes of white space only when it reads the AML, so the white
+space, which is part of the value, would be lost.
+
+The writer is Opc2Aml patches 0026 to 0028 (third_party/Opc2Aml/UPSTREAM.md);
 the reader is `AnnexAInverse` (`Extend` for an element of a node,
 `ExtendModel` for a model); the names are `AnnexAExtensionNames`. The
 conversion cache keeps a conversion with additions apart from the plain one.

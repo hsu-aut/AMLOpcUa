@@ -41,8 +41,9 @@ public static class Program
                        model's library for what no element stands for); not a
                        standard. Names, repeated or separated by commas:
                        documentation (the Documentation of a node),
-                       type-dictionaries (the type dictionaries of a model).
-                       Planned: encodings, value-states, descriptions.
+                       type-dictionaries (the type dictionaries of a model),
+                       encodings (the encodings of a DataType, on its
+                       AttributeType). Planned: value-states, descriptions.
 
         uaaml types <doc.aml> [--filter <text>] [--abstract]
             The UA types (SystemUnitClasses of SUC_ libraries) in a document.

@@ -286,6 +286,8 @@ public static partial class AnnexAInverse
         private readonly HashSet<string> _used = new(StringComparer.Ordinal);
         private readonly Dictionary<string, UaNodeAddress> _xmlEncoding = new(StringComparer.Ordinal);
         private readonly List<string> _notes = new();
+        /// <summary>The fragments of the encodings the DataTypes carry (E4), in the order the DataTypes are written.</summary>
+        private readonly List<XElement> _carriedEncodings = new();
         private Dictionary<string, string>? _aliasNames;
         private uint _next;
 
@@ -503,6 +505,11 @@ public static partial class AnnexAInverse
             foreach (var e in _root.Descendants())
                 if (NodeIdOf(e) is { NamespaceUri: var uri, IdType: UaIdType.Numeric, Identifier: var n } && uri == _ns && uint.TryParse(n, out var v))
                     max = Math.Max(max, v);
+            // The nodes the additions switched on carry keep their ids, so the invented ones start above them too.
+            foreach (var fragment in CarriedFragments())
+                foreach (var id in FragmentNodeIds(fragment))
+                    if (id is { IdType: UaIdType.Numeric, Identifier: var n } && id.NamespaceUri == _ns && uint.TryParse(n, out var v))
+                        max = Math.Max(max, v);
             var start = max + InventedIdGap;
             return Math.Max(start - start % InventedIdGap, InventedIdGap);
         }
@@ -783,26 +790,92 @@ public static partial class AnnexAInverse
         }
 
         /// <summary>
-        /// The additions to Annex A that no element of a node carries, read from
-        /// the OpcUaModelInfo the converter wrote into the AdditionalInformation of
-        /// a library of the namespace (AttributeTypeLib first). E7: the type
-        /// dictionaries, a fragment of a UANodeSet, written as it states them
-        /// after the nodes read from AML; a node the export already has stays as
-        /// it is. A reference to a node of the namespace that the result does not
-        /// have (an encoding, which Annex A does not carry, or a Types folder of the
-        /// base model) is left out: the result would not load with it.
+        /// The encodings a DataType's AttributeType carries (E4): a fragment of a
+        /// UANodeSet in the child Encodings of its OpcUaNodeInfo, with the
+        /// encodings of the DataType as the NodeSet file states them. Their
+        /// NodeIds and names; the fragment is written with the other carried
+        /// nodes (ExtendModel). Empty when the switch is off or there is none.
         /// </summary>
-        private void ExtendModel()
+        private List<(UaNodeAddress Id, string Name)> CarriedEncodings(XElement dt)
         {
-            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.TypeDictionaries) == 0) return;
-            var fragment = new[] { "ATL_", "SUC_", "ICL_", "RCL_" }
+            var result = new List<(UaNodeAddress, string)>();
+            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Encodings) == 0) return result;
+            foreach (var fragment in EncodingFragments(dt))
+            {
+                _carriedEncodings.Add(fragment);
+                var (table, aliases) = SourceTable(fragment);
+                foreach (var e in fragment.Elements().Where(e => e.Name.Namespace == Ua && e.Name.LocalName.StartsWith("UA", StringComparison.Ordinal)))
+                {
+                    var raw = ((string?)e.Attribute("NodeId") ?? "").Trim();
+                    var id = UaNodeAddress.Parse(aliases.TryGetValue(raw, out var target) ? target : raw, table);
+                    if (id.NamespaceUri != _ns) continue;
+                    var browse = (string?)e.Attribute("BrowseName") ?? "";
+                    var colon = browse.IndexOf(':');
+                    var name = colon > 0 && int.TryParse(browse[..colon], out _) ? browse[(colon + 1)..] : browse;
+                    result.Add((id, name));
+                }
+            }
+            return result;
+        }
+
+        private IEnumerable<XElement> EncodingFragments(XElement dt) =>
+            dt.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaNodeInfo").Elements(NodeInfo + "Encodings").Elements(Ua + "UANodeSet");
+
+        /// <summary>The fragment of the type dictionaries on a library of the namespace (E7), or null.</summary>
+        private XElement? TypeDictionaryFragment() =>
+            new[] { "ATL_", "SUC_", "ICL_", "RCL_" }
                 .SelectMany(prefix => _root.Elements().Where(l => Name(l) == prefix + _ns))
                 .SelectMany(l => l.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaModelInfo")
                     .Elements(NodeInfo + "TypeDictionaries").Elements(Ua + "UANodeSet"))
                 .FirstOrDefault();
-            if (fragment == null) return;
-            CopyNodes(fragment, id => id.NamespaceUri == _ns && !_nodes.ContainsKey(id.ToString()),
-                (target, taken) => target.NamespaceUri != _ns || _nodes.ContainsKey(target.ToString()) || taken.Contains(target.ToString()));
+
+        /// <summary>Every fragment of the namespace that an addition switched on carries.</summary>
+        private IEnumerable<XElement> CarriedFragments()
+        {
+            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Encodings) != 0)
+                foreach (var atl in _root.Elements(_caex + "AttributeTypeLib").Where(l => Name(l) == "ATL_" + _ns))
+                    foreach (var dt in atl.Descendants(_caex + "AttributeType"))
+                        foreach (var fragment in EncodingFragments(dt))
+                            yield return fragment;
+            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.TypeDictionaries) != 0 && TypeDictionaryFragment() is { } dictionaries)
+                yield return dictionaries;
+        }
+
+        /// <summary>The NodeIds of the nodes of a fragment, read with its namespace table and aliases.</summary>
+        private static IEnumerable<UaNodeAddress> FragmentNodeIds(XElement fragment)
+        {
+            var (table, aliases) = SourceTable(fragment);
+            foreach (var e in fragment.Elements().Where(e => e.Name.Namespace == Ua && e.Name.LocalName.StartsWith("UA", StringComparison.Ordinal)))
+            {
+                var raw = ((string?)e.Attribute("NodeId") ?? "").Trim();
+                if (UaNodeAddress.TryParse(aliases.TryGetValue(raw, out var target) ? target : raw, table, out var id)) yield return id!;
+            }
+        }
+
+        /// <summary>
+        /// The nodes the additions carry as fragments of a UANodeSet, written as
+        /// they state them after the nodes read from AML; a node the export
+        /// already has stays as it is. E4: the encodings of the DataTypes
+        /// (collected while the DataTypes were written). E7: the type
+        /// dictionaries, from the OpcUaModelInfo the converter wrote into the
+        /// AdditionalInformation of a library of the namespace (AttributeTypeLib
+        /// first). A reference to a node of the namespace that the result does
+        /// not have is left out: the result would not load with it. With both
+        /// on, the encodings and the descriptions keep their references to each
+        /// other; with one, the references to the other's nodes are left out, as
+        /// are, in the base model, those to the folders OPC Binary and XML Schema.
+        /// </summary>
+        private void ExtendModel()
+        {
+            var fragments = new List<XElement>(_carriedEncodings);
+            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.TypeDictionaries) != 0 && TypeDictionaryFragment() is { } dictionaries)
+                fragments.Add(dictionaries);
+            if (fragments.Count == 0) return;
+            bool Take(UaNodeAddress id) => id.NamespaceUri == _ns && !_nodes.ContainsKey(id.ToString());
+            var carried = fragments.SelectMany(FragmentNodeIds).Where(Take).Select(id => id.ToString()).ToHashSet(StringComparer.Ordinal);
+            foreach (var fragment in fragments)
+                CopyNodes(fragment, Take,
+                    (target, _) => target.NamespaceUri != _ns || _nodes.ContainsKey(target.ToString()) || carried.Contains(target.ToString()));
         }
 
         private XElement? Attr(XElement? e, string name) =>
