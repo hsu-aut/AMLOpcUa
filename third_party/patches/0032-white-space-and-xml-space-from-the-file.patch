@@ -1,0 +1,192 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index ea16e88..d53b755 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -5373,7 +5373,10 @@ namespace MarkdownProcessor
+                     string uri = pair.Value.Documentation == null ? null : m_modelManager.FindModelUri( pair.Key );
+                     if( uri != null )
+                     {
+-                        documentation[ NodeKey( pair.Key, uri ) ] = pair.Value.Documentation;
++                        // AMLOpcUa patch 0032: the text as the file states it; the model reads white space only as empty.
++                        System.Xml.Linq.XElement source = FileNode( pair.Key, pair.Value );
++                        System.Xml.Linq.XElement stated = source == null ? null : source.Element( (System.Xml.Linq.XNamespace)UaNodeSetNamespace + "Documentation" );
++                        documentation[ NodeKey( pair.Key, uri ) ] = stated != null ? stated.Value : pair.Value.Documentation;
+                     }
+                 }
+             }
+@@ -5393,7 +5396,8 @@ namespace MarkdownProcessor
+                 string text;
+                 if( documentation.TryGetValue( key, out text ) )
+                 {
+-                    children.Add( new System.Xml.Linq.XElement( ns + "Documentation", text ) );
++                    // AMLOpcUa patch 0032: white space only kept through Aml.Engine.
++                    children.Add( PreserveWhiteSpace( new System.Xml.Linq.XElement( ns + "Documentation", text ), WhiteSpaceOnly( text ) ) );
+                 }
+                 // AMLOpcUa patch 0028: on the AttributeType, the element Annex A derives from a DataType.
+                 System.Xml.Linq.XElement fragment;
+@@ -5905,17 +5909,14 @@ namespace MarkdownProcessor
+                 return null;
+             }
+             System.Xml.Linq.XElement copy = JoinText( new System.Xml.Linq.XElement( value ) );
+-            if( copy.Descendants().Any( d => !d.HasElements && d.Value.Length > 0 && string.IsNullOrWhiteSpace( d.Value ) ) )
+-            {
+-                copy.SetAttributeValue( System.Xml.Linq.XNamespace.Xml + "space", "preserve" );
+-            }
+             bool indexed = copy.Descendants().Any( d =>
+                 ( d.Name.LocalName == "Identifier" && d.Value.Trim().StartsWith( "ns=", StringComparison.Ordinal ) ) ||
+                 ( d.Name.LocalName == "NamespaceIndex" && d.Parent != null && d.Parent.Name.LocalName == "QualifiedName" && d.Value.Trim() != "0" ) );
+             System.Xml.Linq.XElement uris = indexed ? NodeSetFile( model.NodeSetPath ).Root.Element( ua + "NamespaceUris" ) : null;
+-            return new System.Xml.Linq.XElement( (System.Xml.Linq.XNamespace)NodeInfoNamespace + "Value",
++            // AMLOpcUa patch 0032: xml:space on the carrier, not on the Value, which keeps the attributes the file states.
++            return PreserveWhiteSpace( new System.Xml.Linq.XElement( (System.Xml.Linq.XNamespace)NodeInfoNamespace + "Value",
+                 uris == null ? null : new System.Xml.Linq.XElement( uris ),
+-                copy );
++                copy ), HasWhiteSpaceLeaf( copy ) );
+         }
+ 
+         /// <summary>The nodes of a NodeSet file read again, by NodeId as the file writes it.</summary>
+@@ -5988,9 +5989,18 @@ namespace MarkdownProcessor
+             {
+                 return null;
+             }
++            System.Xml.Linq.XNamespace ua = UaNodeSetNamespace;
++            System.Xml.Linq.XNamespace ns = NodeInfoNamespace;
++            // AMLOpcUa patch 0032: the texts as the file states them, not as the model read them.
++            System.Xml.Linq.XElement source = FileNode( nodeId, node );
++            if( source == null )
++            {
++                return null;
++            }
++            System.Xml.Linq.XElement definition = source.Element( ua + "Definition" );
+             // An AttributeType holds no Description of its DataType: a child attribute of it is a field.
+             bool attributeType = element.Name.LocalName == "AttributeType";
+-            bool carryNode = !SameTexts( Texts( node.Description ),
++            bool carryNode = NotHeld( FileTexts( source.Elements( ua + "Description" ) ),
+                 attributeType ? new List<KeyValuePair<string, string>>() : LocalizedTexts( NamedAttribute( element, "Description" ) ) );
+             List<string> fields = new List<string>();
+             UADataType dataType = node as UADataType;
+@@ -5998,8 +6008,10 @@ namespace MarkdownProcessor
+             {
+                 foreach( DataTypeField field in dataType.Definition.Field )
+                 {
+-                    List<KeyValuePair<string, string>> own = Texts( field.Description );
+-                    if( own.Count > 0 && !SameTexts( own, ListOfLocalizedTexts( FieldDescription( element, field.Name ) ) ) )
++                    System.Xml.Linq.XElement stated = definition == null ? null :
++                        definition.Elements( ua + "Field" ).FirstOrDefault( f => (string)f.Attribute( "Name" ) == field.Name );
++                    List<KeyValuePair<string, string>> own = stated != null ? FileTexts( stated.Elements( ua + "Description" ) ) : Texts( field.Description );
++                    if( own.Count > 0 && NotHeld( own, ListOfLocalizedTexts( FieldDescription( element, field.Name ) ) ) )
+                     {
+                         fields.Add( field.Name );
+                     }
+@@ -6010,18 +6022,8 @@ namespace MarkdownProcessor
+                 return null;
+             }
+ 
+-            System.Xml.Linq.XNamespace ua = UaNodeSetNamespace;
+-            System.Xml.Linq.XNamespace ns = NodeInfoNamespace;
+-            ModelInfo model = m_modelManager.FindModel( nodeId );
+-            System.Xml.Linq.XElement source;
+-            if( model == null || string.IsNullOrEmpty( model.NodeSetPath ) ||
+-                !NodeSetElements( model.NodeSetPath ).TryGetValue( node.NodeId ?? "", out source ) )
+-            {
+-                return null;
+-            }
+             System.Xml.Linq.XElement result = new System.Xml.Linq.XElement( ns + "Descriptions",
+                 source.Elements( ua + "Description" ).Select( CopyDescription ) );
+-            System.Xml.Linq.XElement definition = source.Element( ua + "Definition" );
+             foreach( string name in fields )
+             {
+                 System.Xml.Linq.XElement field = definition == null ? null :
+@@ -6032,18 +6034,24 @@ namespace MarkdownProcessor
+                         field.Elements( ua + "Description" ).Select( CopyDescription ) ) );
+                 }
+             }
+-            return result;
++            // AMLOpcUa patch 0032: xml:space on the carrier, inherited by the Descriptions below it.
++            return PreserveWhiteSpace( result, HasWhiteSpaceLeaf( result ) );
+         }
+ 
+-        /// <summary>A Description element as the file states it; white space only text kept with xml:space="preserve".</summary>
++        /// <summary>
++        /// Whether the AML does not hold the texts of the file: other texts, or a
++        /// text of white space only, which Aml.Engine drops when it reads the AML
++        /// (AMLOpcUa patch 0032).
++        /// </summary>
++        private static bool NotHeld( List<KeyValuePair<string, string>> stated, List<KeyValuePair<string, string>> held )
++        {
++            return !SameTexts( stated, held ) || stated.Any( t => WhiteSpaceOnly( t.Value ) );
++        }
++
++        /// <summary>A Description element as the file states it, with the attributes it states (patch 0032: no xml:space added).</summary>
+         private static System.Xml.Linq.XElement CopyDescription( System.Xml.Linq.XElement description )
+         {
+-            System.Xml.Linq.XElement copy = JoinText( new System.Xml.Linq.XElement( description ) );
+-            if( copy.Value.Length > 0 && string.IsNullOrWhiteSpace( copy.Value ) )
+-            {
+-                copy.SetAttributeValue( System.Xml.Linq.XNamespace.Xml + "space", "preserve" );
+-            }
+-            return copy;
++            return JoinText( new System.Xml.Linq.XElement( description ) );
+         }
+ 
+         /// <summary>The (locale, text) pairs of the LocalizedTexts of a node or field.</summary>
+@@ -6159,5 +6167,59 @@ namespace MarkdownProcessor
+         }
+ 
+         #endregion
++
++        #region AMLOpcUa patch 0032: text of white space only, and xml:space as the file states it
++
++        // ModelManager reads the NodeSet with XmlSerializer, which reads text of
++        // white space only as empty: a Documentation or Description of white
++        // space only came back empty, and E5 compared "" with "" and carried
++        // nothing. The additions take the text from the NodeSet file read again
++        // (NodeSetElements, patch 0029), as the value-states do. Aml.Engine
++        // drops text of white space only when it reads the AML, so a text of
++        // white space only is never held by the AML and is carried; the carrier
++        // gets xml:space="preserve", which its children inherit. The copied
++        // elements keep the attributes the file states on them, xml:space too,
++        // and no other, so a reader can write them back as they were.
++
++        /// <summary>The element of a node as its NodeSet file states it; null when there is none.</summary>
++        private System.Xml.Linq.XElement FileNode( NodeId nodeId, UANode node )
++        {
++            ModelInfo model = m_modelManager.FindModel( nodeId );
++            System.Xml.Linq.XElement source;
++            return model != null && !string.IsNullOrEmpty( model.NodeSetPath ) &&
++                   NodeSetElements( model.NodeSetPath ).TryGetValue( node.NodeId ?? "", out source )
++                ? source
++                : null;
++        }
++
++        /// <summary>The (locale, text) pairs of LocalizedText elements as the file states them.</summary>
++        private static List<KeyValuePair<string, string>> FileTexts( IEnumerable<System.Xml.Linq.XElement> texts )
++        {
++            return texts.Select( t => new KeyValuePair<string, string>( (string)t.Attribute( "Locale" ) ?? "", t.Value ) ).ToList();
++        }
++
++        /// <summary>Text of white space only, which Aml.Engine drops when it reads the AML.</summary>
++        private static bool WhiteSpaceOnly( string text )
++        {
++            return text.Length > 0 && string.IsNullOrWhiteSpace( text );
++        }
++
++        /// <summary>Whether a leaf below a carried element holds text of white space only.</summary>
++        private static bool HasWhiteSpaceLeaf( System.Xml.Linq.XElement element )
++        {
++            return element.Descendants().Any( d => !d.HasElements && WhiteSpaceOnly( d.Value ) );
++        }
++
++        /// <summary>A carrier whose text of white space only survives reading: xml:space="preserve" on it, inherited below.</summary>
++        private static System.Xml.Linq.XElement PreserveWhiteSpace( System.Xml.Linq.XElement carrier, bool needed )
++        {
++            if( needed )
++            {
++                carrier.SetAttributeValue( System.Xml.Linq.XNamespace.Xml + "space", "preserve" );
++            }
++            return carrier;
++        }
++
++        #endregion
+     }
+ }
