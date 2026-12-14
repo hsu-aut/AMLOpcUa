@@ -134,11 +134,20 @@ What changes for you after the update, beyond the new commands:
   `--accept=<sha256>`, or trust it, then it connects with a warning. `uaaml read` and `uaaml watch` print an
   Uncertain value as a value marked `uncertain (<status>, source <time>)`; `uaaml watch` ends with exit code 1
   when its connection is not restored.
+- **Additions to Annex A** (**Settings ▾**) is off after the update, as for a new installation: imports and
+  exports carry nothing more than before until you switch it on.
 - **Code using the library** is to be built again: several methods have new optional parameters (source
   compatible), and `UaReadResult` carries the quality and both timestamps.
 
 ### Added
 
+- **Additions to Annex A** (**Settings ▾**), off by default: on, every NodeSet the plugin converts
+  carries the five additions to Annex A (Documentation, type dictionaries, encodings, values the AML
+  holds none of, descriptions), and **Export NodeSet…** of a model as it was and **ModelDesign…** read
+  them back, as far as the document records them; a note in the log names an addition asked for and
+  not recorded, and the status line counts it. The additions keep information Annex A has no place
+  for; other tools that read the AML do not know them (docs/roundtrip.md, "Additions to Annex A").
+  A conversion with them is cached apart from one without.
 - `uaaml roundtrip` checks the measurement itself, beside the criteria and
   without changing them: `--null` writes each NodeSet again with the writer of
   the inverse and no AML, `--twice` runs chain C on its own result, `--extended`

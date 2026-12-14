@@ -89,6 +89,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         SaveToggle.IsChecked = _settings.SaveAfterImport;
         ReceiveEventsToggle.IsChecked = _settings.ReceiveEvents;
         AssistantToggle.IsChecked = _settings.AssistantsReadValues;
+        AnnexAToggle.IsChecked = _settings.AnnexAAdditions;
         _applyingSettings = false;
         DebugToggle.IsChecked = PluginLog.DebugEnabled;
         ShowLanguageChoice();
@@ -594,7 +595,8 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         };
 
         // Logged before the work starts, so an import that never ends still leaves a trace.
-        PluginLog.Info($"Importing {file}.");
+        var additions = AnnexAAdditions;
+        PluginLog.Info($"Importing {file}" + (additions != MarkdownProcessor.AnnexAExtensions.None ? $", with the additions to Annex A ({AnnexAExtensionNames.Format(additions)})." : "."));
         SetBusy(true, L.T("Converting {0} … The first conversion of a NodeSet takes up to a minute; later ones come from the cache.", Path.GetFileName(file)));
         var token = BeginCancellable();
         try
@@ -602,7 +604,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             // The conversion runs in a process of its own (ConverterProcess):
             // inside the editor, Aml.Engine's process wide services made it
             // take minutes. Only the merge below touches the open document.
-            var (conversion, notes) = await ConverterProcess.ConvertAsync(file, folders, token: token);
+            var (conversion, notes) = await ConverterProcess.ConvertAsync(file, folders, token: token, extensions: additions);
             // From here on the document changes; that is not cut off halfway.
             EndCancellable();
             foreach (var note in notes) PluginLog.Debug(note);
@@ -815,7 +817,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
     {
         var document = _document;
         if (document == null || _busy) return;
-        var choice = new ExportWindow(document.CAEXFile.Node) { Owner = Window.GetWindow(this) };
+        var choice = new ExportWindow(document.CAEXFile.Node, _settings.AnnexAAdditions) { Owner = Window.GetWindow(this) };
         if (choice.ShowDialog() != true) return;
         var name = choice.NamespaceUri is { } uri
             ? uri.TrimEnd('/').Split('/', ':').LastOrDefault(s => s.Length > 0)
@@ -827,7 +829,31 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             FileName = (string.IsNullOrEmpty(name) ? "document" : name) + ".NodeSet2.xml",
         };
         if (dialog.ShowDialog() != true) return;
-        var options = new OpcUaAml.Export.NodeSetExportOptions { Mode = choice.Mode, NamespaceUri = choice.NamespaceUri };
+        await ExportToAsync(choice.Mode, choice.NamespaceUri, dialog.FileName);
+    }
+
+    /// <summary>
+    /// The additions to Annex A that conversions write and exports back to a NodeSet read
+    /// (Settings › Additions to Annex A): all five, or none.
+    /// </summary>
+    internal MarkdownProcessor.AnnexAExtensions AnnexAAdditions =>
+        _settings.AnnexAAdditions ? AnnexAExtensionNames.Every : MarkdownProcessor.AnnexAExtensions.None;
+
+    /// <summary>
+    /// Writes the open document as a NodeSet to <paramref name="file"/>. The inverse of Annex A
+    /// reads the additions to Annex A when they are switched on, as far as the document records
+    /// them; what it notes goes into the log, and the status line says how many notes there are.
+    /// </summary>
+    internal async Task ExportToAsync(OpcUaAml.Export.ExportMode mode, string? namespaceUri, string file)
+    {
+        var document = _document;
+        if (document == null) return;
+        var options = new OpcUaAml.Export.NodeSetExportOptions
+        {
+            Mode = mode,
+            NamespaceUri = namespaceUri,
+            AnnexAExtensions = mode == OpcUaAml.Export.ExportMode.AnnexAInverse ? AnnexAAdditions : MarkdownProcessor.AnnexAExtensions.None,
+        };
 
         SetBusy(true, L.T("Exporting …"));
         try
@@ -836,13 +862,14 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
             // editor's document out of the background thread.
             var xml = new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement(document.CAEXFile.Node));
             var nodeSet = await Task.Run(() => OpcUaAml.Export.NodeSetExporter.Export(xml, options));
-            nodeSet.Save(dialog.FileName);
+            nodeSet.Save(file);
             var nodes = nodeSet.Root?.Elements().Count(x => x.Name.LocalName.StartsWith("UA")) ?? 0;
             // What the export left out or changed, as the command line prints it.
             var notes = OpcUaAml.Export.NodeSetExporter.NotesOf(nodeSet);
             foreach (var note in notes) PluginLog.Warn("Export: " + note);
-            PluginLog.Info($"Exported {nodes} node(s) to {dialog.FileName}.");
-            SetStatus(L.T("Exported {0} node(s) to {1}.", nodes, Path.GetFileName(dialog.FileName))
+            PluginLog.Info($"Exported {nodes} node(s) to {file}"
+                           + (options.AnnexAExtensions != MarkdownProcessor.AnnexAExtensions.None ? ", reading the additions to Annex A." : "."));
+            SetStatus(L.T("Exported {0} node(s) to {1}.", nodes, Path.GetFileName(file))
                       + (notes.Count > 0 ? L.T(" {0} note(s) in the log.", notes.Count) : ""));
         }
         catch (Exception ex)
@@ -1044,6 +1071,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         _settings.SaveAfterImport = SaveToggle.IsChecked == true;
         _settings.ReceiveEvents = ReceiveEventsToggle.IsChecked == true;
         _settings.AssistantsReadValues = AssistantToggle.IsChecked == true;
+        _settings.AnnexAAdditions = AnnexAToggle.IsChecked == true;
         _settings.Save();
         RefreshAssistantPipe();
         // Receive events behind More is there while the setting is off.

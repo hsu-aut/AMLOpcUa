@@ -250,7 +250,10 @@ uaaml roundtrip <NodeSet.xml> --inverse --annex-a-extension documentation
 Off, which is the default, Opc2Aml writes what it wrote before and the inverse
 reads what it read before. The switch is repeatable and takes names separated
 by commas. Built: `documentation` (E1), `type-dictionaries` (E7),
-`encodings` (E4), `value-states` (E3), `descriptions` (E5).
+`encodings` (E4), `value-states` (E3), `descriptions` (E5). The plugin has one
+switch for all five, **Settings ▾** › **Additions to Annex A**, off by default:
+on, every conversion it starts writes them and every export of a model as it
+was reads them (docs/export.md).
 
 The texts the additions carry (Documentation, Description, a Value) are taken
 from the NodeSet file, read again: the converter's model reads text of white

@@ -21,7 +21,8 @@ public sealed class ExportWindow : Window
     /// <summary>For <see cref="ExportMode.AnnexAInverse"/>: the model to write back.</summary>
     public string? NamespaceUri { get; private set; }
 
-    public ExportWindow(XElement caexRoot)
+    /// <param name="additions">Settings › Additions to Annex A is on: the inverse reads what the document carries of them.</param>
+    public ExportWindow(XElement caexRoot, bool additions = false)
     {
         Width = 620;
         SizeToContent = SizeToContent.Height;
@@ -34,7 +35,9 @@ public sealed class ExportWindow : Window
         _document.Content = Option(L.T("The document"),
             L.T("Instances, classes and libraries by the rules of the AutomationML/OPC Foundation working group (AML-UA-XSLT). OPC UA models imported by Annex A become AML classes in UA, not the UA nodes they were."));
         _model.Content = Option(L.T("An imported OPC UA model, as it was"),
-            L.T("The types, DataTypes, ReferenceTypes, methods and objects that OPC 10000-83 Annex A put into the document, written back as UA nodes with their NodeIds. Not a standard: the inverse of Annex A. What Annex A leaves out (Documentation, type dictionaries, empty strings) does not come back."));
+            additions
+                ? L.T("The types, DataTypes, ReferenceTypes, methods and objects that OPC 10000-83 Annex A put into the document, written back as UA nodes with their NodeIds. Not a standard: the inverse of Annex A. Additions to Annex A is on: what the document carries of them comes back, what it does not carry does not.")
+                : L.T("The types, DataTypes, ReferenceTypes, methods and objects that OPC 10000-83 Annex A put into the document, written back as UA nodes with their NodeIds. Not a standard: the inverse of Annex A. What Annex A leaves out (Documentation, type dictionaries, empty strings) does not come back."));
         _model.IsEnabled = models.Count > 0;
         _namespaces.IsEnabled = false;
         _model.Checked += (_, __) => _namespaces.IsEnabled = true;

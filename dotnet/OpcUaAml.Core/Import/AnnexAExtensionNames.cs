@@ -40,6 +40,9 @@ public static class AnnexAExtensionNames
     /// <summary>Every name the command line knows, built or planned.</summary>
     public static IReadOnlyList<string> All { get; } = Built.Select(b => b.Name).Concat(Planned).ToList();
 
+    /// <summary>Every addition that is built, as the plugin's switch Additions to Annex A asks for them.</summary>
+    public static AnnexAExtensions Every { get; } = Built.Aggregate(AnnexAExtensions.None, (all, b) => all | b.Value);
+
     /// <summary>
     /// The additions named in <paramref name="values"/>: each value one name or
     /// several separated by commas, case and spaces ignored.

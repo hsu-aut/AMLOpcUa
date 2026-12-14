@@ -314,7 +314,12 @@ uaaml export plant.aml -o fx-ac.xml --annex-a-inverse --namespace http://opcfoun
 Without `--namespace` the document must hold the libraries of exactly one
 namespace besides the UA base model; otherwise the export names the
 candidates. In the plugin, the export dialog offers both modes and lists the
-namespaces.
+namespaces. With **Settings ▾** › **Additions to Annex A** on, the plugin
+converts with all five additions and its exports of a model as it was (the
+second mode of the dialog, **ModelDesign…**) read all five, as far as the
+document records them; a note for each addition asked for and not recorded
+goes into the log, and the status line counts it. Off, which is the default,
+the plugin converts and exports as before.
 
 What does not come back is what Annex A does not carry into AML. The round
 trip measures it node by node (chain C in [roundtrip](roundtrip.md)):

@@ -221,20 +221,33 @@ public partial class OpcUaPlugin
         if (dialog.ShowDialog() != true) return;
         Guard(L.T("Writing the ModelDesign"), () =>
         {
-            var nodeSet = NodeSetExporter.Export(document, new NodeSetExportOptions
-            {
-                Mode = ExportMode.AnnexAInverse,
-                NamespaceUri = uri,
-            });
-            foreach (var note in NodeSetExporter.NotesOf(nodeSet)) PluginLog.Warn("Export: " + note);
+            var nodeSet = ModelOfDocument(document, uri);
+            var notes = NodeSetExporter.NotesOf(nodeSet).Count;
             // Nodes of the models it builds on (DI, Machinery …) are named from their NodeSets.
             var catalog = NodeSetCatalog.Create(KnownNodeSetFolders(_settings.NodeSetFolders, ModelsFolder, CloudCache, OpcfFolder, ServerNodeSetsFolder, ImportedFolder));
             var identifiers = ModelDesignWriter.From(nodeSet, new ModelDesignOptions { Catalog = catalog }).Save(dialog.FileName);
             PluginLog.Info($"ModelDesign of {uri} written to {dialog.FileName}, identifiers to {identifiers ?? "(none)"}.");
-            SetStatus(identifiers != null
+            SetStatus((identifiers != null
                 ? L.T("ModelDesign written to {0}, with {1} beside it. The ModelCompiler turns it into a NodeSet and code.", Path.GetFileName(dialog.FileName), Path.GetFileName(identifiers))
-                : L.T("ModelDesign written to {0}. The ModelCompiler turns it into a NodeSet and code.", Path.GetFileName(dialog.FileName)));
+                : L.T("ModelDesign written to {0}. The ModelCompiler turns it into a NodeSet and code.", Path.GetFileName(dialog.FileName)))
+                + (notes > 0 ? L.T(" {0} note(s) in the log.", notes) : ""));
         });
+    }
+
+    /// <summary>
+    /// The model <paramref name="uri"/> as the document holds it now, by the inverse of Annex A,
+    /// reading the additions to Annex A when they are switched on; its notes go into the log.
+    /// </summary>
+    internal System.Xml.Linq.XDocument ModelOfDocument(CAEXDocument document, string uri)
+    {
+        var nodeSet = NodeSetExporter.Export(document, new NodeSetExportOptions
+        {
+            Mode = ExportMode.AnnexAInverse,
+            NamespaceUri = uri,
+            AnnexAExtensions = AnnexAAdditions,
+        });
+        foreach (var note in NodeSetExporter.NotesOf(nodeSet)) PluginLog.Warn("Export: " + note);
+        return nodeSet;
     }
 
     /// <summary>Whether the file is a ModelDesign rather than a NodeSet.</summary>

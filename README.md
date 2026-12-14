@@ -123,7 +123,9 @@ command line does.
   from servers, the OPC Foundation and the Cloud Library, which grow with
   every fetch. The folder of the imported NodeSet is always searched first. The
   UA base model and DI are built in. The same menu holds "Replace existing
-  libraries", "Save after import" and the debug log. Saving goes through the
+  libraries", "Save after import", "Additions to Annex A" (off by default:
+  imports and exports carry what Annex A has no place for, docs/roundtrip.md)
+  and the debug log. Saving goes through the
   editor's own save command, reached by reflection; when an editor version
   does not have it, the option is switched off with that reason.
 - The list shows the UA namespaces the document holds, with model version and

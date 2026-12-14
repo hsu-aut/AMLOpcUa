@@ -54,6 +54,13 @@ public sealed class PluginSettings
     /// </summary>
     public bool AssistantsReadValues { get; set; }
 
+    /// <summary>
+    /// Convert with the five additions to Annex A and read them back on export (docs/roundtrip.md,
+    /// "Additions to Annex A"). Off for a new installation, and for one updated from 0.5.3, whose
+    /// file has no such key; off, conversions and exports are those of before.
+    /// </summary>
+    public bool AnnexAAdditions { get; set; }
+
     /// <summary>Upper bound on nodes taken in one mirror.</summary>
     public int MirrorMaxNodes { get; set; } = OpcUaAml.Server.MirrorOptions.DefaultMaxNodes;
 

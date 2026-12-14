@@ -572,6 +572,7 @@ NodeSet again does.
 | **ModelCompiler…** | The OPC UA ModelCompiler a ModelDesign is compiled with, chosen when it is not where its installer puts it; the status line says which one is used. |
 | **Replace existing libraries** | Replace OPC UA libraries the document already has on a new import (on by default). An older model never replaces a newer one, and a library that did not change stays as it is. |
 | **Save after import** | Trigger the editor's save command after an import and after **New instance…** (off by default). |
+| **Additions to Annex A** | Convert every NodeSet with the five [additions to Annex A](roundtrip.md#additions-to-annex-a) (Documentation, type dictionaries, encodings, values the AML holds none of, descriptions), and read them back where the plugin writes a model as it was (**Export NodeSet…** in the second mode, **ModelDesign…** in the namespace list). Off by default, also after an update from 0.5.3; off, imports and exports are those of before. The additions keep information Annex A has no place for; other tools that read the AML do not know them. See [Exporting as a NodeSet](#exporting-as-a-nodeset). |
 | **Debug log** | Write detailed lines (DEBUG) to the log. |
 | **Language** | The plugin's language: as Windows, English or Deutsch; from the next start of the editor. |
 | **Forget earlier conversions** | Empty the cache of conversions; the next import converts again. |
@@ -2347,7 +2348,12 @@ dialog "Export as OPC UA NodeSet" offers two modes:
   written back as UA nodes with their NodeIds. Choose the namespace in the list
   below it. This mode is not a standard; it is the inverse of Annex A. What
   Annex A leaves out, such as Documentation and type dictionaries, does not
-  come back.
+  come back, unless **Settings ▾** › **Additions to Annex A** was on when the
+  model was imported and is on when it is exported: then the document carries
+  it and the export reads it back. The export reads only the additions the
+  document records; with the switch on, a model imported without it is
+  written as with the switch off, and a note in the log says so (the status
+  line counts it).
 
   Instances you made with **New instance…** come along with new NodeIds of
   the model, in whatever InstanceHierarchy they are (`OpcUaInstances`,

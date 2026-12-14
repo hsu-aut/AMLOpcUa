@@ -26,9 +26,11 @@ internal static class ConverterProcess
 
     /// <summary>Converts <paramref name="nodeSet"/>, looking for the models it requires in <paramref name="folders"/>.</summary>
     /// <param name="converter">The converter to run; the plugin's own when null.</param>
+    /// <param name="extensions">The additions to Annex A to write (Settings › Additions to Annex A); none by default.</param>
     /// <exception cref="ImportException">The converter is missing, or it reported an error.</exception>
     public static async Task<(ConversionResult Result, IReadOnlyList<string> CatalogNotes)> ConvertAsync(
-        string nodeSet, IEnumerable<string> folders, string? converter = null, CancellationToken token = default)
+        string nodeSet, IEnumerable<string> folders, string? converter = null, CancellationToken token = default,
+        MarkdownProcessor.AnnexAExtensions extensions = MarkdownProcessor.AnnexAExtensions.None)
     {
         converter ??= DefaultLocation;
         if (!File.Exists(converter))
@@ -45,15 +47,7 @@ internal static class ConverterProcess
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
-            start.ArgumentList.Add("convert");
-            start.ArgumentList.Add(nodeSet);
-            foreach (var folder in folders)
-            {
-                start.ArgumentList.Add("--search");
-                start.ArgumentList.Add(folder);
-            }
-            start.ArgumentList.Add("-o");
-            start.ArgumentList.Add(output);
+            foreach (var argument in Arguments(nodeSet, folders, output, extensions)) start.ArgumentList.Add(argument);
 
             using var process = Process.Start(start) ?? throw new ImportException($"The converter did not start ({converter}).");
             var standardOutput = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
@@ -80,6 +74,28 @@ internal static class ConverterProcess
             catch (IOException) { /* a scanner holding the file; the OS cleans temp */ }
             catch (UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>
+    /// The command line of the converter: <c>convert</c>, the NodeSet, the folders, and the
+    /// additions to Annex A only when one is asked for, so that without them it is the one of before.
+    /// </summary>
+    internal static List<string> Arguments(string nodeSet, IEnumerable<string> folders, string output, MarkdownProcessor.AnnexAExtensions extensions)
+    {
+        var arguments = new List<string> { "convert", nodeSet };
+        foreach (var folder in folders)
+        {
+            arguments.Add("--search");
+            arguments.Add(folder);
+        }
+        if (extensions != MarkdownProcessor.AnnexAExtensions.None)
+        {
+            arguments.Add("--annex-a-extension");
+            arguments.Add(AnnexAExtensionNames.Format(extensions));
+        }
+        arguments.Add("-o");
+        arguments.Add(output);
+        return arguments;
     }
 
     /// <summary>What the converter said went wrong ("error: …" on its error output), or how it ended.</summary>
