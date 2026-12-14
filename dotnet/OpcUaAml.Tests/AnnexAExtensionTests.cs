@@ -1382,6 +1382,99 @@ public class AnnexAExtensionTests
         Assert.Contains("loadable", File.ReadAllText(Path.Combine(uaaml.Folder, "on.checks.md")));
     }
 
+    // ── Text of white space only, and xml:space (Opc2Aml patch 0032) ────────
+
+    private const string SpaceUri = "urn:test:white-space";
+
+    /// <summary>
+    /// Documentation and Descriptions of white space only, which the converter's
+    /// model reads as empty, and a Description and a Value on which the file states
+    /// xml:space, beside a Description and a Value of white space only without it.
+    /// </summary>
+    private static string WriteSpaceNodeSet(string folder)
+    {
+        var file = Path.Combine(folder, "WhiteSpace.NodeSet2.xml");
+        static string Property(string id, string name, string space) => $"""
+              <UAVariable NodeId="ns=1;i={id}" BrowseName="1:{name}" ParentNodeId="ns=1;i=1000" DataType="i=12">
+                <DisplayName>{name}</DisplayName>
+                <Description{space}>  </Description>
+                <References>
+                  <Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference>
+                  <Reference ReferenceType="i=40">i=68</Reference>
+                  <Reference ReferenceType="i=37">i=78</Reference>
+                </References>
+                <Value{space}><uax:String>  </uax:String></Value>
+              </UAVariable>
+            """;
+        File.WriteAllText(file, $"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">
+              <NamespaceUris><Uri>{SpaceUri}</Uri></NamespaceUris>
+              <Models><Model ModelUri="{SpaceUri}" Version="1.0.0" PublicationDate="2026-12-14T00:00:00Z">
+                <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.02" PublicationDate="2022-11-01T00:00:00Z" /></Model></Models>
+              <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:PumpType">
+                <DisplayName>PumpType</DisplayName>
+                <Description>  </Description>
+                <Documentation>  </Documentation>
+                <References>
+                  <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6001</Reference>
+                  <Reference ReferenceType="i=46">ns=1;i=6002</Reference>
+                </References>
+              </UAObjectType>
+            {Property("6001", "Name", " xml:space=\"preserve\"")}
+            {Property("6002", "Label", "")}
+            </UANodeSet>
+            """);
+        return file;
+    }
+
+    private const AnnexAExtensions TextAdditions = AnnexAExtensions.Documentation | AnnexAExtensions.ValueStates | AnnexAExtensions.Descriptions;
+
+    /// <summary>The white space test model converted and read back with Documentation, value-states and descriptions.</summary>
+    private static XDocument SpaceRoundTrip()
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName;
+        try
+        {
+            var converted = NodeSetImporter.Convert(WriteSpaceNodeSet(folder), Catalog, TextAdditions);
+            return InverseOf(converted.Document, SpaceUri, TextAdditions);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Documentation_and_Descriptions_of_white_space_only_come_back_with_their_white_space()
+    {
+        var back = SpaceRoundTrip();
+
+        var pump = Node(back, "ns=1;i=1000");
+        Assert.Equal("  ", (string?)pump.Element(Ua + "Documentation"));
+        Assert.Equal("  ", (string?)Assert.Single(pump.Elements(Ua + "Description")));
+        foreach (var id in new[] { "ns=1;i=6001", "ns=1;i=6002" })
+            Assert.Equal("  ", (string?)Assert.Single(Node(back, id).Elements(Ua + "Description")));
+        AssertLoads(back);
+    }
+
+    [Fact]
+    public void An_xml_space_the_file_states_on_a_Description_or_a_Value_stays_and_no_other_is_added()
+    {
+        var back = SpaceRoundTrip();
+
+        XAttribute? Space(XElement? e) => e?.Attribute(XNamespace.Xml + "space");
+        var stated = Node(back, "ns=1;i=6001");
+        Assert.Equal("preserve", (string?)Space(stated.Element(Ua + "Description")));
+        Assert.Equal("preserve", (string?)Space(stated.Element(Ua + "Value")));
+        Assert.Equal("  ", stated.Element(Ua + "Value")!.Value);
+        var unstated = Node(back, "ns=1;i=6002");
+        Assert.Null(Space(unstated.Element(Ua + "Description")));
+        Assert.Null(Space(unstated.Element(Ua + "Value")));
+        Assert.Equal("  ", unstated.Element(Ua + "Value")!.Value);
+        Assert.Null(Space(Node(back, "ns=1;i=1000").Element(Ua + "Description")));
+    }
+
     // ── The record of the additions a document carries (Opc2Aml patch 0031) ─
 
     /// <summary>The additions an element's OpcUaModelInfo records as written, by the names of the enum.</summary>

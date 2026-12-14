@@ -252,6 +252,16 @@ reads what it read before. The switch is repeatable and takes names separated
 by commas. Built: `documentation` (E1), `type-dictionaries` (E7),
 `encodings` (E4), `value-states` (E3), `descriptions` (E5).
 
+The texts the additions carry (Documentation, Description, a Value) are taken
+from the NodeSet file, read again: the converter's model reads text of white
+space only as empty. Aml.Engine drops such text when it reads the AML, so the
+carrier that holds it gets `xml:space="preserve"`, which the elements below it
+inherit; the copied elements keep the attributes the file states on them,
+`xml:space` too, and no other, and the inverse writes them back so (patch
+0032). The AML is written indented, and inside such a carrier the indentation
+is read back as text; a value holds text or elements, never both, so the
+inverse drops white space beside the elements of a carried Value.
+
 The carrier is CAEX `AdditionalInformation`, the one element of CAEX 3.0 whose
 content the schema leaves open (it has no type, so any content is valid). Every
 element Annex A derives from a node gets one, found as the inverse finds a node:
@@ -369,7 +379,7 @@ of a node holds none of the node's Value (no text other than white space, no
 text below its fields, items or locale, and an empty Value element only where
 the file's value has text of white space only), the `OpcUaNodeInfo` of the
 element gets the child `Value`: the Value element as the NodeSet file states
-it, with `xml:space="preserve"` when it holds text of white space only, and
+it, with `xml:space="preserve"` on the child `Value` when it holds text of white space only, and
 the file's namespace table before it when the value names a namespace by index
 (a NodeId of a matrix, a QualifiedName). A node without a Value, and an
 element whose attribute holds the value, carry nothing.
@@ -408,7 +418,8 @@ place for the descriptions of option set bits (A.3.6). So where the
 Description an element holds, read with its locales, is not the node's, the
 `OpcUaNodeInfo` of the element gets the child `Descriptions`: the node's
 Description elements as the NodeSet file states them, with their locales,
-none for a node without one. On the AttributeType of a DataType it also holds
+none for a node without one; a text of white space only, which the AML never
+holds, is always carried. On the AttributeType of a DataType it also holds
 a `Field` with the Description elements of each field whose description the
 AML does not hold. It is written on the element whose attributes stand for
 the node, not on the RoleClass of an interface or the inverse InterfaceClass
@@ -460,7 +471,7 @@ export adds a note (`uaaml export` prints it on stderr). So
 AML from another tool, gives the plain result instead of dropping the
 Descriptions of AttributeTypes and the Values the AML holds.
 
-The writer is Opc2Aml patches 0026 to 0031 (third_party/Opc2Aml/UPSTREAM.md);
+The writer is Opc2Aml patches 0026 to 0032 (third_party/Opc2Aml/UPSTREAM.md);
 the reader is `AnnexAInverse` (`Recorded` for which additions to read, `Extend` for an element of a node,
 `ExtendValue` for the Value of a Variable, `ExtendDescriptions` and
 `ExtendFields` for the Descriptions, `ExtendModel` for a model); the names are `AnnexAExtensionNames`. The

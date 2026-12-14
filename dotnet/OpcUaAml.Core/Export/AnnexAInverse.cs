@@ -874,14 +874,13 @@ public static partial class AnnexAInverse
             }
         }
 
-        /// <summary>The Description elements of a carrier as the NodeSet file stated them.</summary>
+        /// <summary>
+        /// The Description elements of a carrier as the NodeSet file stated them, with the
+        /// attributes it stated, xml:space too; the converter puts the xml:space that keeps
+        /// text of white space only through Aml.Engine on the carrier (Opc2Aml patch 0032).
+        /// </summary>
         private static IEnumerable<XElement> CarriedDescriptions(XElement carried) =>
-            carried.Elements(Ua + "Description").Select(d =>
-            {
-                var copy = new XElement(d);
-                copy.Attribute(XNamespace.Xml + "space")?.Remove();
-                return copy;
-            }).ToList();
+            carried.Elements(Ua + "Description").Select(d => new XElement(d)).ToList();
 
         /// <summary>
         /// E3 (value-states): where the Value attribute of an element holds none
@@ -901,14 +900,29 @@ public static partial class AnnexAInverse
             if (carried?.Element(Ua + "Value") is { } value)
             {
                 node.Elements(Ua + "Value").Remove();
-                var copy = new XElement(value);
-                copy.Attribute(XNamespace.Xml + "space")?.Remove();
+                // With the attributes the file stated on it; the converter's xml:space is on the carrier (patch 0032).
+                var copy = WithoutIndentation(new XElement(value));
                 var table = new List<string> { UaUri };
                 table.AddRange(carried.Element(Ua + "NamespaceUris")?.Elements(Ua + "Uri").Select(u => u.Value.Trim()) ?? Enumerable.Empty<string>());
                 Reindex(copy, table);
                 node.Add(copy);
             }
             else if (!HoldsValue(Attr(e, "Value"))) node.Elements(Ua + "Value").Remove();
+        }
+
+        /// <summary>
+        /// A carried Value without the white space between its elements. The converter puts
+        /// xml:space="preserve" on a carrier whose text of white space only must survive
+        /// Aml.Engine, the AML is written indented, and so the indentation inside the carrier is
+        /// read back as text. A value of OPC UA holds text or elements, never both: white space
+        /// beside elements is no part of it.
+        /// </summary>
+        private static XElement WithoutIndentation(XElement value)
+        {
+            foreach (var text in value.DescendantNodes().OfType<XText>()
+                         .Where(t => t.Parent is { HasElements: true } && string.IsNullOrWhiteSpace(t.Value)).ToList())
+                text.Remove();
+            return value;
         }
 
         /// <summary>

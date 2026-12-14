@@ -55,6 +55,11 @@ minor versions.
   dropped the Descriptions of AttributeTypes and Values the AML holds.
 - A test holds the default conversion (no addition) byte for byte to the one
   of commit 59413ee, before the additions, for four small NodeSets.
+- A Documentation or Description of white space only keeps its white space
+  through the additions: the converter took it from its model, which reads such
+  text as empty, and now takes it from the NodeSet file (patch 0032). An
+  `xml:space` the file states on a Description or Value comes back from the
+  inverse, which no longer removes it and adds none.
 
 ## [0.6.0] - 2026-12-04
 
