@@ -1372,4 +1372,34 @@ public class AnnexAExtensionTests
         Assert.Matches(@"DataType definitions kept \(per field\) (\d+)/\1", on.Out);
         Assert.Contains("loadable", File.ReadAllText(Path.Combine(uaaml.Folder, "on.checks.md")));
     }
+
+    // ── The record of the additions a document carries (Opc2Aml patch 0031) ─
+
+    /// <summary>The additions an element's OpcUaModelInfo records as written, by the names of the enum.</summary>
+    private static List<string> RecordedOn(XElement holder) =>
+        holder.Elements(holder.Name.Namespace + "AdditionalInformation").Elements(Info + "OpcUaModelInfo").Elements(Info + "Extensions")
+            .SelectMany(e => e.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToList();
+
+    private static XElement TopElement(CAEXDocument document, string name) =>
+        document.CAEXFile.Node.Elements().Single(l => (string?)l.Attribute("Name") == name);
+
+    [Fact]
+    public void The_converter_records_the_additions_it_wrote_on_the_library_of_each_model_and_on_its_instance_hierarchy()
+    {
+        var extended = ConvertDescriptions(AnnexAExtensions.ValueStates | AnnexAExtensions.Descriptions);
+
+        // On the library of each model that has one (the AttributeTypeLib first), in the order of the enum.
+        Assert.Equal(new[] { "ValueStates", "Descriptions" }, RecordedOn(TopElement(extended.Document, "ATL_" + DescriptionUri)));
+        Assert.Equal(new[] { "ValueStates", "Descriptions" }, RecordedOn(TopElement(extended.Document, "ATL_http://opcfoundation.org/UA/")));
+        Assert.Empty(RecordedOn(TopElement(extended.Document, "SUC_" + DescriptionUri)));
+        // On the instance hierarchy the converter writes, for the instances of a model without a library.
+        Assert.Equal(new[] { "ValueStates", "Descriptions" }, RecordedOn(TopElement(extended.Document, "OPC UA Instance Hierarchy")));
+        Assert.True(extended.Document.Validate(out var messages), string.Join("\n", messages ?? Array.Empty<string>()));
+
+        // With the type dictionaries the library holds one OpcUaModelInfo: the record first, the dictionaries after it.
+        var dictionaries = ConvertDictionaries(AnnexAExtensions.Documentation | AnnexAExtensions.TypeDictionaries);
+        var info = Assert.Single(ModelInfoOf(dictionaries.Document, DictionaryUri));
+        Assert.Equal(new[] { "Extensions", "TypeDictionaries" }, info.Elements().Select(e => e.Name.LocalName));
+        Assert.Equal("Documentation TypeDictionaries", (string?)info.Element(Info + "Extensions"));
+    }
 }

@@ -471,6 +471,8 @@ namespace MarkdownProcessor
             if( Extensions != AnnexAExtensions.None )
             {
                 AddNodeInformation();
+                // AMLOpcUa patch 0031: which additions the document carries.
+                RecordExtensions();
             }
 
             // Patch 0010: the result is a plain AML file, not an .amlx
@@ -6105,6 +6107,55 @@ namespace MarkdownProcessor
         {
             return left.Count == right.Count &&
                    left.Zip( right, ( a, b ) => string.Equals( a.Key, b.Key, StringComparison.Ordinal ) && string.Equals( a.Value, b.Value, StringComparison.Ordinal ) ).All( x => x );
+        }
+
+        #endregion
+
+        #region AMLOpcUa patch 0031: the record of the additions written
+
+        // A reader cannot tell from the carriers alone which additions were
+        // switched on: no carrier means "the AML holds it" with an addition on,
+        // and "not carried" with it off or in AML another tool wrote. So the
+        // document names the additions it was written with, in an element
+        // Extensions of OpcUaModelInfo (NodeInfoNamespace): the names of the
+        // enum, separated by spaces, in its order. It goes where the inverse
+        // looks for a namespace, on the library of each model (ModelLibrary,
+        // as the type dictionaries of patch 0027; into the OpcUaModelInfo there
+        // when it has one, before its other children), and on each instance
+        // hierarchy Opc2Aml wrote, for the instances of a model without a
+        // library (a dictionary such as IRDI). Written only when an addition
+        // is on, so the plain result stays as it was.
+
+        private void RecordExtensions()
+        {
+            System.Xml.Linq.XNamespace ns = NodeInfoNamespace;
+            string names = string.Join( " ", Enum.GetValues( typeof( AnnexAExtensions ) ).Cast<AnnexAExtensions>()
+                .Where( e => e != AnnexAExtensions.None && ( Extensions & e ) == e )
+                .Select( e => e.ToString() ) );
+            List<System.Xml.Linq.XElement> holders = new List<System.Xml.Linq.XElement>();
+            foreach( ModelInfo model in m_modelManager.Models.Values )
+            {
+                System.Xml.Linq.XElement library = ModelLibrary( model.NamespaceUri );
+                if( library != null && !holders.Contains( library ) )
+                {
+                    holders.Add( library );
+                }
+            }
+            holders.AddRange( m_cAEXDocument.CAEXFile.Node.Elements( defaultNS + "InstanceHierarchy" ) );
+            foreach( System.Xml.Linq.XElement holder in holders )
+            {
+                System.Xml.Linq.XElement record = new System.Xml.Linq.XElement( ns + "Extensions", names );
+                System.Xml.Linq.XElement info = holder.Elements( defaultNS + "AdditionalInformation" ).Elements( ns + "OpcUaModelInfo" ).FirstOrDefault();
+                if( info != null )
+                {
+                    info.AddFirst( record );
+                }
+                else
+                {
+                    AddAfterHeader( holder, new System.Xml.Linq.XElement( defaultNS + "AdditionalInformation",
+                        new System.Xml.Linq.XElement( ns + "OpcUaModelInfo", record ) ) );
+                }
+            }
         }
 
         #endregion
