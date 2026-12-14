@@ -308,6 +308,11 @@ public class AnnexAExtensionTests
         var back = await uaaml.RunAsync("export", In("extended.aml"), "--annex-a-inverse", "--annex-a-extension", "documentation", "-o", In("back.xml"));
         Assert.Equal(0, back.Exit);
         Assert.Equal(Documented.Count, XDocument.Load(In("back.xml")).Root!.Descendants(Ua + "Documentation").Count());
+        // A document converted without the addition: read as without the switch, and the export says so.
+        var notCarried = await uaaml.RunAsync("export", In("plain.aml"), "--annex-a-inverse", "--annex-a-extension", "documentation", "-o", In("plain-back.xml"));
+        Assert.Equal(0, notCarried.Exit);
+        Assert.Matches("note: [^\n]*documentation", notCarried.Error);
+        Assert.Empty(XDocument.Load(In("plain-back.xml")).Root!.Descendants(Ua + "Documentation"));
         // The AML-UA-XSLT rules have no use for it: the switch belongs to the inverse.
         Assert.NotEqual(0, (await uaaml.RunAsync("export", In("extended.aml"), "--annex-a-extension", "documentation", "-o", In("xslt.xml"))).Exit);
 
@@ -1383,6 +1388,39 @@ public class AnnexAExtensionTests
     private static XElement TopElement(CAEXDocument document, string name) =>
         document.CAEXFile.Node.Elements().Single(l => (string?)l.Attribute("Name") == name);
 
+    private static XDocument InverseOf(CAEXDocument document, string uri, AnnexAExtensions extensions) =>
+        NodeSetExporter.Export(document, new NodeSetExportOptions
+        {
+            Mode = ExportMode.AnnexAInverse, NamespaceUri = uri, AnnexAExtensions = extensions,
+        });
+
+    /// <summary>The note of the inverse on additions asked for that the document does not record.</summary>
+    private static bool NotRecorded(string note) => note.Contains("not recorded", StringComparison.Ordinal);
+
+    private const string InstancesOnlyUri = "urn:test:instances-only";
+
+    /// <summary>A model of instances only, as the IRDI dictionary is: Annex A gives it no library.</summary>
+    private static string WriteInstancesOnlyNodeSet(string folder)
+    {
+        var file = Path.Combine(folder, "InstancesOnly.NodeSet2.xml");
+        File.WriteAllText(file, $"""
+            <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+              <NamespaceUris><Uri>{InstancesOnlyUri}</Uri></NamespaceUris>
+              <Models><Model ModelUri="{InstancesOnlyUri}" Version="1.0.0" PublicationDate="2026-12-14T00:00:00Z">
+                <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.02" PublicationDate="2022-11-01T00:00:00Z" /></Model></Models>
+              <UAObject NodeId="ns=1;i=5001" BrowseName="1:Station">
+                <DisplayName>Station</DisplayName>
+                <Documentation>https://example.org/plant/Station</Documentation>
+                <References>
+                  <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+                  <Reference ReferenceType="i=40">i=58</Reference>
+                </References>
+              </UAObject>
+            </UANodeSet>
+            """);
+        return file;
+    }
+
     [Fact]
     public void The_converter_records_the_additions_it_wrote_on_the_library_of_each_model_and_on_its_instance_hierarchy()
     {
@@ -1401,5 +1439,81 @@ public class AnnexAExtensionTests
         var info = Assert.Single(ModelInfoOf(dictionaries.Document, DictionaryUri));
         Assert.Equal(new[] { "Extensions", "TypeDictionaries" }, info.Elements().Select(e => e.Name.LocalName));
         Assert.Equal("Documentation TypeDictionaries", (string?)info.Element(Info + "Extensions"));
+    }
+
+    [Fact]
+    public void Additions_asked_for_that_a_plain_document_does_not_carry_are_read_as_switched_off_with_a_note()
+    {
+        const AnnexAExtensions asked = AnnexAExtensions.Descriptions | AnnexAExtensions.ValueStates;
+
+        // Descriptions: on an AttributeType the switch would take the Description from the carrier only.
+        var plain = ConvertDescriptions(AnnexAExtensions.None);
+        var off = InverseDescriptions(plain, AnnexAExtensions.None);
+        var on = InverseDescriptions(plain, asked);
+        Assert.Empty(new NodeSetComparer().Compare(off, on));
+        var note = Assert.Single(NodeSetExporter.NotesOf(on), NotRecorded);
+        Assert.Contains("value-states", note);
+        Assert.Contains("descriptions", note);
+        Assert.Contains(DescriptionUri, note);
+        Assert.DoesNotContain(NodeSetExporter.NotesOf(off), NotRecorded);
+
+        // Value-states: the switch would drop what the bits of an option set holding nothing are read as.
+        var plainValues = ConvertValues(AnnexAExtensions.None);
+        var onValues = InverseValues(plainValues, asked);
+        Assert.Empty(new NodeSetComparer().Compare(InverseValues(plainValues, AnnexAExtensions.None), onValues));
+        Assert.Contains("value-states", Assert.Single(NodeSetExporter.NotesOf(onValues), NotRecorded));
+    }
+
+    [Fact]
+    public void Carriers_without_the_record_are_not_read()
+    {
+        // AML another tool wrote, or carriers copied into a document without the record: read as plain Annex A.
+        var extended = ConvertDescriptions(AnnexAExtensions.Descriptions);
+        var copy = CAEXDocument.LoadFromString(extended.Document.XDocument.ToString());
+        copy.XDocument.Descendants(Info + "Extensions").Remove();
+        Assert.NotEmpty(copy.XDocument.Descendants(Info + "Descriptions"));
+
+        var on = InverseOf(copy, DescriptionUri, AnnexAExtensions.Descriptions);
+        Assert.Empty(new NodeSetComparer().Compare(InverseOf(copy, DescriptionUri, AnnexAExtensions.None), on));
+        Assert.Contains(": descriptions", Assert.Single(NodeSetExporter.NotesOf(on), NotRecorded));
+    }
+
+    [Fact]
+    public void Only_the_additions_the_document_records_are_read()
+    {
+        var documented = ConvertDescriptions(AnnexAExtensions.Documentation);
+
+        var back = InverseDescriptions(documented, AnnexAExtensions.Documentation | AnnexAExtensions.Descriptions);
+        Assert.Empty(new NodeSetComparer().Compare(InverseDescriptions(documented, AnnexAExtensions.Documentation), back));
+        var note = Assert.Single(NodeSetExporter.NotesOf(back), NotRecorded);
+        Assert.Contains(": descriptions", note);
+        Assert.DoesNotContain("documentation", note);
+        // What the document records and the inverse is asked for is no note.
+        Assert.DoesNotContain(NodeSetExporter.NotesOf(InverseDescriptions(documented, AnnexAExtensions.Documentation)), NotRecorded);
+    }
+
+    [Fact]
+    public void A_model_of_instances_only_carries_its_additions_through_the_record_on_the_instance_hierarchy()
+    {
+        var folder = Directory.CreateTempSubdirectory("opcuaaml-extension-").FullName;
+        ConversionResult extended, plain;
+        try
+        {
+            extended = NodeSetImporter.Convert(WriteInstancesOnlyNodeSet(folder), Catalog, AnnexAExtensions.Documentation);
+            plain = NodeSetImporter.Convert(WriteInstancesOnlyNodeSet(folder), Catalog, AnnexAExtensions.None);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        Assert.DoesNotContain(extended.Document.CAEXFile.Node.Elements(), l => ((string?)l.Attribute("Name"))?.EndsWith("_" + InstancesOnlyUri, StringComparison.Ordinal) == true);
+
+        var back = InverseOf(extended.Document, InstancesOnlyUri, AnnexAExtensions.Documentation);
+        Assert.Equal("https://example.org/plant/Station", (string?)Node(back, "ns=1;i=5001").Element(Ua + "Documentation"));
+        Assert.DoesNotContain(NodeSetExporter.NotesOf(back), NotRecorded);
+
+        var notCarried = InverseOf(plain.Document, InstancesOnlyUri, AnnexAExtensions.Documentation);
+        Assert.Null(Node(notCarried, "ns=1;i=5001").Element(Ua + "Documentation"));
+        Assert.Contains("documentation", Assert.Single(NodeSetExporter.NotesOf(notCarried), NotRecorded));
     }
 }

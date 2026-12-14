@@ -46,6 +46,13 @@ minor versions.
   Description comes from the carrier only. No addition is planned any more.
 - A type dictionary written as a CDATA section between white space
   (MTConnect) keeps that white space through the AML (patch 0027).
+- A converted document records which additions it was written with (an
+  element `Extensions` of `OpcUaModelInfo` on the library of each model and on
+  the instance hierarchy, Opc2Aml patch 0031). The inverse reads only the
+  additions the document records; one asked for but not recorded is read as
+  switched off, with a note. Without this, `--annex-a-extension
+  descriptions,value-states` on a plain conversion or on AML from another tool
+  dropped the Descriptions of AttributeTypes and Values the AML holds.
 
 ## [0.6.0] - 2026-12-04
 

@@ -433,8 +433,35 @@ them. With the switch on, a DataType's Description comes from the carrier
 only, and an element without one holds the node's: a carrier without
 Description elements means the node has none.
 
-The writer is Opc2Aml patches 0026 to 0030 (third_party/Opc2Aml/UPSTREAM.md);
-the reader is `AnnexAInverse` (`Extend` for an element of a node,
+The document records which additions it was written with, since the
+carriers alone do not tell: with an addition on, an element without a carrier
+holds what the addition would carry; off, or in AML another tool wrote, nothing
+was carried. The library of each model (where the type dictionaries go) and
+each instance hierarchy the converter writes get an element `Extensions` in
+`OpcUaModelInfo` with the names of the additions (Opc2Aml patch 0031), written
+only when one is on:
+
+```xml
+<AttributeTypeLib Name="ATL_urn:test:descriptions">
+  ...
+  <AdditionalInformation>
+    <OpcUaModelInfo xmlns="https://github.com/hsu-aut/AMLOpcUa/AnnexAExtensions/1.0">
+      <Extensions>ValueStates Descriptions</Extensions>
+    </OpcUaModelInfo>
+  </AdditionalInformation>
+```
+
+The inverse reads an addition only where the document records it: on a
+library of the namespace, or, for a model of instances only, which has no
+library (IRDI), on every instance hierarchy of the document. An addition asked
+for that the document does not record is read as with the switch off, and the
+export adds a note (`uaaml export` prints it on stderr). So
+`--annex-a-extension descriptions,value-states` on a plain conversion, or on
+AML from another tool, gives the plain result instead of dropping the
+Descriptions of AttributeTypes and the Values the AML holds.
+
+The writer is Opc2Aml patches 0026 to 0031 (third_party/Opc2Aml/UPSTREAM.md);
+the reader is `AnnexAInverse` (`Recorded` for which additions to read, `Extend` for an element of a node,
 `ExtendValue` for the Value of a Variable, `ExtendDescriptions` and
 `ExtendFields` for the Descriptions, `ExtendModel` for a model); the names are `AnnexAExtensionNames`. The
 conversion cache keeps a conversion with additions apart from the plain one.

@@ -36,6 +36,10 @@ Options:
 - `Mode`: `AmlUaXslt` (the default, everything on this page) or
   `AnnexAInverse`, a second mode that is not a standard (see "Second mode").
 - `NamespaceUri`: for `AnnexAInverse`, the model to write back.
+- `AnnexAExtensions`: for `AnnexAInverse`, the additions to Annex A to read
+  back ([round trip](roundtrip.md), "Additions to Annex A"). Only those the
+  document records as written are read; one it does not record is read as
+  switched off, and a note says so (`NodeSetExporter.NotesOf`).
 
 ## Namespaces and NodeIds
 

@@ -55,7 +55,9 @@ public sealed class AnnexAInverseOptions
     /// <summary>
     /// The optional additions to Annex A to read back (OpcUaAml.Import.AnnexAExtensionNames),
     /// where the document carries them; none by default, which reads the
-    /// document as plain Annex A.
+    /// document as plain Annex A. Only the additions the document records as
+    /// written (Opc2Aml patch 0031) are read; one it does not record is read as
+    /// switched off, with a note (NodeSetExporter.NotesOf).
     /// </summary>
     public MarkdownProcessor.AnnexAExtensions Extensions { get; init; }
 }
@@ -286,6 +288,8 @@ public static partial class AnnexAInverse
         private readonly HashSet<string> _used = new(StringComparer.Ordinal);
         private readonly Dictionary<string, UaNodeAddress> _xmlEncoding = new(StringComparer.Ordinal);
         private readonly List<string> _notes = new();
+        /// <summary>The additions to read: those asked for that the document records (<see cref="Recorded"/>).</summary>
+        private readonly MarkdownProcessor.AnnexAExtensions _extensions;
         /// <summary>The fragments of the encodings the DataTypes carry (E4), in the order the DataTypes are written.</summary>
         private readonly List<XElement> _carriedEncodings = new();
         private Dictionary<string, string>? _aliasNames;
@@ -303,6 +307,46 @@ public static partial class AnnexAInverse
             _table.Add(_ns);
             foreach (var lib in root.Elements().Where(e => e.Name.LocalName.EndsWith("Lib", StringComparison.Ordinal)))
                 Index(lib, Name(lib), lib);
+            _extensions = Recorded(options.Extensions);
+        }
+
+        /// <summary>
+        /// The additions asked for that the document records as written for the
+        /// namespace (Opc2Aml patch 0031: an element Extensions of OpcUaModelInfo):
+        /// on a library of the namespace, or, for a namespace without a library (a
+        /// model of instances only), on every instance hierarchy. Without the record
+        /// a missing carrier cannot be told from one never written (a plain
+        /// conversion, AML another tool wrote), and an addition switched on would
+        /// drop what the AML holds. So an addition asked for but not recorded is
+        /// read as with the switch off, and a note says so.
+        /// </summary>
+        private MarkdownProcessor.AnnexAExtensions Recorded(MarkdownProcessor.AnnexAExtensions asked)
+        {
+            if (asked == MarkdownProcessor.AnnexAExtensions.None) return asked;
+            var libraries = new[] { "ATL_", "SUC_", "ICL_", "RCL_" }
+                .SelectMany(prefix => _root.Elements().Where(l => Name(l) == prefix + _ns)).ToList();
+            var hierarchies = _root.Elements(_caex + "InstanceHierarchy").ToList();
+            var recorded = libraries.Count > 0
+                ? libraries.Aggregate(MarkdownProcessor.AnnexAExtensions.None, (r, l) => r | RecordOn(l))
+                : hierarchies.Count > 0
+                    ? hierarchies.Aggregate((MarkdownProcessor.AnnexAExtensions)~0, (r, h) => r & RecordOn(h))
+                    : MarkdownProcessor.AnnexAExtensions.None;
+            var missing = asked & ~recorded;
+            if (missing != MarkdownProcessor.AnnexAExtensions.None)
+                _notes.Add($"Additions to Annex A not recorded in the document for '{_ns}': {OpcUaAml.Import.AnnexAExtensionNames.Format(missing)}. "
+                           + "Read as without them; the converter records the additions it writes (uaaml convert --annex-a-extension).");
+            return asked & recorded;
+        }
+
+        /// <summary>The additions the OpcUaModelInfo of a library or instance hierarchy records, by the names of the enum.</summary>
+        private MarkdownProcessor.AnnexAExtensions RecordOn(XElement holder)
+        {
+            var result = MarkdownProcessor.AnnexAExtensions.None;
+            foreach (var name in holder.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaModelInfo").Elements(NodeInfo + "Extensions")
+                         .SelectMany(e => e.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+                if (name.All(char.IsAsciiLetter) && Enum.TryParse<MarkdownProcessor.AnnexAExtensions>(name, out var value))
+                    result |= value;
+            return result;
         }
 
         // ── index of the document's classes by path ────────────────────────
@@ -780,12 +824,12 @@ public static partial class AnnexAInverse
         /// </summary>
         private void Extend(XElement node, XElement e)
         {
-            if (_options.Extensions == MarkdownProcessor.AnnexAExtensions.None) return;
+            if (_extensions == MarkdownProcessor.AnnexAExtensions.None) return;
             var info = e.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaNodeInfo").FirstOrDefault();
             ExtendDescriptions(node, e, info);
             if (info == null) return;
             // E1: the Documentation, before the References as UANodeSet.xsd orders a node's elements.
-            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Documentation) != 0
+            if ((_extensions & MarkdownProcessor.AnnexAExtensions.Documentation) != 0
                 && info.Element(NodeInfo + "Documentation") is { } documentation && node.Element(Ua + "Documentation") == null)
                 node.Element(Ua + "References")!.AddBeforeSelf(new XElement(Ua + "Documentation", documentation.Value));
         }
@@ -803,7 +847,7 @@ public static partial class AnnexAInverse
         /// </summary>
         private void ExtendDescriptions(XElement node, XElement e, XElement? info)
         {
-            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Descriptions) == 0) return;
+            if ((_extensions & MarkdownProcessor.AnnexAExtensions.Descriptions) == 0) return;
             var carried = info?.Element(NodeInfo + "Descriptions");
             if (carried == null && e.Name.LocalName != "AttributeType") return;
             node.Elements(Ua + "Description").Remove();
@@ -817,7 +861,7 @@ public static partial class AnnexAInverse
         /// </summary>
         private void ExtendFields(XElement definition, XElement dt)
         {
-            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Descriptions) == 0) return;
+            if ((_extensions & MarkdownProcessor.AnnexAExtensions.Descriptions) == 0) return;
             var carried = dt.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaNodeInfo").Elements(NodeInfo + "Descriptions").FirstOrDefault();
             foreach (var f in carried?.Elements(NodeInfo + "Field") ?? Enumerable.Empty<XElement>())
             {
@@ -852,7 +896,7 @@ public static partial class AnnexAInverse
         /// </summary>
         private void ExtendValue(XElement node, XElement e)
         {
-            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.ValueStates) == 0) return;
+            if ((_extensions & MarkdownProcessor.AnnexAExtensions.ValueStates) == 0) return;
             var carried = e.Elements(_caex + "AdditionalInformation").Elements(NodeInfo + "OpcUaNodeInfo").Elements(NodeInfo + "Value").FirstOrDefault();
             if (carried?.Element(Ua + "Value") is { } value)
             {
@@ -887,7 +931,7 @@ public static partial class AnnexAInverse
         private List<(UaNodeAddress Id, string Name)> CarriedEncodings(XElement dt)
         {
             var result = new List<(UaNodeAddress, string)>();
-            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Encodings) == 0) return result;
+            if ((_extensions & MarkdownProcessor.AnnexAExtensions.Encodings) == 0) return result;
             foreach (var fragment in EncodingFragments(dt))
             {
                 _carriedEncodings.Add(fragment);
@@ -920,12 +964,12 @@ public static partial class AnnexAInverse
         /// <summary>Every fragment of the namespace that an addition switched on carries.</summary>
         private IEnumerable<XElement> CarriedFragments()
         {
-            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.Encodings) != 0)
+            if ((_extensions & MarkdownProcessor.AnnexAExtensions.Encodings) != 0)
                 foreach (var atl in _root.Elements(_caex + "AttributeTypeLib").Where(l => Name(l) == "ATL_" + _ns))
                     foreach (var dt in atl.Descendants(_caex + "AttributeType"))
                         foreach (var fragment in EncodingFragments(dt))
                             yield return fragment;
-            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.TypeDictionaries) != 0 && TypeDictionaryFragment() is { } dictionaries)
+            if ((_extensions & MarkdownProcessor.AnnexAExtensions.TypeDictionaries) != 0 && TypeDictionaryFragment() is { } dictionaries)
                 yield return dictionaries;
         }
 
@@ -956,7 +1000,7 @@ public static partial class AnnexAInverse
         private void ExtendModel()
         {
             var fragments = new List<XElement>(_carriedEncodings);
-            if ((_options.Extensions & MarkdownProcessor.AnnexAExtensions.TypeDictionaries) != 0 && TypeDictionaryFragment() is { } dictionaries)
+            if ((_extensions & MarkdownProcessor.AnnexAExtensions.TypeDictionaries) != 0 && TypeDictionaryFragment() is { } dictionaries)
                 fragments.Add(dictionaries);
             if (fragments.Count == 0) return;
             bool Take(UaNodeAddress id) => id.NamespaceUri == _ns && !_nodes.ContainsKey(id.ToString());

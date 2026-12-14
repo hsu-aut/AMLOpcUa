@@ -9,7 +9,8 @@
 // into the AdditionalInformation of the model's library the same way, in an
 // element OpcUaModelInfo. A reader that does not know an addition passes it by.
 // The converter (Opc2Aml, patch 0026 and later) writes an addition only when
-// it is switched on, and the inverse reads it only then; off, both do what
+// it is switched on, and records which it wrote (patch 0031); the inverse reads
+// it only then, and only where the document records it; off, both do what
 // they did before. The names are the ones the command line takes. Planned
 // additions are named here already, so the command line can say they are not
 // built yet instead of calling them unknown.
