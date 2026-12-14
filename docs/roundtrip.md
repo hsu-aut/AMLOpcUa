@@ -465,7 +465,8 @@ the reader is `AnnexAInverse` (`Recorded` for which additions to read, `Extend` 
 `ExtendValue` for the Value of a Variable, `ExtendDescriptions` and
 `ExtendFields` for the Descriptions, `ExtendModel` for a model); the names are `AnnexAExtensionNames`. The
 conversion cache keeps a conversion with additions apart from the plain one.
-Tests: `AnnexAExtensionTests`.
+Tests: `AnnexAExtensionTests`; `DefaultConversionIdentityTests` holds a default
+conversion byte for byte to the one before the additions (commit `59413ee`).
 
 #### Corpus of NodeSets
 

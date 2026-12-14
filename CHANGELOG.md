@@ -53,6 +53,8 @@ minor versions.
   switched off, with a note. Without this, `--annex-a-extension
   descriptions,value-states` on a plain conversion or on AML from another tool
   dropped the Descriptions of AttributeTypes and Values the AML holds.
+- A test holds the default conversion (no addition) byte for byte to the one
+  of commit 59413ee, before the additions, for four small NodeSets.
 
 ## [0.6.0] - 2026-12-04
 

@@ -246,6 +246,10 @@ public class AnnexAExtensionTests
         Assert.NotEqual(ConversionCache.Key(info, Catalog, AnnexAExtensions.TypeDictionaries), ConversionCache.Key(info, Catalog, AnnexAExtensions.Encodings));
         Assert.NotEqual(plain, ConversionCache.Key(info, Catalog, AnnexAExtensions.ValueStates));
         Assert.NotEqual(ConversionCache.Key(info, Catalog, AnnexAExtensions.Encodings), ConversionCache.Key(info, Catalog, AnnexAExtensions.ValueStates));
+        Assert.NotEqual(plain, ConversionCache.Key(info, Catalog, AnnexAExtensions.Descriptions));
+        Assert.NotEqual(ConversionCache.Key(info, Catalog, AnnexAExtensions.ValueStates), ConversionCache.Key(info, Catalog, AnnexAExtensions.Descriptions));
+        Assert.NotEqual(ConversionCache.Key(info, Catalog, AnnexAExtensions.ValueStates),
+            ConversionCache.Key(info, Catalog, AnnexAExtensions.ValueStates | AnnexAExtensions.Descriptions));
     }
 
     [Theory]
