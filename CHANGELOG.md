@@ -7,60 +7,6 @@ minor versions.
 
 ## [Unreleased]
 
-### Added
-
-- `--annex-a-extension <name>` for `uaaml convert`, `uaaml export --annex-a-inverse`
-  and `uaaml roundtrip --inverse`: optional additions to Annex A for what it has
-  no place for, carried in the CAEX `AdditionalInformation` of each element of a
-  node, so that a reader that does not know them reads the document as before.
-  Off by default; off, the conversion is the same as before. First addition:
-  `documentation`, the Documentation of a node, written by Opc2Aml patch 0026 and
-  read back by the inverse (docs/roundtrip.md, "Additions to Annex A").
-- Addition `type-dictionaries`: the type dictionaries of a model, which Annex A
-  leaves out with the Types folder, go into the `AdditionalInformation` of the
-  model's library as a fragment of a UANodeSet (Opc2Aml patch 0027), and the
-  inverse writes them back, without the references to encodings, which the
-  result does not have.
-- Addition `encodings`: the encodings of a DataType (Default Binary, XML,
-  JSON) go into the `OpcUaNodeInfo` of its AttributeType as a fragment of a
-  UANodeSet (Opc2Aml patch 0028). The inverse writes them back instead of
-  inventing encodings for the structure, and invents only what they lack.
-  Together with `type-dictionaries` the descriptions keep their references
-  to the encodings. Invented NodeIds now start above every NodeId an addition
-  carries.
-- Addition `value-states`: where the AML attribute Value of an element holds
-  none of the node's Value (white space only, a matrix, a value Opc2Aml cannot
-  write; an empty value it holds as an empty Value element since patch 0025),
-  the `OpcUaNodeInfo` of the element carries the Value element as the NodeSet
-  file states it (Opc2Aml patch 0029). The inverse
-  writes it instead of what it read, and with the switch on writes no value
-  where the attribute holds none and nothing is carried.
-- Addition `descriptions`: where the Description an element holds is not the
-  node's (a DataType or ReferenceType, for which Opc2Aml writes none; one the
-  element of an instance took from its class), the `OpcUaNodeInfo` of the
-  element carries the node's
-  Description elements as the NodeSet file states them, with their locales,
-  and on the AttributeType of a DataType the descriptions of the fields the
-  AML does not hold, such as option set bits (Opc2Aml patch 0030). The inverse
-  writes them instead of what it read; with the switch on, a DataType's
-  Description comes from the carrier only. No addition is planned any more.
-- A type dictionary written as a CDATA section between white space
-  (MTConnect) keeps that white space through the AML (patch 0027).
-- A converted document records which additions it was written with (an
-  element `Extensions` of `OpcUaModelInfo` on the library of each model and on
-  the instance hierarchy, Opc2Aml patch 0031). The inverse reads only the
-  additions the document records; one asked for but not recorded is read as
-  switched off, with a note. Without this, `--annex-a-extension
-  descriptions,value-states` on a plain conversion or on AML from another tool
-  dropped the Descriptions of AttributeTypes and Values the AML holds.
-- A test holds the default conversion (no addition) byte for byte to the one
-  of commit 59413ee, before the additions, for four small NodeSets.
-- A Documentation or Description of white space only keeps its white space
-  through the additions: the converter took it from its model, which reads such
-  text as empty, and now takes it from the NodeSet file (patch 0032). An
-  `xml:space` the file states on a Description or Value comes back from the
-  inverse, which no longer removes it and adds none.
-
 ## [0.6.0] - 2026-12-04
 
 ### Upgrading from 0.5.3
@@ -148,6 +94,57 @@ What changes for you after the update, beyond the new commands:
   not recorded, and the status line counts it. The additions keep information Annex A has no place
   for; other tools that read the AML do not know them (docs/roundtrip.md, "Additions to Annex A").
   A conversion with them is cached apart from one without.
+- `--annex-a-extension <name>` for `uaaml convert`, `uaaml export --annex-a-inverse`
+  and `uaaml roundtrip --inverse`: optional additions to Annex A for what it has
+  no place for, carried in the CAEX `AdditionalInformation` of each element of a
+  node, so that a reader that does not know them reads the document as before.
+  Off by default; off, the conversion is the same as before. First addition:
+  `documentation`, the Documentation of a node, written by Opc2Aml patch 0026 and
+  read back by the inverse (docs/roundtrip.md, "Additions to Annex A").
+- Addition `type-dictionaries`: the type dictionaries of a model, which Annex A
+  leaves out with the Types folder, go into the `AdditionalInformation` of the
+  model's library as a fragment of a UANodeSet (Opc2Aml patch 0027), and the
+  inverse writes them back, without the references to encodings, which the
+  result does not have.
+- Addition `encodings`: the encodings of a DataType (Default Binary, XML,
+  JSON) go into the `OpcUaNodeInfo` of its AttributeType as a fragment of a
+  UANodeSet (Opc2Aml patch 0028). The inverse writes them back instead of
+  inventing encodings for the structure, and invents only what they lack.
+  Together with `type-dictionaries` the descriptions keep their references
+  to the encodings. Invented NodeIds now start above every NodeId an addition
+  carries.
+- Addition `value-states`: where the AML attribute Value of an element holds
+  none of the node's Value (white space only, a matrix, a value Opc2Aml cannot
+  write; an empty value it holds as an empty Value element since patch 0025),
+  the `OpcUaNodeInfo` of the element carries the Value element as the NodeSet
+  file states it (Opc2Aml patch 0029). The inverse
+  writes it instead of what it read, and with the switch on writes no value
+  where the attribute holds none and nothing is carried.
+- Addition `descriptions`: where the Description an element holds is not the
+  node's (a DataType or ReferenceType, for which Opc2Aml writes none; one the
+  element of an instance took from its class), the `OpcUaNodeInfo` of the
+  element carries the node's
+  Description elements as the NodeSet file states them, with their locales,
+  and on the AttributeType of a DataType the descriptions of the fields the
+  AML does not hold, such as option set bits (Opc2Aml patch 0030). The inverse
+  writes them instead of what it read; with the switch on, a DataType's
+  Description comes from the carrier only. No addition is planned any more.
+- A type dictionary written as a CDATA section between white space
+  (MTConnect) keeps that white space through the AML (patch 0027).
+- A converted document records which additions it was written with (an
+  element `Extensions` of `OpcUaModelInfo` on the library of each model and on
+  the instance hierarchy, Opc2Aml patch 0031). The inverse reads only the
+  additions the document records; one asked for but not recorded is read as
+  switched off, with a note. Without this, `--annex-a-extension
+  descriptions,value-states` on a plain conversion or on AML from another tool
+  dropped the Descriptions of AttributeTypes and Values the AML holds.
+- A test holds the default conversion (no addition) byte for byte to the one
+  of commit 59413ee, before the additions, for four small NodeSets.
+- A Documentation or Description of white space only keeps its white space
+  through the additions: the converter took it from its model, which reads such
+  text as empty, and now takes it from the NodeSet file (patch 0032). An
+  `xml:space` the file states on a Description or Value comes back from the
+  inverse, which no longer removes it and adds none.
 - `uaaml roundtrip` checks the measurement itself, beside the criteria and
   without changing them: `--null` writes each NodeSet again with the writer of
   the inverse and no AML, `--twice` runs chain C on its own result, `--extended`
