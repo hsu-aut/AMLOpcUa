@@ -48,8 +48,14 @@ can be reported upstream and reapplied after an update.
 ## Updating
 
 1. Copy the library files of the new upstream commit over this folder.
-2. Apply the patches in order (`git apply ../patches/NNNN-*.patch` from this
-   folder); drop a patch that upstream has made unnecessary.
+2. Apply the patches in order, from the root of the repository:
+   `git apply --directory=third_party/Opc2Aml third_party/patches/NNNN-*.patch`;
+   patches 0010 and 0011 name their files from the root already, so they go
+   without `--directory`. Run from this folder, `git apply` takes the paths
+   from the root and silently skips those outside the folder. The patches are
+   checked out with LF (`.gitattributes`): `git apply` rejects them with CRLF
+   under `core.autocrlf=true`. Drop a patch that upstream has made
+   unnecessary.
    Patch 0010 is no longer needed for its reason: since the plugin converts
    in a process of its own (`converter\uaaml.exe`, AMLOpcUa 0.2.0), Opc2Aml
    runs with the Aml.Engine it was built against, where `AddRoot` exists. It

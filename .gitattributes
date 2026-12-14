@@ -1,1 +1,3 @@
 *.sh text eol=lf
+# Patches of the vendored Opc2Aml: LF as git diff writes them, so git apply takes them under core.autocrlf=true.
+third_party/patches/*.patch text eol=lf
