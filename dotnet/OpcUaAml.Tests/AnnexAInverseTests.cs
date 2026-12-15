@@ -1739,4 +1739,83 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Null(ValueOf("1:Nothing"));
         Assert.Null(ValueOf("1:NoCounts"));
     }
+
+    [Fact]
+    public void A_LocalizedText_without_Text_is_written_as_an_empty_Value_and_comes_back_as_the_same_value()
+    {
+        // Run of record 59413ee: 146 values written <LocalizedText/> (CAS, I4AAS, IJT Base, the
+        // Mining and PlasticsRubber models) were written like no value, an attribute without a Value
+        // element: patch 0025 covers an empty Text, not a missing one. OPC 10000-6 5.2.2.14 omits
+        // the Text when it is null or empty, so both are the same value; Opc2Aml patch 0033 writes it
+        // as an empty text (A.3.7.2: <Value/>, and the locale sub-attribute empty), the inverse
+        // writes it back as such, and the comparison counts the two spellings as one value.
+        string? text = null, textEn = null, localeEn = null, item = null, none = null;
+        XElement? unitName = null;
+        const string holder = """
+            <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:HolderType">
+              <DisplayName>HolderType</DisplayName>
+              <References>
+                <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6001</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6002</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6003</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6004</Reference>
+                <Reference ReferenceType="i=46">ns=1;i=6005</Reference>
+              </References>
+            </UAObjectType>
+            <UAVariable NodeId="ns=1;i=6005" BrowseName="1:Unit" ParentNodeId="ns=1;i=1000" DataType="i=887">
+              <DisplayName>Unit</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference><Reference ReferenceType="i=37">i=78</Reference><Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference></References>
+              <Value><ExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><TypeId><Identifier>i=888</Identifier></TypeId>
+                <Body><EUInformation><NamespaceUri>http://www.opcfoundation.org/UA/units/un/cefact</NamespaceUri><UnitId>5066068</UnitId><DisplayName /><Description /></EUInformation></Body></ExtensionObject></Value>
+            </UAVariable>
+            """;
+        static string Variable(int id, string name, string rank, string value) => $"""
+            <UAVariable NodeId="ns=1;i={id}" BrowseName="1:{name}" ParentNodeId="ns=1;i=1000" DataType="i=21"{rank}>
+              <DisplayName>{name}</DisplayName>
+              <References><Reference ReferenceType="i=40">i=68</Reference><Reference ReferenceType="i=37">i=78</Reference><Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference></References>
+              {value}
+            </UAVariable>
+            """;
+        var values = new Dictionary<string, string>
+        {
+            ["Label"] = """<Value><LocalizedText xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd" /></Value>""",
+            ["LabelEn"] = """<Value><LocalizedText xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><Locale>en</Locale></LocalizedText></Value>""",
+            ["Labels"] = """<Value><ListOfLocalizedText xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><LocalizedText /><LocalizedText><Text>B</Text></LocalizedText></ListOfLocalizedText></Value>""",
+        };
+        var nodeSet = Back("urn:test:notext", holder
+            + Variable(6001, "Label", "", values["Label"])
+            + Variable(6002, "LabelEn", "", values["LabelEn"])
+            + Variable(6003, "Labels", " ValueRank=\"1\" ArrayDimensions=\"0\"", values["Labels"])
+            + Variable(6004, "Nothing", "", ""),
+            document =>
+            {
+                var type = (SystemUnitClassType)document.FindByPath("[SUC_urn:test:notext]/[HolderType]")!;
+                AttributeType? V(string child) => type.InternalElement[child]?.Attribute["Value"];
+                text = V("Label")?.Value;
+                textEn = V("LabelEn")?.Value;
+                localeEn = V("LabelEn")?.Attribute["en"]?.Value;
+                item = V("Labels")?.Attribute["0"]?.Value;
+                none = V("Nothing")?.Value;
+                unitName = V("Unit")?.Attribute["DisplayName"]?.Node;
+            });
+
+        Assert.Equal("", text);
+        Assert.Equal("", textEn);
+        Assert.Equal("", localeEn);
+        Assert.Equal("", item);
+        Assert.Null(none);
+        // Only the Value of a node and its items: a field of a structure without Text (IJT Base's
+        // EUInformation) stays without Value, as the inverse reads it back already.
+        Assert.NotNull(unitName);
+        Assert.Null(unitName!.Element(unitName.Name.Namespace + "Value"));
+        foreach (var (name, original) in values)
+        {
+            var back = ByBrowseName(nodeSet, "1:" + name).Element(Ua + "Value");
+            Assert.NotNull(back);
+            Assert.Equal(OpcUaAml.Compare.NodeSetComparer.NormalizeValue(XElement.Parse(original)), OpcUaAml.Compare.NodeSetComparer.NormalizeValue(back!));
+        }
+        Assert.Equal("en", ByBrowseName(nodeSet, "1:LabelEn").Element(Ua + "Value")!.Descendants(UaTypes + "Locale").Single().Value);
+        Assert.Null(ByBrowseName(nodeSet, "1:Nothing").Element(Ua + "Value"));
+    }
 }

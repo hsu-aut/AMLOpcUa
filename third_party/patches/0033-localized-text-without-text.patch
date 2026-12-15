@@ -1,0 +1,52 @@
+diff --git a/NodeSetToAML.cs b/NodeSetToAML.cs
+index d53b755..38efd68 100644
+--- a/NodeSetToAML.cs
++++ b/NodeSetToAML.cs
+@@ -1081,6 +1081,33 @@ namespace MarkdownProcessor
+             }
+         }
+ 
++        /// <summary>
++        /// AMLOpcUa patch 0033: whether an attribute added to <paramref name="seq"/> as
++        /// <paramref name="name"/> is the Value of a node or an item of it: the attribute
++        /// Value of an element, or an item of that attribute. Fields of a structure and
++        /// the parts of other attributes are not.
++        /// </summary>
++        private static bool IsValueOfNode( AttributeSequence seq, string name )
++        {
++            CAEXWrapper owner = seq.CAEXOwner;
++            AttributeType list = owner as AttributeType;
++            if( list != null )
++            {
++                // An item is named by its index; a field of a structure value by its name.
++                int index;
++                if( list.Name != "Value" || !int.TryParse( name, out index ) )
++                {
++                    return false;
++                }
++                owner = list.CAEXParent;
++            }
++            else if( name != "Value" )
++            {
++                return false;
++            }
++            return owner != null && !( owner is AttributeType );
++        }
++
+         /// <summary>
+         /// AMLOpcUa patch 0018: the text of a LocalizedText attribute, an empty text
+         /// as an empty Value element in its place in the CAEX order (before
+@@ -1502,6 +1529,13 @@ namespace MarkdownProcessor
+                         case BuiltInType.LocalizedText:
+                             {
+                                 Opc.Ua.LocalizedText localizedText = (Opc.Ua.LocalizedText)val.Value;
++                                // AMLOpcUa patch 0033: a value without Text (<LocalizedText/>) is the
++                                // same value as an empty text (OPC 10000-6 5.2.2.14: the Text is omitted
++                                // when null or empty) and written as one, <Value/>, with its locale.
++                                if( localizedText != null && localizedText.Text == null && IsValueOfNode( seq, name ) )
++                                {
++                                    localizedText = new Opc.Ua.LocalizedText( localizedText.Locale, string.Empty );
++                                }
+                                 if( localizedText != null && localizedText.Text != null )
+                                 {
+                                     desiredAttribute.AttributeValue = localizedText.Text;

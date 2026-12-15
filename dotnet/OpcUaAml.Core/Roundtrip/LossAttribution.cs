@@ -74,9 +74,9 @@ public sealed class LossAttribution
     /// <paramref name="node"/> and <paramref name="kindKey"/> as <see cref="InverseAnalysis.Classify"/>
     /// gives them; <paramref name="roundtripValue"/> null when the round trip has no such fact.
     /// </summary>
-    /// <summary>A value of the comparison that holds nothing: "String:;", an empty list, no value.</summary>
+    /// <summary>A value of the comparison that holds nothing: "String:;", an empty list, an empty LocalizedText, no value.</summary>
     private static bool EmptyValue(string value) =>
-        Regex.IsMatch(value, @"^(\w+:;)?$") || Regex.IsMatch(value, @"^(ListOf\w+):<\1></>;$");
+        Regex.IsMatch(value, @"^(\w+:;)?$") || Regex.IsMatch(value, @"^(ListOf\w+):<\1></>;$") || value == "LocalizedText:<LocalizedText></>;";
 
     public string? IntoAml(string node, string kindKey, string value, string? roundtripValue)
     {

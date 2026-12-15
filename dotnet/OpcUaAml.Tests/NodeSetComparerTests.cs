@@ -184,4 +184,30 @@ public class NodeSetComparerTests
         // The white space between the items is formatting and does not count.
         Assert.Empty(comparer.Compare(Read(Nodes("a")), Read(Nodes("a").Replace("\r", "").Replace("\n", "").Replace("  ", ""))));
     }
+
+    [Fact]
+    public void A_LocalizedText_without_Text_is_the_same_value_as_one_with_an_empty_Text()
+    {
+        // OPC 10000-6 5.2.2.14: the Text of a LocalizedText is omitted when it is null or empty,
+        // so <LocalizedText/> and <LocalizedText><Text/></LocalizedText> are one value (146 values of
+        // the run of record are written as <LocalizedText/>). With a Locale, the locale counts apart.
+        string Nodes(string scalar, string item) => $"""
+            <UAVariable NodeId="ns=1;i=6001" BrowseName="1:T" DataType="i=21"><DisplayName>T</DisplayName>
+              <Value>{scalar}</Value></UAVariable>
+            <UAVariable NodeId="ns=1;i=6002" BrowseName="1:L" DataType="i=21" ValueRank="1"><DisplayName>L</DisplayName>
+              <Value><uax:ListOfLocalizedText>{item}<uax:LocalizedText><uax:Text>x</uax:Text></uax:LocalizedText></uax:ListOfLocalizedText></Value></UAVariable>
+            """;
+        var comparer = new NodeSetComparer();
+        const string none = "<uax:LocalizedText />", empty = "<uax:LocalizedText><uax:Text></uax:Text></uax:LocalizedText>";
+        const string noneEn = "<uax:LocalizedText><uax:Locale>en</uax:Locale></uax:LocalizedText>";
+        const string emptyEn = "<uax:LocalizedText><uax:Locale>en</uax:Locale><uax:Text /></uax:LocalizedText>";
+
+        Assert.Empty(comparer.Compare(Read(Nodes(none, none)), Read(Nodes(empty, empty))));
+        Assert.Empty(comparer.Compare(Read(Nodes(noneEn, noneEn)), Read(Nodes(emptyEn, emptyEn))));
+        // Still a value: not the same as none, a text, or the same text in another locale.
+        Assert.Contains(comparer.Compare(Read(Nodes(none, none)), Read(Nodes("", none))), d => d.Path == "node:nsu=urn:a;i=6001/@Value");
+        Assert.Equal(2, comparer.Compare(Read(Nodes(none, none)), Read(Nodes("<uax:LocalizedText><uax:Text>y</uax:Text></uax:LocalizedText>", "<uax:LocalizedText><uax:Text>y</uax:Text></uax:LocalizedText>"))).Count);
+        Assert.Equal(new[] { "node:nsu=urn:a;i=6001/@Value/locale", "node:nsu=urn:a;i=6002/@Value/locale" },
+            comparer.Compare(Read(Nodes(noneEn, noneEn)), Read(Nodes(none, none))).Select(d => d.Path).OrderBy(p => p, StringComparer.Ordinal));
+    }
 }

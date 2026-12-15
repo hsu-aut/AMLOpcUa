@@ -331,8 +331,8 @@ trip measures it node by node (chain C in [roundtrip](roundtrip.md)):
   definitions of some option sets.
 - Matrices and values of white space alone (Opc2Aml writes an empty Value
   attribute for them and for no value alike; an empty value and an empty
-  array it writes as an empty Value element since patch 0025, and they come
-  back), and values of structures from models that are neither the exported
+  array it writes as an empty Value element since patch 0025, a LocalizedText
+  without Text as an empty text since patch 0033, and they come back), and values of structures from models that are neither the exported
   one nor bundled.
 - References a declaration has to declarations of another type, for example to
   the placeholders of its own type definition: in AML they look like the

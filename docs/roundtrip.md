@@ -153,6 +153,11 @@ trimmed and counted as kept (IMM2MES 7, Pumps 2 in the run of record). White
 space between elements is formatting and does not count; the fields of a
 structure are still compared trimmed, since the comparison does not know their
 DataType (MachineVision writes empty `Id` fields as a line break and spaces).
+A LocalizedText without Text (`<LocalizedText/>`) is the same value as one with
+an empty Text: OPC 10000-6 (5.2.2.14) omits the Text when it is null or empty.
+Until 2026-12-15 the two counted as different values, and Opc2Aml wrote the
+first like no value (146 values lost on the way into AML in the run of record);
+patch 0033 writes it as an empty text, which comes back.
 
 A field of a DataType definition compares with the defaults UANodeSet.xsd gives
 it: DataType `i=24` and Value -1 where not written, as ValueRank -1. A TypeId
@@ -384,7 +389,7 @@ Value. Opc2Aml writes that attribute without a value for a node that has none,
 and the same for a matrix (Annex A names arrays, `ListOf`, but no matrices)
 and a value it cannot write. An empty value (an empty String, ByteString or
 LocalizedText, an empty list) it writes as an empty Value element (patch
-0025), which the AML holds; a String or text of white space only it writes the
+0025), a LocalizedText without Text as an empty text (patch 0033), which the AML holds; a String or text of white space only it writes the
 same way, since it reads it as empty (Aml.Engine, too, drops text of white
 space only when it reads the AML). So where the Value attribute of an element
 of a node holds none of the node's Value (no text other than white space, no

@@ -755,6 +755,13 @@ What changes for you after the update, beyond the new commands:
   compared trimmed (9 values in the run of record, IMM2MES 7, Pumps 2). A
   String or ByteString item now counts as written, as a scalar does, and is
   lost on the way into AML where the AML holds it empty.
+- A value written `<LocalizedText/>`, without Text, was imported like no value
+  (146 values of the OPC Foundation's NodeSets): patch 0025 wrote an empty
+  Text, not a missing one. It is the same value as an empty text (OPC
+  10000-6 5.2.2.14 omits the Text when it is null or empty), and Opc2Aml
+  patch 0033 writes it as one, an empty Value element (A.3.7.2), with its
+  locale; the export by Annex A writes it back. `uaaml roundtrip` counts a
+  LocalizedText without Text and one with an empty Text as the same value.
 - No class, attribute type or interface class of an import carried a
   Description in its header. Opc2Aml patch 0024 writes the node's
   Description there (the English text, else the first), for types, the

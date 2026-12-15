@@ -232,8 +232,19 @@ public sealed class NodeSetComparer
     private static bool IsTextItem(XElement e) =>
         !e.HasElements && (e.Name == UaTypes + "String" || e.Name == UaTypes + "ByteString");
 
-    /// <summary>A LocalizedText in a value: an element with a Text child (LocalizedText, an EnumValueType's DisplayName).</summary>
-    private static bool IsLocalizedTextValue(XElement e) => e.Elements().Any(c => c.Name.LocalName == "Text");
+    /// <summary>
+    /// A LocalizedText in a value: an element with a Text child (LocalizedText, an EnumValueType's
+    /// DisplayName), or a LocalizedText of the XML encoding without one (&lt;LocalizedText/&gt;).
+    /// </summary>
+    private static bool IsLocalizedTextValue(XElement e) =>
+        e.Name == UaTypes + "LocalizedText" || e.Elements().Any(c => c.Name.LocalName == "Text");
+
+    /// <summary>
+    /// An empty Text of a LocalizedText: OPC 10000-6 (5.2.2.14) omits the Text when it is null
+    /// or empty, so &lt;LocalizedText/&gt; and &lt;LocalizedText&gt;&lt;Text/&gt;&lt;/LocalizedText&gt; are one value.
+    /// </summary>
+    private static bool IsEmptyText(XElement c) =>
+        c.Name.LocalName == "Text" && !c.HasElements && !c.HasAttributes && c.Value.Length == 0 && c.Parent is { } p && IsLocalizedTextValue(p);
 
     /// <summary>
     /// A Value as "Type:text". Text that is XML (AdditionalInformation and
@@ -246,7 +257,8 @@ public sealed class NodeSetComparer
         foreach (var item in value.Elements())
         {
             sb.Append(item.Name.LocalName).Append(':');
-            if (item.HasElements) sb.Append(Canonical(item, nodeId));
+            // A LocalizedText is compared by its parts also when it has none (<LocalizedText/>).
+            if (item.HasElements || IsLocalizedTextValue(item)) sb.Append(Canonical(item, nodeId));
             else sb.Append(Number(item.Name.LocalName, item.Value) ?? CanonicalText(item.Value));
             sb.Append(';');
         }
@@ -295,8 +307,10 @@ public sealed class NodeSetComparer
         sb.Append(text);
         // An empty Description is a null LocalizedText, the same as none.
         // The locale of a LocalizedText counts apart (its own fact, "/@Value/locale").
+        // An empty Text is an omitted one (IsEmptyText).
         foreach (var c in e.Elements().Where(c => !(c.Name.LocalName == "Description" && !c.HasElements && c.Value.Length == 0 && !c.HasAttributes)
-                                                  && !(c.Name.LocalName == "Locale" && IsLocalizedTextValue(e))))
+                                                  && !(c.Name.LocalName == "Locale" && IsLocalizedTextValue(e))
+                                                  && !IsEmptyText(c)))
             sb.Append(Canonical(c, nodeId));
         return sb.Append("</>").ToString();
     }

@@ -14,7 +14,9 @@ namespace OpcUaAml.Tests;
 /// file as the uaaml of 59413ee wrote it (convert, no options), after masking
 /// what changes with the time and the build: LastWritingDateTime, the package
 /// version (OriginVersion) and the version and build date of Opc2Aml, which
-/// numbers its builds (1.2.*). Line ends count as LF.
+/// numbers its builds (1.2.*). Line ends count as LF. Patch 0033 changes the
+/// default conversion of a value written &lt;LocalizedText/&gt;, which none of
+/// these files holds.
 /// </summary>
 [Trait("Speed", "Slow")]
 public class DefaultConversionIdentityTests
