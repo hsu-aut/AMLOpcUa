@@ -226,6 +226,12 @@ public sealed class NodeSetComparer
         return locales.All(l => l == "-") ? null : string.Join(" | ", locales);
     }
 
+    private static readonly XNamespace UaTypes = "http://opcfoundation.org/UA/2008/02/Types.xsd";
+
+    /// <summary>A built-in String or ByteString of the XML encoding, an item of a list or a Variant.</summary>
+    private static bool IsTextItem(XElement e) =>
+        !e.HasElements && (e.Name == UaTypes + "String" || e.Name == UaTypes + "ByteString");
+
     /// <summary>A LocalizedText in a value: an element with a Text child (LocalizedText, an EnumValueType's DisplayName).</summary>
     private static bool IsLocalizedTextValue(XElement e) => e.Elements().Any(c => c.Name.LocalName == "Text");
 
@@ -277,7 +283,10 @@ public sealed class NodeSetComparer
         foreach (var a in e.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.LocalName, StringComparer.Ordinal))
             sb.Append(' ').Append(a.Name.LocalName).Append("=\"").Append(a.Value).Append('"');
         sb.Append('>');
-        var text = string.Concat(e.Nodes().OfType<XText>().Select(t => t.Value.Trim()));
+        // Text between elements is formatting. A String or ByteString item (of a ListOfString,
+        // a Variant) is text, white space and all, as a scalar String is (NormalizeValue): white
+        // space only there is a value, and lost where it does not come back.
+        var text = IsTextItem(e) ? e.Value : string.Concat(e.Nodes().OfType<XText>().Select(t => t.Value.Trim()));
         // NodeIds and namespace indexes of QualifiedNames compare by namespace URI, numbers by value.
         if (nodeId != null && text.Length > 0 && e.Name.LocalName == "Identifier") text = nodeId(text);
         else if (nodeId != null && text.Length > 0 && e.Name.LocalName == "NamespaceIndex" && e.Parent?.Name.LocalName == "QualifiedName")

@@ -145,6 +145,15 @@ counts as none. The facts of a model are those of its own namespace; for the
 base model, whose NodeIds carry no namespace URI, those without one (until
 2026-12-03 the base model itself counted no facts).
 
+The text of a String or ByteString counts as written, white space and all, as a
+scalar and as an item of a list alike: a String of white space only is a value,
+lost on the way into AML where the AML holds it empty (Opc2Aml reads it as
+empty, Aml.Engine drops it). Until 2026-12-15 the items of a list were compared
+trimmed and counted as kept (IMM2MES 7, Pumps 2 in the run of record). White
+space between elements is formatting and does not count; the fields of a
+structure are still compared trimmed, since the comparison does not know their
+DataType (MachineVision writes empty `Id` fields as a line break and spaces).
+
 A field of a DataType definition compares with the defaults UANodeSet.xsd gives
 it: DataType `i=24` and Value -1 where not written, as ValueRank -1. A TypeId
 of the base model names its DataType and encoding also where the file lacks

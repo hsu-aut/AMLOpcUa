@@ -149,4 +149,39 @@ public class NodeSetComparerTests
         // An empty Locale is none.
         Assert.Empty(new NodeSetComparer().Compare(NodeSet(Node(" Locale=\"\"", "<uax:Locale></uax:Locale>")), NodeSet(Node("", ""))));
     }
+
+    /// <summary>A NodeSet read as the round trip reads it: text of white space stays (SafeXml), unlike XDocument.Parse.</summary>
+    private static XDocument Read(string nodes) =>
+        OpcUaAml.SafeXml.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(Header + nodes + "</UANodeSet>")));
+
+    [Fact]
+    public void White_space_of_a_String_counts_in_a_list_as_in_a_scalar()
+    {
+        // Run of record 59413ee: a scalar String of white space only counted as lost (the AML holds
+        // it empty: Opc2Aml reads it as empty, Aml.Engine drops it), an item of a ListOfString with
+        // the same white space as kept (IMM2MES 7, Pumps 2): the items went through the structural
+        // comparison, which trimmed every text. A String or ByteString item is text, as a scalar is.
+        string Nodes(string text) => $"""
+            <UAVariable NodeId="ns=1;i=6001" BrowseName="1:S" DataType="String"><DisplayName>S</DisplayName>
+              <Value><uax:String>{text}</uax:String></Value></UAVariable>
+            <UAVariable NodeId="ns=1;i=6002" BrowseName="1:L" DataType="String" ValueRank="1"><DisplayName>L</DisplayName>
+              <Value><uax:ListOfString>
+                <uax:String>{text}</uax:String>
+              </uax:ListOfString></Value></UAVariable>
+            <UAVariable NodeId="ns=1;i=6003" BrowseName="1:B" DataType="i=15" ValueRank="1"><DisplayName>B</DisplayName>
+              <Value><uax:ListOfByteString>
+                <uax:ByteString>{text}</uax:ByteString>
+              </uax:ListOfByteString></Value></UAVariable>
+            """;
+        var comparer = new NodeSetComparer();
+
+        foreach (var text in new[] { "\n        ", " ", " a", "a " })
+        {
+            var expected = new[] { "node:nsu=urn:a;i=6001/@Value", "node:nsu=urn:a;i=6002/@Value", "node:nsu=urn:a;i=6003/@Value" };
+            var paths = comparer.Compare(Read(Nodes(text)), Read(Nodes(text.Trim()))).Select(d => d.Path).OrderBy(p => p, StringComparer.Ordinal);
+            Assert.Equal(expected, paths);
+        }
+        // The white space between the items is formatting and does not count.
+        Assert.Empty(comparer.Compare(Read(Nodes("a")), Read(Nodes("a").Replace("\r", "").Replace("\n", "").Replace("  ", ""))));
+    }
 }

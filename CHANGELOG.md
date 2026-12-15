@@ -750,6 +750,11 @@ What changes for you after the update, beyond the new commands:
   now it comes back whole. A value of white space alone is still lost:
   Opc2Aml drops it when it reads the NodeSet, and Aml.Engine when it loads
   a document.
+- `uaaml roundtrip` counted a String of white space only as lost when it was
+  the value, and as kept when it was an item of a list: the items were
+  compared trimmed (9 values in the run of record, IMM2MES 7, Pumps 2). A
+  String or ByteString item now counts as written, as a scalar does, and is
+  lost on the way into AML where the AML holds it empty.
 - No class, attribute type or interface class of an import carried a
   Description in its header. Opc2Aml patch 0024 writes the node's
   Description there (the English text, else the first), for types, the
