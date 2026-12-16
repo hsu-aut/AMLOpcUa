@@ -762,6 +762,12 @@ What changes for you after the update, beyond the new commands:
   patch 0033 writes it as one, an empty Value element (A.3.7.2), with its
   locale; the export by Annex A writes it back. `uaaml roundtrip` counts a
   LocalizedText without Text and one with an empty Text as the same value.
+- The inverse of Annex A left out every value of a structure with optional
+  fields, which needs an EncodingMask Annex A does not keep. It writes the
+  mask from the optional fields that hold a value in the AML and only those
+  fields (OPC 10000-6, 5.3.6), and a field that allows subtypes as an
+  ExtensionObject of its own DataType. On the NodeSets of the run of record MachineVision
+  keeps 312 of 355 values (300 before), Machinery Result 32 of 50 (27).
 - No class, attribute type or interface class of an import carried a
   Description in its header. Opc2Aml patch 0024 writes the node's
   Description there (the English text, else the first), for types, the

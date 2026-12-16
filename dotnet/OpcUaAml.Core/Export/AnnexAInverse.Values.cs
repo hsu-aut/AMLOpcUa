@@ -155,8 +155,9 @@ public static partial class AnnexAInverse
         /// A structure value as an ExtensionObject in the XML encoding. Annex A
         /// writes the fields as nested attributes; the TypeId is the encoding this
         /// export gave the DataType, or the fixed one of a bundled model (UA, DI);
-        /// structures of other models are left out. Structures with optional fields or unions need an encoding mask
-        /// Annex A does not keep and are left out.
+        /// structures of other models are left out. A structure with optional fields
+        /// gets its EncodingMask from the optional fields that hold a value in the AML
+        /// (OPC 10000-6, 5.3.6); unions need a switch Annex A does not keep and are left out.
         /// </summary>
         private XElement? StructureObject(XElement item, XElement type)
         {
@@ -175,10 +176,16 @@ public static partial class AnnexAInverse
 
         private XElement? StructureBody(XElement item, XElement type, string elementName)
         {
-            if (HasMask(type)) return null;
+            if (HasUnionBase(type)) return null;
             var uri = NodeIdOf(type)?.NamespaceUri ?? _ns;
             var ns = uri == UaUri ? Types : XNamespace.Get(uri + "Types.xsd");
             var body = new XElement(ns + XmlName(elementName));
+            // OPC 10000-6, 5.3.6: the EncodingMask first, one bit per optional field in the
+            // order of the definition, then only the fields present. Annex A keeps no mask;
+            // an optional field is present when it holds a value in the AML.
+            var optional = OptionalFields(type);
+            if (optional.Count > 32) return null;
+            uint mask = 0;
             foreach (var field in FieldsInOrder(item, type))
             {
                 var path = (string?)field.Attribute("RefAttributeType") ?? "";
@@ -186,7 +193,18 @@ public static partial class AnnexAInverse
                 var isList = typeName.StartsWith("ListOf", StringComparison.Ordinal);
                 var element = isList ? typeName[6..] : typeName;
                 var fieldType = Resolve(isList ? path.Replace("[" + typeName + "]", "[" + element + "]") : path);
-                if (field.Elements(_caex + "Attribute").Any() && AllowsSubTypes(type, Name(field))) return null;
+                if (optional.IndexOf(Name(field)) is var bit and >= 0)
+                {
+                    if (!field.Descendants(_caex + "Value").Any()) continue;
+                    mask |= 1u << bit;
+                }
+                if (field.Elements(_caex + "Attribute").Any() && AllowsSubTypes(type, Name(field)))
+                {
+                    // Annex A keeps no subtype: the value is written as one of the field's own DataType.
+                    if (isList || SubTypeField(field, fieldType, ns + XmlName(Name(field))) is not { } extension) return null;
+                    body.Add(extension);
+                    continue;
+                }
                 if (isList)
                 {
                     // The field is an element of the structure's namespace; its items are
@@ -208,7 +226,35 @@ public static partial class AnnexAInverse
                 else if (FieldValue(field, element, fieldType, ns + XmlName(Name(field))) is { } encoded) body.Add(encoded);
                 else return null;
             }
+            if (optional.Count > 0) body.AddFirst(new XElement(ns + "EncodingMask", mask.ToString(CultureInfo.InvariantCulture)));
             return body;
+        }
+
+        /// <summary>The optional fields of a structure DataType, base structure first: the bits of its EncodingMask.</summary>
+        private List<string> OptionalFields(XElement type)
+        {
+            var chain = new List<XElement>();
+            var seen = new HashSet<XElement>();
+            for (var t = type; t != null && seen.Add(t); t = Resolve((string?)t.Attribute("RefAttributeType"))) chain.Add(t);
+            var fields = new List<string>();
+            for (var i = chain.Count - 1; i >= 0; i--)
+                foreach (var definition in chain[i].Elements(_caex + "Attribute").Where(a => Attr(a, "StructureFieldDefinition") != null))
+                    if (!fields.Contains(Name(definition)) && Value(Attr(definition, "StructureFieldDefinition"), "IsOptional") == "true") fields.Add(Name(definition));
+            return fields;
+        }
+
+        /// <summary>
+        /// A field that allows subtypes, as the ExtensionObject the XML encoding writes
+        /// for it: the TypeId of the XML encoding of the field's DataType, then its body.
+        /// </summary>
+        private XElement? SubTypeField(XElement field, XElement? fieldType, XName name)
+        {
+            if (fieldType == null || !IsStructure(fieldType) || NodeIdOf(fieldType) is not { } typeId) return null;
+            if (!_xmlEncoding.TryGetValue(typeId.ToString(), out var encoding) && !(_options.UseBundledEncodings && BundledEncodings.Value.TryGetValue(typeId.ToString(), out encoding))) return null;
+            if (StructureBody(field, fieldType, Name(fieldType)) is not { } body) return null;
+            return new XElement(name,
+                new XElement(Types + "TypeId", new XElement(Types + "Identifier", Text(encoding))),
+                new XElement(Types + "Body", body));
         }
 
         /// <summary>
@@ -302,16 +348,6 @@ public static partial class AnnexAInverse
             if (values.TryGetValue(text, out var number)) return $"{text}_{number}";
             if (int.TryParse(text, out _) && values.FirstOrDefault(v => v.Value == text).Key is { } byNumber) return $"{byNumber}_{text}";
             return text;
-        }
-
-        /// <summary>A union or a structure with optional fields: both need an encoding mask.</summary>
-        private bool HasMask(XElement type)
-        {
-            if (HasUnionBase(type)) return true;
-            var seen = new HashSet<XElement>();
-            for (var t = type; t != null && seen.Add(t); t = Resolve((string?)t.Attribute("RefAttributeType")))
-                if (t.Elements(_caex + "Attribute").Any(f => Value(Attr(f, "StructureFieldDefinition"), "IsOptional") == "true")) return true;
-            return false;
         }
 
         /// <summary>

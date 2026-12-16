@@ -1818,4 +1818,113 @@ public class AnnexAInverseTests(BundledDiConversion di) : IClassFixture<BundledD
         Assert.Equal("en", ByBrowseName(nodeSet, "1:LabelEn").Element(Ua + "Value")!.Descendants(UaTypes + "Locale").Single().Value);
         Assert.Null(ByBrowseName(nodeSet, "1:Nothing").Element(Ua + "Value"));
     }
+
+    // ── structures with optional fields (OPC 10000-6, 5.3.6) ─────────────
+
+    /// <summary>
+    /// Options has the mandatory Name and the optional Speed, Note and Count, bits 0 to 2
+    /// of its EncodingMask; Plain has no optional field. Both have a Default XML encoding.
+    /// </summary>
+    private static string OptionalNodes(params (string Name, string Body)[] values) => """
+        <UADataType NodeId="ns=1;i=3000" BrowseName="1:Options">
+          <DisplayName>Options</DisplayName>
+          <References>
+            <Reference ReferenceType="i=45" IsForward="false">i=22</Reference>
+            <Reference ReferenceType="i=38">ns=1;i=5000</Reference>
+          </References>
+          <Definition Name="1:Options">
+            <Field Name="Name" DataType="i=12" />
+            <Field Name="Speed" DataType="i=11" IsOptional="true" />
+            <Field Name="Note" DataType="i=12" IsOptional="true" />
+            <Field Name="Count" DataType="i=6" IsOptional="true" />
+          </Definition>
+        </UADataType>
+        <UAObject NodeId="ns=1;i=5000" BrowseName="Default XML" SymbolicName="DefaultXml">
+          <DisplayName>Default XML</DisplayName>
+          <References>
+            <Reference ReferenceType="i=38" IsForward="false">ns=1;i=3000</Reference>
+            <Reference ReferenceType="i=40">i=76</Reference>
+          </References>
+        </UAObject>
+        <UADataType NodeId="ns=1;i=3001" BrowseName="1:Plain">
+          <DisplayName>Plain</DisplayName>
+          <References>
+            <Reference ReferenceType="i=45" IsForward="false">i=22</Reference>
+            <Reference ReferenceType="i=38">ns=1;i=5001</Reference>
+          </References>
+          <Definition Name="1:Plain"><Field Name="Name" DataType="i=12" /><Field Name="Speed" DataType="i=11" /></Definition>
+        </UADataType>
+        <UAObject NodeId="ns=1;i=5001" BrowseName="Default XML" SymbolicName="DefaultXml">
+          <DisplayName>Default XML</DisplayName>
+          <References>
+            <Reference ReferenceType="i=38" IsForward="false">ns=1;i=3001</Reference>
+            <Reference ReferenceType="i=40">i=76</Reference>
+          </References>
+        </UAObject>
+        <UAObjectType NodeId="ns=1;i=1000" BrowseName="1:MachineType">
+          <DisplayName>MachineType</DisplayName>
+          <References>
+            <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+        """ + string.Concat(values.Select((v, i) => $"""
+                <Reference ReferenceType="i=46">ns=1;i={1001 + i}</Reference>
+        """)) + """
+          </References>
+        </UAObjectType>
+        """ + string.Concat(values.Select((v, i) => $"""
+        <UAVariable NodeId="ns=1;i={1001 + i}" BrowseName="1:{v.Name}" ParentNodeId="ns=1;i=1000" DataType="ns=1;i={(v.Body.Contains("<Plain") ? 3001 : 3000)}">
+          <DisplayName>{v.Name}</DisplayName>
+          <References>
+            <Reference ReferenceType="i=46" IsForward="false">ns=1;i=1000</Reference>
+            <Reference ReferenceType="i=40">i=68</Reference>
+            <Reference ReferenceType="i=37">i=78</Reference>
+          </References>
+          <Value>{OptionalValue(v.Body)}</Value>
+        </UAVariable>
+        """));
+
+    private static string OptionalValue(string body) => $"""
+        <ExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+          <TypeId><Identifier>ns=1;i={(body.Contains("<Plain") ? 5001 : 5000)}</Identifier></TypeId>
+          <Body>{body}</Body>
+        </ExtensionObject>
+        """;
+
+    private void ComesBackEqual(params (string Name, string Body)[] values)
+    {
+        var nodeSet = Back("urn:test:optional", OptionalNodes(values));
+        foreach (var (name, body) in values)
+        {
+            var back = ByBrowseName(nodeSet, "1:" + name).Element(Ua + "Value");
+            Assert.True(back != null, $"{name} has no Value");
+            // The inverse gives the encodings new NodeIds; the TypeId is compared by the round trip, not here.
+            var original = new XElement(Ua + "Value", XElement.Parse(OptionalValue(body)));
+            var copy = new XElement(back!);
+            foreach (var value in new[] { original, copy }) value.Descendants().Where(e => e.Name.LocalName == "TypeId").Remove();
+            Assert.Equal(OpcUaAml.Compare.NodeSetComparer.NormalizeValue(original), OpcUaAml.Compare.NodeSetComparer.NormalizeValue(copy));
+        }
+    }
+
+    [Fact]
+    public void A_structure_with_some_optional_fields_present_comes_back_with_its_encoding_mask()
+    {
+        // Speed (bit 0) and Count (bit 2) present, Note (bit 1) absent: mask 5.
+        ComesBackEqual(("Some", """<Options xmlns="urn:test:optional/Types.xsd"><EncodingMask>5</EncodingMask><Name>M1</Name><Speed>1500</Speed><Count>3</Count></Options>"""),
+            ("Other", """<Options xmlns="urn:test:optional/Types.xsd"><EncodingMask>2</EncodingMask><Name>M2</Name><Note>slow</Note></Options>"""));
+    }
+
+    [Fact]
+    public void A_structure_with_all_optional_fields_absent_comes_back_with_a_zero_mask()
+    {
+        ComesBackEqual(("None", """<Options xmlns="urn:test:optional/Types.xsd"><EncodingMask>0</EncodingMask><Name>M1</Name></Options>"""));
+    }
+
+    [Fact]
+    public void A_structure_without_optional_fields_gets_no_encoding_mask()
+    {
+        const string plain = """<Plain xmlns="urn:test:optional/Types.xsd"><Name>M1</Name><Speed>1500</Speed></Plain>""";
+        ComesBackEqual(("PlainValue", plain));
+        var nodeSet = Back("urn:test:optional", OptionalNodes(("PlainValue", plain)));
+        var body = ByBrowseName(nodeSet, "1:PlainValue").Descendants().Single(e => e.Name.LocalName == "Plain");
+        Assert.Equal(["Name", "Speed"], body.Elements().Select(f => f.Name.LocalName));
+    }
 }

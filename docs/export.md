@@ -285,7 +285,11 @@ result can replace the original. Values are written for built in types and
 their subtypes, texts with their locale, NodeIds, enumerations (Annex A
 writes the name, OPC UA the number), option sets (Annex A writes one boolean
 per option), Arguments, and structures of the namespace itself or of a
-bundled model (UA, DI), whose XML encodings are known. A DisplayName that
+bundled model (UA, DI), whose XML encodings are known. Annex A keeps no
+EncodingMask: a structure with optional fields gets one from the optional
+fields that hold a value in the AML (OPC 10000-6, 5.3.6), and a field that
+allows subtypes is written as an ExtensionObject of the field's own DataType,
+since Annex A keeps no subtype. Unions are left out. A DisplayName that
 differs from the BrowseName comes back; a node that two parents hold is
 written once with a reference from each (in an instance hierarchy the second
 parent holds it by an InternalLink). The AML does not say which parent the
@@ -333,7 +337,8 @@ trip measures it node by node (chain C in [roundtrip](roundtrip.md)):
   attribute for them and for no value alike; an empty value and an empty
   array it writes as an empty Value element since patch 0025, a LocalizedText
   without Text as an empty text since patch 0033, and they come back), and values of structures from models that are neither the exported
-  one nor bundled.
+  one nor bundled, of unions, and of structures whose field that allows
+  subtypes held a subtype.
 - References a declaration has to declarations of another type, for example to
   the placeholders of its own type definition: in AML they look like the
   children Opc2Aml repeats below every typed declaration.
