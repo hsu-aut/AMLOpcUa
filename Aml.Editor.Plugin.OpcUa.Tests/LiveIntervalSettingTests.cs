@@ -45,7 +45,7 @@ public class LiveIntervalSettingTests
             {
                 var plugin = new OpcUaPlugin();
                 shown = new[] { plugin.LiveInterval100.IsChecked == true, plugin.LiveInterval250.IsChecked == true, plugin.LiveInterval500.IsChecked == true };
-                plugin.LiveInterval100.IsChecked = true;
+                plugin.LiveInterval100.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
                 return Task.CompletedTask;
             });
             Assert.Equal(new[] { false, true, false }, shown);

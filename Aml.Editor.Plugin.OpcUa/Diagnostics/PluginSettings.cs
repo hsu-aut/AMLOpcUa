@@ -61,6 +61,12 @@ public sealed class PluginSettings
     /// </summary>
     public bool AnnexAAdditions { get; set; }
 
+    /// <summary>
+    /// How often Live asks the servers for changed values, in ms: 100, 250 or 500. Any other value is 500.
+    /// Takes effect at the next start of Live.
+    /// </summary>
+    public int LiveIntervalMs { get; set; } = 500;
+
     /// <summary>Upper bound on nodes taken in one mirror.</summary>
     public int MirrorMaxNodes { get; set; } = OpcUaAml.Server.MirrorOptions.DefaultMaxNodes;
 
@@ -121,6 +127,7 @@ public sealed class PluginSettings
         KnownServers.RemoveAll(k => k == null || string.IsNullOrEmpty(k.ServerUri) || string.IsNullOrEmpty(k.Url));
         CompletedLessons ??= new();
         HiddenFeatures ??= new();
+        if (LiveIntervalMs is not (100 or 250 or 500)) LiveIntervalMs = 500;
         if (MirrorMaxNodes <= 0) MirrorMaxNodes = OpcUaAml.Server.MirrorOptions.DefaultMaxNodes;
         return this;
     }
