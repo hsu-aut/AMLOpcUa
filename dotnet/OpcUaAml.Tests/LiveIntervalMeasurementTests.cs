@@ -7,6 +7,15 @@ using Xunit.Abstractions;
 
 namespace OpcUaAml.Tests;
 
+/// <summary>A fact that runs only with LIVE_INTERVAL_RESULT set (the file the result goes to); the normal run skips it.</summary>
+public sealed class MeasurementFactAttribute : FactAttribute
+{
+    public MeasurementFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LIVE_INTERVAL_RESULT"))) Skip = "Measurement: set LIVE_INTERVAL_RESULT to run it.";
+    }
+}
+
 /// <summary>
 /// Measurement of the Live update interval (not part of the normal run: Trait Measurement). Nine in-process servers
 /// with 224 Double variables each, all changing every 100 ms, followed into one document; a second scenario with one
@@ -100,7 +109,7 @@ public class LiveIntervalMeasurementTests(ITestOutputHelper output)
 
     private static string F(double v) => v.ToString("0.0", CultureInfo.InvariantCulture);
 
-    [Fact]
+    [MeasurementFact]
     public async Task Measure_load_and_lost_changes_per_interval()
     {
         var table = new List<string>
