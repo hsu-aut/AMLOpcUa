@@ -7,6 +7,10 @@ minor versions.
 
 ## [Unreleased]
 
+### Added
+
+- **Live update interval.** Settings has **Live update interval** with 100 ms, 250 ms and 500 ms (default). A shorter interval shows changes that follow each other within half a second, which the default merges into the newest one, and costs more CPU. It takes effect at the next start of Live.
+
 ## [0.6.0] - 2026-12-04
 
 ### Upgrading from 0.5.3
