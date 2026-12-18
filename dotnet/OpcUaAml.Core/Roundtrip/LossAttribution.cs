@@ -94,6 +94,9 @@ public sealed class LossAttribution
         // The AML holds an empty value where the original has another (white space alone, which Opc2Aml reads
         // as empty): lost on the way into AML as well.
         if (kindKey is "/@Value" or "/@Value/locale" && _emptyValuesOnly.Contains(node) && !EmptyValue(value)) return "value-attribute-empty";
+        // So does an item of a list: Opc2Aml writes a String item of white space alone as an empty item, and the
+        // inverse writes back what the AML holds. The value differs only in those items.
+        if (kindKey == "/@Value" && roundtripValue != null && Regex.Replace(value, @"<String>\s+</>", "<String></>") == roundtripValue) return "value-attribute-empty";
         // The DataType of a VariableType is the type of its Value attribute; without one it is lost.
         if (kindKey == "/@DataType" && !_withValueAttributes.Contains(node)) return "no-value-attribute";
         // Annex A writes no Description, or no field definitions, for some DataTypes.

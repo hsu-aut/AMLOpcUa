@@ -498,6 +498,11 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
                     <References><Reference ReferenceType="i=45" IsForward="false">i=63</Reference></References>
                     <Value><String xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">   </String></Value>
                   </UAVariableType>
+                  <UAVariableType NodeId="ns=1;i=2002" BrowseName="1:BlankItemType" DataType="i=12" ValueRank="1">
+                    <DisplayName>BlankItemType</DisplayName>
+                    <References><Reference ReferenceType="i=45" IsForward="false">i=63</Reference></References>
+                    <Value><ListOfString xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><String>a</String><String>   </String></ListOfString></Value>
+                  </UAVariableType>
                   <UADataType NodeId="ns=1;i=3000" BrowseName="1:DeleteItem" IsAbstract="true">
                     <DisplayName>DeleteItem</DisplayName>
                     <References><Reference ReferenceType="i=45" IsForward="false">i=22</Reference></References>
@@ -542,6 +547,8 @@ public class RoundtripMeasurementTests(BundledDiConversion di) : IClassFixture<B
             // Opc2Aml reads a value of white space alone as empty and writes <Value/> since patch 0025:
             // the AML holds an empty value, so the loss happened on the way into AML, not in the inverse.
             Assert.Equal("value-attribute-empty", reasons[$"nsu={NoiseUri};i=2001/@Value"]);
+            // So does an item of a list: the AML holds the item empty, the list itself is not empty.
+            Assert.Equal("value-attribute-empty", reasons[$"nsu={NoiseUri};i=2002/@Value"]);
         }
         finally
         {
