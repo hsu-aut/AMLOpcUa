@@ -7,7 +7,7 @@ minor versions.
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-04
+## [0.6.0] - 2026-12-18
 
 ### Upgrading from 0.5.3
 
@@ -599,6 +599,10 @@ What changes for you after the update, beyond the new commands:
   Arguments, and 19 fields); of its losses none but Documentation is the
   inverse's. In the 146 NodeSets 32 fields more are kept (BaseDataType written
   as `i=24`).
+- `uaaml roundtrip`, the same split: a String item of a list that holds white
+  space alone, which Opc2Aml writes as an empty item, counted as lost by the
+  inverse; it counts as lost on the way into AML now, as a scalar String does
+  (9 values in IMM2MES and Pumps).
 - `uaaml roundtrip`, the same split: a lost reference to an IRDI NodeId
   (`s=0112/2///61360_7#CBA031#001`) was read up to its first `#`, a node no AML
   holds, and counted as lost on the way into AML whatever the AML carried; its
