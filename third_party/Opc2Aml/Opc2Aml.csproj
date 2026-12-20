@@ -24,7 +24,7 @@
 
   <ItemGroup>
     <PackageReference Include="Aml.Engine" Version="4.4.3" />
-    <PackageReference Include="Microsoft.Extensions.Configuration" Version="9.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="9.0.1" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.1" />
     <!-- AMLOpcUa patch 0002: 1.5.378 is the first stack release under MIT; 1.5.375 was under the OPC Foundation dual license (RCL/GPL 2.0). -->
