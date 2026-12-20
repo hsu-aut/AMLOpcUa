@@ -21,7 +21,7 @@
     <PackageReference Include="Aml.Editor.Plugin.Contract" Version="[4.3.0]" />
     <PackageReference Include="Aml.Engine" Version="[4.5.2, 5.0.0)" />
     <!-- The plugin keeps it private; the tests of the modeler's view need it too. -->
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Aml.Editor.Plugin.OpcUa\Aml.Editor.Plugin.OpcUa.csproj" />
