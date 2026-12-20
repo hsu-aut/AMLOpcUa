@@ -7,7 +7,7 @@ minor versions.
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-18
+## [0.6.0] - 2026-12-20
 
 ### Upgrading from 0.5.3
 
@@ -87,6 +87,8 @@ What changes for you after the update, beyond the new commands:
 
 ### Added
 
+- **Live update interval.** Settings has **Live update interval** with 100 ms, 250 ms and 500 ms (default). A shorter interval shows changes that follow each other within half a second, which the default merges into the newest one, and costs more CPU. It takes effect at the next start of Live.
+- **Connect all fills in the servers the document describes.** A server the bindings name by its ServerInstanceUri, and that an element of the document describes with `ServerInstanceUri` and `EndpointURL` (BPR 007), comes into the window of **Connect all** with its address; **Secure** is unticked when the description's `MessageSecurityMode` or `SecurityPolicy` says `None`. The window still asks before connecting.
 - **Additions to Annex A** (**Settings ▾**), off by default: on, every NodeSet the plugin converts
   carries the five additions to Annex A (Documentation, type dictionaries, encodings, values the AML
   holds none of, descriptions), and **Export NodeSet…** of a model as it was and **ModelDesign…** read

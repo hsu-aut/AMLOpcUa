@@ -293,6 +293,12 @@
                                     <MenuItem x:Name="AnnexAToggle" Header="{l:T 'Additions to Annex A'}" IsCheckable="True"
                                               Checked="Setting_Changed" Unchecked="Setting_Changed"
                                               ToolTip="{l:T 'The additions keep information Annex A has no place for; other tools that read the AML do not know them.'}"/>
+                                    <MenuItem x:Name="LiveIntervalMenu" Header="{l:T 'Live update interval'}"
+                                              ToolTip="{l:T 'How often Live asks the servers for changed values. A shorter interval shows short changes but costs more. Takes effect at the next start of Live.'}">
+                                        <MenuItem x:Name="LiveInterval100" Header="100 ms" IsCheckable="True" Click="LiveInterval_Click"/>
+                                        <MenuItem x:Name="LiveInterval250" Header="250 ms" IsCheckable="True" Click="LiveInterval_Click"/>
+                                        <MenuItem x:Name="LiveInterval500" Header="{l:T '500 ms (default)'}" IsCheckable="True" Click="LiveInterval_Click"/>
+                                    </MenuItem>
                                     <MenuItem x:Name="ReceiveEventsToggle" Header="{l:T 'Receive events after connecting'}" IsCheckable="True"
                                               Checked="Setting_Changed" Unchecked="Setting_Changed"
                                               ToolTip="{l:T 'Receive the server\'s events and alarms as soon as you connect. Off, More ▾ in the Server tab offers to receive them.'}"/>

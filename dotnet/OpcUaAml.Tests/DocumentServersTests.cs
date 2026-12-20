@@ -45,6 +45,61 @@ public class DocumentServersTests
         Assert.Empty(found.Unnamed);
     }
 
+    private static InternalElementType Described(CAEXDocument doc, string name, string uri, string? endpoint, string? mode = null)
+    {
+        var ih = doc.CAEXFile.InstanceHierarchy["Servers"] ?? doc.CAEXFile.InstanceHierarchy.Append("Servers");
+        var server = ih.InternalElement.Append(name);
+        server.Attribute.Append("ServerInstanceUri").Value = uri;
+        if (endpoint != null) server.Attribute.Append("EndpointURL").Value = endpoint;
+        if (mode != null) server.Attribute.Append("MessageSecurityMode").Value = mode;
+        return server;
+    }
+
+    [Fact]
+    public void A_server_described_in_the_document_brings_its_address()
+    {
+        var (doc, plant) = NewDocument();
+        Bound(plant, "A", Node(1074) with { ServerUri = "urn:plc:ST10" });
+        Bound(plant, "B", Node(1059) with { ServerUri = "urn:plc:ST20" });
+        Described(doc, "ST10", "urn:plc:ST10", "opc.tcp://127.0.0.1:4841");
+
+        var named = DocumentServers.Of(doc).Named;
+
+        Assert.Equal("opc.tcp://127.0.0.1:4841", named[0].Url);
+        Assert.Null(named[0].Secure);
+        Assert.Null(named[1].Url);
+    }
+
+    [Fact]
+    public void A_described_server_without_security_is_named_insecure()
+    {
+        var (doc, plant) = NewDocument();
+        Bound(plant, "A", Node(1074) with { ServerUri = "urn:plc:ST10" });
+        Bound(plant, "B", Node(1059) with { ServerUri = "urn:plc:ST20" });
+        Described(doc, "ST10", "urn:plc:ST10", "opc.tcp://a:4841", "None");
+        Described(doc, "ST20", "urn:plc:ST20", "opc.tcp://a:4842", "SignAndEncrypt");
+
+        var named = DocumentServers.Of(doc).Named;
+
+        Assert.False(named[0].Secure);
+        Assert.True(named[1].Secure);
+    }
+
+    [Fact]
+    public void A_description_without_an_address_or_for_no_binding_changes_nothing()
+    {
+        var (doc, plant) = NewDocument();
+        Bound(plant, "A", Node(1074) with { ServerUri = "urn:plc:ST10" });
+        Described(doc, "ST10", "urn:plc:ST10", null);
+        Described(doc, "Other", "urn:plc:ST99", "opc.tcp://a:4899");
+
+        var named = Assert.Single(DocumentServers.Of(doc).Named);
+
+        Assert.Equal("urn:plc:ST10", named.ServerUri);
+        Assert.Null(named.Url);
+        Assert.Equal(1, named.Bindings);
+    }
+
     [Fact]
     public void A_binding_naming_its_server_by_address_names_the_address()
     {

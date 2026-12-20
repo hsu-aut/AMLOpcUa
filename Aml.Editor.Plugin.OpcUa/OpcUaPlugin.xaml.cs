@@ -90,6 +90,7 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
         ReceiveEventsToggle.IsChecked = _settings.ReceiveEvents;
         AssistantToggle.IsChecked = _settings.AssistantsReadValues;
         AnnexAToggle.IsChecked = _settings.AnnexAAdditions;
+        ShowLiveInterval();
         _applyingSettings = false;
         DebugToggle.IsChecked = PluginLog.DebugEnabled;
         ShowLanguageChoice();
@@ -1063,6 +1064,21 @@ public partial class OpcUaPlugin : PluginViewBase, INotifyAMLDocumentLoad
 
     /// <summary>True while the toggles are set from the saved settings.</summary>
     private bool _applyingSettings;
+
+    private void ShowLiveInterval()
+    {
+        LiveInterval100.IsChecked = _settings.LiveIntervalMs == 100;
+        LiveInterval250.IsChecked = _settings.LiveIntervalMs == 250;
+        LiveInterval500.IsChecked = _settings.LiveIntervalMs == 500;
+    }
+
+    /// <summary>One of the three is on at a time; the choice counts at the next start of Live.</summary>
+    private void LiveInterval_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.LiveIntervalMs = ReferenceEquals(sender, LiveInterval100) ? 100 : ReferenceEquals(sender, LiveInterval250) ? 250 : 500;
+        ShowLiveInterval();
+        _settings.Save();
+    }
 
     private void Setting_Changed(object sender, RoutedEventArgs e)
     {

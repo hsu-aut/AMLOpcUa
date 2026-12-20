@@ -194,6 +194,8 @@ public sealed class LiveValues : IAsyncDisposable
                 changed?.Invoke(new LiveUpdate(what, value, updates) { Address = address });
             }
         }
+        // The interval is the subscription's own: the binding check and the limit watch use 500 ms, so with 100 or 250 ms
+        // a node they also watch is a second monitored item on the server, not a shared one. That costs a little, no more.
         var (watch, refused) = await client.WatchCoreAsync(byAddress.Keys.ToList(), result =>
         {
             if (!byAddress.ContainsKey(result.Address)) return;

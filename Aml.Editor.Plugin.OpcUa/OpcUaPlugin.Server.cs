@@ -1712,6 +1712,7 @@ public partial class OpcUaPlugin : ISupportsSelection
             // Writes run on the UI thread, and only while the same document is open.
             var token = new object();
             _liveToken = token;
+            PluginLog.Info($"Live values start, update interval {_settings.LiveIntervalMs} ms.");
             foreach (var client in _connections.Select(c => c.Client).ToList())
             {
                 try
@@ -1724,7 +1725,8 @@ public partial class OpcUaPlugin : ISupportsSelection
                             if (!_statusLine.MayShowLive(DateTime.Now)) return;
                             ShowStatus(L.T("Live: {0} = {1}  ·  {2} value(s) written.", update.What, update.Value, _live?.Updates ?? update.Updates));
                         },
-                        quality: q => { if (ReferenceEquals(_liveToken, token)) TakeLiveQualities(client, q); });
+                        quality: q => { if (ReferenceEquals(_liveToken, token)) TakeLiveQualities(client, q); },
+                        publishingIntervalMs: _settings.LiveIntervalMs);
                 }
                 catch (Exception ex) when (!_released)
                 {
