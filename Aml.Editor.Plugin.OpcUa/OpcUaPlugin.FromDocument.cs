@@ -135,7 +135,8 @@ public partial class OpcUaPlugin
             // Secured, as a fresh connection is, unless this server was connected without before: the switch of the
             // connection band is for the server typed there, not for every server of the document (review 2026-11-28).
             // Under allowInsecure: false every server is connected secured (review 2026-12-02).
-            var secure = (known?.Secure ?? true) || !Policy.Allows(PolicyAction.Insecure);
+            // A server the document describes brings its address and, when the description says None, Secure off.
+            var secure = (known?.Secure ?? server.Secure ?? true) || !Policy.Allows(PolicyAction.Insecure);
             // A server never connected is asked for, with Secure ticked: one that offers no secured endpoint (the
             // practice plant, some PLCs) was else refused every time without a word to change it (review 2026-12-02).
             if (known != null && url != null && string.IsNullOrEmpty(known.User)) plan.Add((server, url, secure, null, ""));

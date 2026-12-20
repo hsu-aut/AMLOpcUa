@@ -921,7 +921,12 @@ it connected before, and that needs no user, without asking, secured or not as
 it was then; it finds it by the server's name or, for a binding that names only
 an address, by that address. For the others one window asks for address,
 **Secure** (ticked), user and password; untick **Secure** for a server that
-offers no secured endpoint, such as the practice plant. An address left empty
+offers no secured endpoint, such as the practice plant. When the document
+describes a server, an element with the attributes `ServerInstanceUri` and
+`EndpointURL` (or `DiscoveryURL`) after BPR 007, its row comes with that
+address filled in, and with **Secure** unticked when its `MessageSecurityMode`
+or `SecurityPolicy` says `None`. The window still asks: a description says
+where a server is, not that it can be trusted. An address left empty
 skips that server. A server is connected secured unless it was connected
 without security before; the switch **Secure** of the connection band does
 not carry over to the servers of the document.

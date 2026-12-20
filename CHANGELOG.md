@@ -10,6 +10,7 @@ minor versions.
 ### Added
 
 - **Live update interval.** Settings has **Live update interval** with 100 ms, 250 ms and 500 ms (default). A shorter interval shows changes that follow each other within half a second, which the default merges into the newest one, and costs more CPU. It takes effect at the next start of Live.
+- **Connect all fills in the servers the document describes.** A server the bindings name by its ServerInstanceUri, and that an element of the document describes with `ServerInstanceUri` and `EndpointURL` (BPR 007), comes into the window of **Connect all** with its address; **Secure** is unticked when the description's `MessageSecurityMode` or `SecurityPolicy` says `None`. The window still asks before connecting.
 
 ## [0.6.0] - 2026-12-04
 

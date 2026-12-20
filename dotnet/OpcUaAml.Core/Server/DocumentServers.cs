@@ -7,6 +7,13 @@
 // A BPR data variable whose data source has no address names no server either;
 // it cannot be given one here, as its address lies on the data source element.
 //
+// A server named by its ServerInstanceUri may also be described in the document:
+// an element with the attributes ServerInstanceUri and EndpointURL (BPR 007, as
+// a plant model lists its servers). Its address, and whether MessageSecurityMode
+// or SecurityPolicy say None, are offered when the server is connected; a
+// description says where a server is, not that it is trusted, so it is asked for
+// as before, only filled in.
+//
 // Nothing here connects; whether a variable is on a server is asked of a client.
 
 using Aml.Engine.CAEX;
@@ -15,8 +22,12 @@ using OpcUaAml.Addressing;
 
 namespace OpcUaAml.Server;
 
-/// <summary>A server the bindings name: by its ApplicationUri, else by the address of its data source; how many bindings name it.</summary>
-public sealed record NamedServer(string? ServerUri, string? Url, int Bindings);
+/// <summary>
+/// A server the bindings name: by its ApplicationUri, else by the address of its data source; how many
+/// bindings name it. <paramref name="Secure"/>: what a description in the document says about security
+/// (false when it says None), null when it says nothing.
+/// </summary>
+public sealed record NamedServer(string? ServerUri, string? Url, int Bindings, bool? Secure = null);
 
 /// <summary>An Annex A binding that names no server: its element, its path in the tree, and its node when it names one directly.</summary>
 public sealed record UnnamedBinding(InternalElementType Owner, string Path, UaNodeAddress? Address, IndirectNodeId? Indirect);
@@ -76,8 +87,35 @@ public static class DocumentServers
                 catch (Exception ex) when (ex is AddressingException or FormatException) { }
             }
         }
-        return new DocumentServerList(named.Select(n => new NamedServer(n.Uri, n.Url, n.Count)).ToList(), unnamed, dataVariables);
+        var described = Descriptions(doc);
+        return new DocumentServerList(named.Select(n =>
+        {
+            var d = n.Uri == null ? null : described.FirstOrDefault(s => OwnApplicationUris.Same(s.Uri, n.Uri));
+            return d == null ? new NamedServer(n.Uri, n.Url, n.Count) : new NamedServer(n.Uri, d.Source.Url, n.Count, d.Secure);
+        }).ToList(), unnamed, dataVariables);
     }
+
+    private sealed record Description(string Uri, DataSource Source, bool? Secure);
+
+    /// <summary>The servers the document describes with ServerInstanceUri and an address, in document order.</summary>
+    private static List<Description> Descriptions(CAEXDocument doc)
+    {
+        var list = new List<Description>();
+        foreach (var ih in doc.CAEXFile.InstanceHierarchy)
+        foreach (var ie in ih.Descendants<InternalElementType>())
+        {
+            if (ie.Attribute["ServerInstanceUri"]?.Value is not { Length: > 0 } uri) continue;
+            var source = BprDataVariable.SourceOf(ie);
+            if (source.Url is not { Length: > 0 }) continue;
+            bool? secure = IsNone(source.MessageSecurityMode) || IsNone(source.SecurityPolicy) ? false
+                : source.MessageSecurityMode != null || source.SecurityPolicy != null ? true : null;
+            list.Add(new Description(uri, source, secure));
+        }
+        return list;
+    }
+
+    private static bool IsNone(string? value) =>
+        value != null && (value.Equals("None", StringComparison.OrdinalIgnoreCase) || value.EndsWith("#None", StringComparison.Ordinal));
 
     /// <summary>Whether the server connected at <paramref name="url"/> with <paramref name="serverUri"/> is the one named.</summary>
     public static bool Serves(string? serverUri, string url, NamedServer named) =>
