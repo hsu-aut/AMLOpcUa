@@ -58,7 +58,7 @@
     </PackageReference>
     <!-- Hosts the graphical modeler (NodeSet.js). Bundled with the plugin
          like the other runtime dependencies, not a NuGet dependency. -->
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" GeneratePathProperty="true">
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" GeneratePathProperty="true">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
   </ItemGroup>
