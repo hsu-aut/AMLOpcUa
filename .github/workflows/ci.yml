@@ -32,11 +32,11 @@ jobs:
     steps:
       # Both repositories side by side, as the plugin project expects
       # (..\..\NodeSet.js\dist\web from the project folder).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: AMLOpcUa
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: HamiedNabizada/NodeSet.js
           ref: ${{ env.NODESET_JS_REF }}
@@ -157,7 +157,7 @@ jobs:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v4
         with:
