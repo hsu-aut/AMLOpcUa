@@ -167,6 +167,10 @@ public class SignalListPluginTests
         string status = "";
         Run(async (plugin, document, dir) =>
         {
+            // The file takes the list separator of Windows' regional format; German here, as on the
+            // machines the table was written for, since the build machine runs English (US).
+            var culture = System.Globalization.CultureInfo.CurrentCulture;
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
             var swivel = Speed(document, "ST10", "Swivel");
             AnnexANodeId.Write(swivel, Node(1074));
             swivel.Attribute.Append("Value");
@@ -177,6 +181,7 @@ public class SignalListPluginTests
 
             lines = File.ReadAllLines(path);
             status = plugin.StatusText.Text;
+            System.Globalization.CultureInfo.CurrentCulture = culture;
         });
 
         Assert.Equal("Element;Attribute;NodeId;Server path;Data type;Unit", lines[0].TrimStart('﻿'));
