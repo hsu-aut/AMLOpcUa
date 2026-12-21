@@ -761,6 +761,12 @@ What changes for you after the update, beyond the new commands:
   compared trimmed (9 values in the run of record, IMM2MES 7, Pumps 2). A
   String or ByteString item now counts as written, as a scalar does, and is
   lost on the way into AML where the AML holds it empty.
+- A DateTime value was written with the offset of the converting machine but
+  the UTC clock time (`2026-05-01T00:00:00Z` became `2026-05-01T00:00:00+02:00`
+  in Germany in summer), two hours off for any other reader of the AML, and
+  the AML differed between machines. Opc2Aml patch 0034 writes it in UTC
+  (OPC 10000-6 5.3.1.6). The export by Annex A reads documents converted
+  before as it did.
 - A value written `<LocalizedText/>`, without Text, was imported like no value
   (146 values of the OPC Foundation's NodeSets): patch 0025 wrote an empty
   Text, not a missing one. It is the same value as an empty text (OPC

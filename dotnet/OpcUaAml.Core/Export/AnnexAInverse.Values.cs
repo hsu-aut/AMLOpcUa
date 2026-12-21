@@ -444,8 +444,9 @@ public static partial class AnnexAInverse
                 case "Guid":
                     return text == null ? null : new XElement(name, new XElement(Types + "String", text));
                 case "DateTime" or "UtcTime":
-                    // OPC UA times are UTC. Opc2Aml writes them with the local offset but
-                    // the UTC clock time (00:00:00+01:00 for 00:00:00Z); the clock time counts.
+                    // OPC UA times are UTC. Opc2Aml before patch 0034 wrote them with the local
+                    // offset but the UTC clock time (00:00:00+01:00 for 00:00:00Z), and documents
+                    // converted then hold that; the clock time counts. Patch 0034 writes UTC.
                     // Fractions of a second stay; a whole second is written without one.
                     if (text == null) return null;
                     return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto)

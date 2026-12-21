@@ -14,7 +14,8 @@ namespace OpcUaAml.Tests;
 /// file as the uaaml of 59413ee wrote it (convert, no options), after masking
 /// what changes with the time and the build: LastWritingDateTime, the package
 /// version (OriginVersion) and the version and build date of Opc2Aml, which
-/// numbers its builds (1.2.*). Line ends count as LF. Patch 0033 changes the
+/// numbers its builds (1.2.*), and the offset of a dateTime value, which 59413ee wrote
+/// for the time zone of the machine (patch 0034 writes UTC). Line ends count as LF. Patch 0033 changes the
 /// default conversion of a value written &lt;LocalizedText/&gt;, which none of
 /// these files holds.
 /// </summary>
@@ -51,6 +52,7 @@ public class DefaultConversionIdentityTests
         text = Regex.Replace(text, "OriginVersion=\"[^\"]*\"", "OriginVersion=\"\"");
         text = Regex.Replace(text, "<Nodeset2AmlToolVersion>[^<]*</Nodeset2AmlToolVersion>", "<Nodeset2AmlToolVersion />");
         text = Regex.Replace(text, "<Nodeset2AmlToolBuildDate>[^<]*</Nodeset2AmlToolBuildDate>", "<Nodeset2AmlToolBuildDate />");
+        text = Regex.Replace(text, @"(<Value>\d{4}-\d{2}-\d{2}T[0-9:.]+)(?:Z|[+-]\d{2}:\d{2})(</Value>)", "$1$2");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     }
 

@@ -1391,6 +1391,13 @@ namespace MarkdownProcessor
                                 {
                                     WriteText( desiredAttribute, string.Empty );
                                 }
+                                // AMLOpcUa patch 0034: a DateTime is an instant in UTC (OPC 10000-6 5.3.1.6),
+                                // written in UTC, not with the offset of the machine that converts.
+                                if( val.TypeInfo.BuiltInType == BuiltInType.DateTime && val.Value is DateTime dateTime )
+                                {
+                                    DateTime utc = dateTime.Kind == DateTimeKind.Local ? dateTime.ToUniversalTime() : DateTime.SpecifyKind( dateTime, DateTimeKind.Utc );
+                                    WriteText( desiredAttribute, XmlConvert.ToString( utc, XmlDateTimeSerializationMode.Utc ) );
+                                }
                                 break;
                             }
 
