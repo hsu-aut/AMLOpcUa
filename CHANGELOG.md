@@ -846,6 +846,8 @@ What changes for you after the update, beyond the new commands:
 
 ### Security
 
+- System.Text.Json 10.0.16, up from 10.0.8, which the OPC UA stack brings: two denial of
+  service advisories of December 2026 (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89).
 - A server certificate made for another host than the one connected to was taken by the stack's client
   without a word, with `--accept` even unasked. Such a certificate is now refused when accepted unasked
   (pin it with `--accept=<sha256>`), named in the trust question (row **Host**), and, once trusted,
